@@ -1,0 +1,4 @@
+# Copy to .dev.vars (git ignores it) for `npm run dev` and `npm test`.
+# Generate a secret with: npx auth secret   (or: openssl rand -base64 32)
+BETTER_AUTH_SECRET=replace-with-a-long-random-string
+BETTER_AUTH_URL=http://localhost:8787

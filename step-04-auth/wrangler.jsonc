@@ -1,0 +1,49 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	// The Worker's name. It becomes part of the public URL:
+	// https://learn-mcp-step-04.<your-subdomain>.workers.dev
+	"name": "learn-mcp-step-04",
+	"main": "src/index.ts",
+	// The day this step was created. Node.js compatibility is on by default
+	// for dates from 2026-08-04, so there is no nodejs_compat flag.
+	"compatibility_date": "2026-11-28",
+	// Plain settings (not secrets). BETTER_AUTH_URL is this Worker's public
+	// address: the token issuer and the MCP resource are built from it.
+	// .dev.vars overrides it with http://localhost:8787 for local work.
+	"vars": {
+		"BETTER_AUTH_URL": "https://learn-mcp-step-04.mjunaidca.workers.dev"
+	},
+	// The React pages (web/, built by Vite into static assets). Paths the
+	// Worker owns run the Worker first; everything else is a page, and an
+	// unknown path gets index.html so /sign-in, /select-company and /consent
+	// all load the same small app.
+	"assets": {
+		"not_found_handling": "single-page-application",
+		"run_worker_first": ["/mcp", "/api/*", "/.well-known/*"]
+	},
+	"observability": {
+		"enabled": true
+	},
+	// NOTES is the name the code uses (env.NOTES). The id says which KV
+	// namespace on your Cloudflare account a deploy uses. It is not a secret.
+	// There is no "remote": true on purpose: `npm run dev` and `npm test` use a
+	// local copy, so tests never write into the live notes.
+	"kv_namespaces": [
+		{
+			"binding": "NOTES",
+			"id": "5f95e5b2327f479aab9c95c0a2097482"
+		}
+	],
+	// DB is the name the code uses (env.DB). D1 holds ONLY auth data here:
+	// users, sessions, companies, members, OAuth clients, tokens and consents.
+	// Business data goes to Neon from step 5. The id is not a secret.
+	// migrations_dir is where `wrangler d1 migrations apply` looks for SQL files.
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "learn-mcp-step-04-auth",
+			"database_id": "5b246a37-e36f-44d6-a838-e07cf45b49e8",
+			"migrations_dir": "migrations"
+		}
+	]
+}

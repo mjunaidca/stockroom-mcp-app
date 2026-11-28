@@ -1,0 +1,58 @@
+# Step 04 discussion: what I asked and what I learned
+
+My questions while building this step, with the answers, in the order I asked them. Code quotes are from `src/` in this folder.
+
+## Prompt 2: the auth plan
+
+Sources (checked 2026-11-28): the vendored skill's `references/auth.md`; Claude's connector auth page (claude.com/docs/connectors/building/authentication); OpenAI's Apps SDK auth page; Better Auth's MCP plugin page; the typings of `better-auth`, `@better-auth/mcp`, `@better-auth/cimd` and `@better-auth/oauth-provider` 1.7.28; `agents` 0.34.1 and `@modelcontextprotocol/server` 2.4.0 typings.
+
+**What we end with.** One Worker, `learn-mcp-step-04`, that is two things at once:
+1. the **authorization server** (Better Auth, under `/api/auth/*`, plus our own sign-in, company-picker and consent pages), with users, sessions, companies, members, clients and consents in **D1**;
+2. the **protected resource** (`/mcp`), which refuses any request without a valid token for itself, and hands each tool the user, company and role.
+
+**The flow when you add the connector.**
+1. Claude or ChatGPT calls `/mcp` with no token. We answer `401` with `WWW-Authenticate: Bearer resource_metadata=".../.well-known/oauth-protected-resource/mcp"`.
+2. The client reads that document (who the auth server is), then the auth server's metadata (`/.well-known/oauth-authorization-server`), and sees `client_id_metadata_document_supported: true`.
+3. It sends you to `/api/auth/oauth2/authorize` with `client_id=https://claude.ai/...` (a URL, the CIMD), PKCE `S256` and `resource=<our /mcp URL>`. Better Auth fetches that URL to learn the client's name and redirect URIs.
+4. You sign in (or sign up, which creates your personal company), pick a company if you have more than one, and approve.
+5. The client swaps the code for an access token (a JWT, audience = our `/mcp` URL) and a refresh token.
+6. Every later `/mcp` call carries `Authorization: Bearer <token>`. We verify signature, issuer, audience and expiry, read `sub` (user) and our company claim, then look up the role in D1's `member` table on every request, so a removal or demotion bites on the next call.
+
+**Facts that shape the plan.**
+- `better-auth` 1.7.28 has no `mcp` plugin any more. MCP is `@better-auth/mcp` (it *is* the OAuth provider, so never add `oauthProvider()` as well), `@better-auth/cimd`, and the `jwt` plugin (signing keys and `/jwks`). DCR is off unless turned on.
+- Claude picks CIMD when the metadata advertises it and `none` as a token auth method, else DCR. Redirect URI `https://claude.ai/api/mcp/auth_callback`. It refreshes on 401 and 5 minutes before expiry.
+- ChatGPT prefers CIMD too (`https://chatgpt.com/oauth/client.json`), sends `resource` on authorize and token, and uses its stable redirect `https://chatgpt.com/connector_platform_oauth_redirect` when the server advertises RFC 9207 `iss`, which Better Auth does.
+- The CIMD fetcher Better Auth ships (`@better-auth/cimd/node`) uses `node:dns` and `node:https` with connection pinning. Better Auth's docs say Workers "must inject an equivalent transport". Fetching an arbitrary URL a stranger gives us is a server-side request forgery risk, which is why the transport is strict.
+- Better Auth has a native D1 dialect, so `database: env.DB` works with no extra adapter.
+- The OAuth provider's `postLogin` hook runs after sign-in and before consent, for "selection of an organization or team". Its `consentReferenceId` becomes the token's `referenceId`, and `customAccessTokenClaims` can put the company into the token. That is "the company chosen when connecting, from the verified token".
+- `createMcpHandler`'s `handler.fetch(request, { authInfo })` passes verified auth to the tools; the handler never reads tokens itself.
+
+**Choices.**
+- **A. How people sign in:** (a) email and password, built in, nothing external, easy to make test users *(my pick)*; (b) GitHub sign-in, nicer, but needs a GitHub OAuth app and secrets; (c) magic link, needs an email service.
+- **B. Which clients may register:** (a) CIMD only, with an allowlist of Claude's and ChatGPT's metadata URLs, fetched with redirects refused; DCR off *(my pick: both clients use CIMD, it removes the SSRF risk without a custom DNS transport, and a client company would want to know which apps can connect)*; (b) as (a) plus DCR as the spec's fallback for other clients (Cursor, the Inspector), open registration; (c) DCR only, simplest, but deprecated.
+- **C. Picking the company:** (a) a picker page after sign-in only when you belong to more than one company, otherwise your one company is used *(my pick)*; (b) always use the session's last active company, no page.
+- **D. Pages:** (a) small server-rendered HTML forms from the Worker *(my pick: no build step until step 9)*; (b) React pages.
+
+**Steps after the choices** (README prompts 3 to 8): 3 create the D1 database and generate Better Auth's schema migration; 4 configure Better Auth (`mcp`, `cimd`, `jwt`, `organization`, `emailAndPassword`), the pages, the personal company on sign-up, the company claim; 5 protect `/mcp` (401 with discovery, verify the token, role from D1 each request); 6 per-user notes keys `org:<orgId>:user:<userId>:note:<id>`, admin-only `list_company_members`, cross-user and role tests; 7 set `BETTER_AUTH_SECRET` with `wrangler secret put` (and `.dev.vars` locally, with a `.dev.vars.example`), migrate the remote D1, deploy, connect from both clients; 8 security review. Prompt 9 (SSO) is optional; I'd write up the Enterprise-Managed Authorization part in NOTES and decide on SSO after the core works.
+
+**Q: What is D1, and does Better Auth support it out of the box?** D1 is Cloudflare's SQL database: SQLite, hosted by Cloudflare, bound to the Worker the same way KV is (`env.DB` instead of `env.NOTES`), with tables, indexes, joins and migrations run through Wrangler. KV is a coat check (hand over a key, get one thing back); D1 is a filing cabinet you can search by any column. Auth needs the cabinet: "which companies is this user a member of, and with what role" is a join across `user`, `member` and `organization`. Yes, Better Auth supports it natively: its built-in Kysely adapter ships a D1 dialect (`d1-sqlite-dialect` in `@better-auth/kysely-adapter` 1.7.28), so the config is just `database: env.DB`.
+
+**Q: What is step 9?** Bootcamp step 09 is generative UI: React widgets shown inside the chat through MCP Apps. That is the first step that needs a front-end build, which is why I said plain HTML pages are enough until then. (Prompt 9 of *this* step is the optional company SSO.)
+
+**Q: Do we make a separate project for Better Auth (Next.js, Astro, React)?** No. Better Auth is a library, not an app: `auth.handler(request)` takes a standard `Request` and returns a `Response`, so it runs inside this same Worker, beside `/mcp`. Next.js and the others are only one way to host it. One Worker means one deploy, one URL, no CORS between them, and the MCP side can check tokens against the auth instance directly. A separate app would make sense later, when Stockroom has a customer web dashboard: the auth server could move there (or into its own Worker) and the MCP server would just verify tokens against its published keys.
+
+**Q: Same URL for everything, but Claude sends me to a web page to sign in?** Yes. One Worker, different paths: `/mcp` is for Claude's tool calls and never opened by a person; `/sign-in`, `/select-company` and `/consent` are ordinary web pages from the same Worker. On Connect, Claude opens a browser tab at our sign-in page, you type your password on *our* page (Claude never sees it), and after you approve, our server redirects the browser to Claude's fixed callback (`https://claude.ai/api/mcp/auth_callback`) with a one-time code. Claude trades the code with our server, behind the scenes, for the token it sends on every `/mcp` call. Same as "Sign in with Google", except our Worker plays Google. You see the page once per connection; after that Claude refreshes the token quietly.
+
+## Prompt 4: what each Better Auth option does
+
+See the comments in `src/auth/options.ts`; in short: `baseURL` (issuer and token audience come from it), `trustedOrigins` (only our pages may call the auth API from a browser), `emailAndPassword` (choice A, 12-character minimum), `databaseHooks.user.create.after` (the personal company, user as admin), `databaseHooks.session.create.before` (start every sign-in with a company selected), `jwt` (signs tokens, publishes `/jwks`), `organization` (companies, members, roles; creator is `admin`), `mcp` (the OAuth server: `resource`, `loginPage`, `consentPage`, `postLogin` for the company picker, `customAccessTokenClaims` putting `org_id` in the token, `scopes`, `grantTypes`, `accessTokenExpiresIn`), `cimd` (choice B: Claude and ChatGPT hosts only, our own fetcher, no redirects).
+
+**Which registration Claude and ChatGPT use.** Both use CIMD here, because our metadata says `client_id_metadata_document_supported: true` and lists `none` as a token auth method, and there is no `registration_endpoint`. Claude's documents are on `claude.ai` (auth method `none`); ChatGPT's is `https://chatgpt.com/oauth/client.json` (it prefers `private_key_jwt`, so our server also fetches its `jwks_uri`). DCR is off; if a client only knew DCR it could not connect, which is the point of the allowlist.
+
+## Prompt 5: why the role is read on every request but the company is in the token
+
+The company is *which data* this connection is for, chosen once when you connected, and our server signed it into the token, so nobody can change it without breaking the signature (`ORG_CLAIM` in `src/auth/options.ts`, read in `resolveCaller` in `src/auth/caller.ts`). The role is *what you may do*, and it can change at any moment: an admin demotes you, or removes you. If the role lived in the token, a removed user would keep their rights until the token expired (up to an hour here, and refresh tokens last much longer). So `resolveCaller` runs `SELECT "role" FROM "member" WHERE "userId" = ? AND "organizationId" = ?` on every call; no row means 403. One small D1 read per request is the price of "removal works on the next call".
+
+**Q: How is a company added, and who can join it?** Today only at sign-up: `databaseHooks.user.create.after` in `src/auth/options.ts` creates "<name>'s company" with the new user as `admin`. Better Auth's organization plugin has the API for creating companies, inviting by email, accepting, changing roles and removing members, but we have no page or tool for it and no email service, so every company has exactly one member, its creator. Choice put to Muhammad (2026-11-28): (a) an admin-only `invite_member` MCP tool that returns a one-time link plus an `/accept-invite` page (my pick: makes the role check visible in Claude and ChatGPT, and it is the first thing a client company asks for), or (b) add the second member only in tests and leave real invites for a later step.
+
+**Q: With (a), don't we still need an email service? Is one planned?** No step plans one (checked every step README). Step 07 already asks for admin-only `invite_member` and `remove_member`, so building invites here would be step 07's work done early. Without email, (a) only works as a copy-paste link, and our sign-up has email verification off, so anyone can sign up with an address they don't own: email-matched invites are only trustworthy once emails are verified. Changed recommendation: (b) now (tests add the second member), and in step 07 build the invite tools plus an email service (Cloudflare Email Sending or Resend) that also brings email verification and password resets.
