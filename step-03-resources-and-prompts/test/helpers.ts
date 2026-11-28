@@ -1,0 +1,43 @@
+import { exports } from "cloudflare:workers";
+import { expect } from "vitest";
+
+// Shared by every test file: sends one JSON-RPC request straight to the
+// Worker's fetch handler, the same way a client would over HTTP. Each call is
+// a separate request, so anything that survives from one call to the next can
+// only have come from KV.
+
+export interface RpcReply<T = Record<string, unknown>> {
+  id: number;
+  result?: T;
+  error?: { code: number; message: string; data?: Record<string, unknown> };
+}
+
+export interface ToolResult {
+  content: { type: string; text: string }[];
+  structuredContent?: Record<string, unknown>;
+  isError?: boolean;
+}
+
+let nextId = 1;
+
+export async function rpc<T = Record<string, unknown>>(method: string, params: Record<string, unknown> = {}): Promise<RpcReply<T>> {
+  const response = await exports.default.fetch(
+    new Request("https://example.com/mcp", {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: nextId++, method, params }),
+    }),
+  );
+  expect(response.status).toBe(200);
+
+  // The handler may answer as plain JSON or as a one-message event stream.
+  // In a stream, the JSON-RPC reply is the line that starts with "data: ".
+  const body = await response.text();
+  const json = response.headers.get("content-type")?.includes("text/event-stream")
+    ? (body.split("\n").find((line) => line.startsWith("data: ")) ?? "").slice("data: ".length)
+    : body;
+  return JSON.parse(json) as RpcReply<T>;
+}
+
+export const callTool = (name: string, args: Record<string, unknown>) =>
+  rpc<ToolResult>("tools/call", { name, arguments: args });

@@ -1,0 +1,23 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	// The Worker's name. It becomes part of the public URL:
+	// https://learn-mcp-step-03.<your-subdomain>.workers.dev
+	"name": "learn-mcp-step-03",
+	"main": "src/index.ts",
+	// The day this step was created. Node.js compatibility is on by default
+	// for dates from 2026-08-04, so there is no nodejs_compat flag.
+	"compatibility_date": "2026-11-27",
+	"observability": {
+		"enabled": true
+	},
+	// NOTES is the name the code uses (env.NOTES). The id says which KV
+	// namespace on your Cloudflare account a deploy uses. It is not a secret.
+	// There is no "remote": true on purpose: `npm run dev` and `npm test` use a
+	// local copy, so tests never write into the live notes.
+	"kv_namespaces": [
+		{
+			"binding": "NOTES",
+			"id": "bf23d6f4099b4d7496d4edb76ef74a42"
+		}
+	]
+}
