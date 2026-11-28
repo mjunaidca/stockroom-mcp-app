@@ -34,6 +34,8 @@ Up to now, the model only learns things when it asks. Events let the server push
 - **What it solves.** Polling (the model calling a tool again and again to see if anything changed) and missed changes.
 - **Alternatives.** Polling tools, webhooks to other systems, or notifications outside MCP such as email or Slack. Core MCP's list-changed notifications only cover changes to tool or resource lists, not business events.
 
+**In the Agent Factory Stack.** Events are part of the stack's protocol layer: open MCP standards that any client can adopt. See [The stack at a glance](../docs/agent-factory-stack.md#the-stack-at-a-glance) in the stack guide.
+
 ## What you will learn
 
 - Understand the Events extension and how clients subscribe
@@ -67,6 +69,8 @@ Two events on the sales server: `order.created` (order ID, total and customer na
 - The tools and accounts listed in the [main README](../README.md#prerequisites)
 
 ## Build it with Claude Code
+
+> 🧭 **Work with the [Panaversity AI Method](../docs/panaversity-ai-method.md).** Read Stockroom's ask and the submission checklist first, paste the prompts below as your brief, then improve, check and commit with the [end-of-step prompt](../docs/panaversity-ai-method.md#a-prompt-for-the-end-of-each-step).
 
 Every step is built with **Claude in a thread of your bootcamp's Claude project**, working on your local clone (see [How we work](../README.md#how-we-work-local-first-human-in-the-loop)). Follow the instructions in order and paste each prompt into the thread. Read what Claude proposes before you approve it, because understanding the code is the point. Claude never commits or pushes: you review the changes, then commit and push them in GitHub Desktop. The prompts use Anthropic's `build-mcp-server` and `build-mcp-app` skills (see [Built-in skills](../README.md#built-in-skills)).
 

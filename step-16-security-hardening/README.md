@@ -38,6 +38,8 @@ A client will ask "is it safe?" before they connect your server to their busines
 - **What it solves.** Prompt injection that turns a read into a write, tokens accepted from the wrong issuer or for the wrong server, data from one user reaching another, secrets in logs or git, and abuse that runs up your costs.
 - **Alternatives.** None replace this work. Gateways, web application firewalls and Cloudflare's own protections help at the edge, and a security review by a specialist helps before a big client launch, but the server's own checks are what make it safe.
 
+**In the Agent Factory Stack.** Hardening covers every layer of the stack, and the guide shows which technology sits at each one. See [Where each technology appears in this bootcamp](../docs/agent-factory-stack.md#where-each-technology-appears-in-this-bootcamp) in the stack guide.
+
 ## What you will learn
 
 - Write a threat model for an MCP server: who can call it, what each tool can do, and what could go wrong
@@ -80,6 +82,8 @@ A hardened version of the server, plus `SECURITY.md` in the step folder: the thr
 - The tools and accounts listed in the [main README](../README.md#prerequisites)
 
 ## Build it with Claude Code
+
+> 🧭 **Work with the [Panaversity AI Method](../docs/panaversity-ai-method.md).** Read Stockroom's ask and the submission checklist first, paste the prompts below as your brief, then improve, check and commit with the [end-of-step prompt](../docs/panaversity-ai-method.md#a-prompt-for-the-end-of-each-step).
 
 Every step is built with **Claude in a thread of your bootcamp's Claude project**, working on your local clone (see [How we work](../README.md#how-we-work-local-first-human-in-the-loop)). Follow the instructions in order and paste each prompt into the thread. Read what Claude proposes before you approve it, because understanding the code is the point. Claude never commits or pushes: you review the changes, then commit and push them in GitHub Desktop. The prompts use Anthropic's `build-mcp-server` and `build-mcp-app` skills (see [Built-in skills](../README.md#built-in-skills)).
 

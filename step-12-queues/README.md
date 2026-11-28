@@ -32,6 +32,8 @@ Clients often arrive with data to load: a spreadsheet of last year's orders, a p
 - **What it solves.** Timeouts and half-finished imports, lost work when something fails, and bursts that overwhelm Neon.
 - **Alternatives.** `ctx.waitUntil` for short follow-up work (no retries, limited time), Workflows when the job has ordered steps (step 13), or external queues such as Amazon SQS.
 
+**In the Agent Factory Stack.** Queues are one of the Cloudflare services the stack adds only when a step needs them. See [Cloudflare services, one at a time](../docs/agent-factory-stack.md#cloudflare-services-one-at-a-time) in the stack guide.
+
 ## What you will learn
 
 - Explain producers, consumers, batches and at-least-once delivery
@@ -72,6 +74,8 @@ A `bulk_import_orders` tool that accepts CSV data, validates its header, splits 
 - The tools and accounts listed in the [main README](../README.md#prerequisites)
 
 ## Build it with Claude Code
+
+> 🧭 **Work with the [Panaversity AI Method](../docs/panaversity-ai-method.md).** Read Stockroom's ask and the submission checklist first, paste the prompts below as your brief, then improve, check and commit with the [end-of-step prompt](../docs/panaversity-ai-method.md#a-prompt-for-the-end-of-each-step).
 
 Every step is built with **Claude in a thread of your bootcamp's Claude project**, working on your local clone (see [How we work](../README.md#how-we-work-local-first-human-in-the-loop)). Follow the instructions in order and paste each prompt into the thread. Read what Claude proposes before you approve it, because understanding the code is the point. Claude never commits or pushes: you review the changes, then commit and push them in GitHub Desktop. The prompts use Anthropic's `build-mcp-server` and `build-mcp-app` skills (see [Built-in skills](../README.md#built-in-skills)).
 

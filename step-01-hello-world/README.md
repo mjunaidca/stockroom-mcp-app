@@ -39,6 +39,8 @@ Everything else in this bootcamp builds on a server that is reachable over the i
 - **What it solves.** A local (stdio) server only runs on one person's computer and can't be reached from claude.ai on the web or from ChatGPT. A remote server can, so it can serve paying clients.
 - **Alternatives.** Node.js on a container or VM (Fly.io, Render, Google Cloud Run), or serverless functions on Vercel or AWS Lambda. For tools that must touch a user's own files or apps, a local server packaged as an MCPB bundle. The book and this bootcamp standardize on Cloudflare.
 
+**In the Agent Factory Stack.** Workers and the stateless `createMcpHandler` are the compute layer of the stack: serverless-first, free to start, scaling on their own, with no servers for you to manage. See [The architectural advantage](../docs/agent-factory-stack.md#the-architectural-advantage-serverless-first) in the stack guide.
+
 ## What you will learn
 
 - Explain what an MCP server is, and how a *remote* server (Streamable HTTP) differs from a *local* one (stdio)
@@ -77,6 +79,8 @@ A server with a `greet` tool and a second `get_time` tool (so you see the model 
 - The tools and accounts listed in the [main README](../README.md#prerequisites)
 
 ## Build it with Claude Code
+
+> 🧭 **Work with the [Panaversity AI Method](../docs/panaversity-ai-method.md).** Read Stockroom's ask and the submission checklist first, paste the prompts below as your brief, then improve, check and commit with the [end-of-step prompt](../docs/panaversity-ai-method.md#a-prompt-for-the-end-of-each-step).
 
 Every step is built with **Claude in a thread of your bootcamp's Claude project**, working on your local clone (see [How we work](../README.md#how-we-work-local-first-human-in-the-loop)). Follow the instructions in order and paste each prompt into the thread. Read what Claude proposes before you approve it, because understanding the code is the point. Claude never commits or pushes: you review the changes, then commit and push them in GitHub Desktop. The prompts use Anthropic's `build-mcp-server` and `build-mcp-app` skills (see [Built-in skills](../README.md#built-in-skills)).
 
