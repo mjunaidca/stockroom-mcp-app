@@ -1,0 +1,9 @@
+# Copy to .dev.vars (git ignores it) for `npm run dev` and `npm test`.
+# Generate a secret with: npx auth secret   (or: openssl rand -base64 32)
+BETTER_AUTH_SECRET=replace-with-a-long-random-string
+BETTER_AUTH_URL=http://localhost:8787
+# The sales database (Postgres). For local work, your Neon dev branch or a
+# local Postgres, for example postgres://you@localhost:5432/stockroom_dev.
+# From Neon: Connect > your dev branch > copy the connection string.
+# The deployed Worker gets its own value with: npx wrangler secret put DATABASE_URL
+DATABASE_URL=postgresql://user:password@ep-example-123456.region.aws.neon.tech/neondb?sslmode=require

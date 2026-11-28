@@ -1,0 +1,126 @@
+// The three sales tools, against the demo data copied into one company.
+// Expected numbers come from the sample spreadsheet in 0001 (they change
+// only if db/generate-flat-sales.ts changes).
+import { beforeAll, describe, expect, it } from "vitest";
+import { callTool, rpc } from "./helpers";
+import { seedCompany } from "./sales-db";
+import { newUser, type TestUser } from "./users";
+import { QUESTIONS } from "../src/sales";
+
+let owner: TestUser;
+type Row = Record<string, string | number | null>;
+const ask = async (args: Record<string, unknown>) => {
+  const reply = await callTool("answer_business_question", args, owner);
+  return reply.result!;
+};
+const rowsOf = (result: { structuredContent?: Record<string, unknown> }) => result.structuredContent?.rows as Row[];
+
+beforeAll(async () => {
+  owner = await newUser("sales-owner");
+  await seedCompany(owner.orgId);
+});
+
+describe("tools/list", () => {
+  it("lists only read-only sales tools plus the admin tool", async () => {
+    const reply = await rpc<{ tools: { name: string; annotations?: Record<string, boolean> }[] }>("tools/list", {}, owner);
+    const tools = reply.result!.tools;
+    expect(tools.map((t) => t.name).sort()).toEqual(["answer_business_question", "compare_designs", "describe_schema", "list_company_members"]);
+    for (const tool of tools) expect(tool.annotations?.readOnlyHint).toBe(true);
+  });
+});
+
+describe("describe_schema", () => {
+  it("describes the five tables with their keys and this company's row counts", async () => {
+    const reply = await callTool("describe_schema", {}, owner);
+    const tables = reply.result?.structuredContent?.tables as { table: string; primaryKey: string; foreignKeys: string[]; rowsForYourCompany: number }[];
+    expect(tables.map((t) => t.table)).toEqual(["categories", "products", "customers", "orders", "order_items"]);
+    const items = tables.find((t) => t.table === "order_items")!;
+    expect(items.primaryKey).toBe("PRIMARY KEY (org_id, order_id, product_id)");
+    // Every foreign key carries the company.
+    for (const fk of tables.flatMap((t) => t.foreignKeys)) expect(fk).toMatch(/^FOREIGN KEY \(org_id, /);
+    expect(tables.find((t) => t.table === "orders")!.rowsForYourCompany).toBe(170);
+  });
+
+  it("adds the flat spreadsheet only when asked", async () => {
+    const reply = await callTool("describe_schema", { include_staging: true }, owner);
+    const tables = reply.result?.structuredContent?.tables as { table: string; rowsForYourCompany: number }[];
+    expect(tables.at(-1)).toMatchObject({ table: "staging.flat_sales", rowsForYourCompany: 324 });
+  });
+});
+
+describe("answer_business_question", () => {
+  it("answers every one of the ten questions", async () => {
+    for (const question of QUESTIONS) {
+      const result = await ask({ question, to: "2026-11-27" });
+      expect(result.isError, question).toBeFalsy();
+      expect(rowsOf(result).length, question).toBeGreaterThan(0);
+    }
+  });
+
+  it("monthly revenue adds up to the whole year, which equals the spreadsheet once it is split into one product per row", async () => {
+    const rows = rowsOf(await ask({ question: "monthly_revenue", limit: 50 }));
+    expect(rows).toHaveLength(12);
+    const total = rows.reduce((sum, row) => sum + Number(row.revenue), 0);
+    expect(total).toBeCloseTo(8_724_670, 2);
+  });
+
+  it("filters by period and caps rows", async () => {
+    const result = await ask({ question: "monthly_revenue", from: "2026-01-01", to: "2026-03-31" });
+    expect(rowsOf(result).map((row) => row.month)).toEqual(["2026-01", "2026-02", "2026-03"]);
+    const top = await ask({ question: "top_products", limit: 3 });
+    expect(rowsOf(top)).toHaveLength(3);
+    expect(top.structuredContent?.truncated).toBe(true);
+  });
+
+  it("shows the planted facts: a product never sold, the oil price rise, a lapsed customer", async () => {
+    const unsold = rowsOf(await ask({ question: "unsold_products" })).map((row) => row.sku);
+    expect(unsold).toEqual(["TEA-GRN-25"]);
+    const prices = rowsOf(await ask({ question: "price_changes" }));
+    expect(prices).toEqual([expect.objectContaining({ sku: "OIL-CAN-5", lowest_price_charged: 2450, highest_price_charged: 2690 })]);
+    const lapsed = rowsOf(await ask({ question: "lapsed_customers", to: "2026-11-27", limit: 50 })).map((row) => row.customer);
+    expect(lapsed).toContain("Quetta Corner Store");
+  });
+
+  it("rejects bad input with a clear error, before touching the database", async () => {
+    expect((await ask({ question: "delete_everything" })).isError).toBe(true);
+    expect((await ask({ question: "top_products", from: "2026-02-31" })).isError).toBe(true);
+    expect((await ask({ question: "top_products", limit: 500 })).isError).toBe(true);
+    const backwards = await ask({ question: "top_products", from: "2026-05-01", to: "2026-01-01" });
+    expect(backwards.isError).toBe(true);
+    expect(backwards.content[0]!.text).toContain("from (2026-05-01) is after to (2026-01-01)");
+  });
+
+  it("treats a value that looks like SQL as just a value", async () => {
+    // Not a valid date, so the schema stops it; and even if it got through,
+    // $2 is sent apart from the SQL text and could never run.
+    const result = await ask({ question: "top_products", from: "2026-01-01'; DROP TABLE orders; --" });
+    expect(result.isError).toBe(true);
+    expect(rowsOf(await ask({ question: "monthly_revenue", limit: 50 }))).toHaveLength(12);
+  });
+});
+
+describe("compare_designs", () => {
+  it("finds the customer with two cities and two names, and the one clean row for it", async () => {
+    const result = (await callTool("compare_designs", { comparison: "customer_details" }, owner)).result!;
+    const flat = result.structuredContent?.flat as Row[];
+    const alNoor = flat.find((row) => row.email === "orders@alnoor-mart.pk")!;
+    expect(alNoor.cities_in_file).toBe("Hyderabad | Karachi");
+    expect(alNoor.names_in_file).toBe("Al Noor Mart | Al-Noor Mart");
+    expect(result.structuredContent?.normalized).toContainEqual({ email: "orders@alnoor-mart.pk", name: "Al-Noor Mart", city: "Karachi" });
+  });
+
+  it("finds the second spelling and the second buyer", async () => {
+    const names = (await callTool("compare_designs", { comparison: "product_names" }, owner)).result!;
+    expect(names.structuredContent?.flat).toEqual([expect.objectContaining({ sku: "RICE-BAS-5" })]);
+    const buyers = (await callTool("compare_designs", { comparison: "category_buyers" }, owner)).result!;
+    expect((buyers.structuredContent?.flat as Row[]).find((row) => row.category === "Beverages")?.buyers_in_file).toBe("Hira Malik | Kamran Shah");
+    expect(buyers.structuredContent?.normalized).toContainEqual({ category: "Beverages", buyer: "Kamran Shah" });
+  });
+
+  it("shows the spreadsheet's revenue report losing money", async () => {
+    const result = (await callTool("compare_designs", { comparison: "revenue_by_product" }, owner)).result!;
+    expect(result.structuredContent?.finding).toMatch(/had to skip 6 row/);
+    const flatNames = (result.structuredContent?.flat as Row[]).map((row) => row.product);
+    expect(flatNames).toEqual(expect.arrayContaining(["Basmati Rice 5kg", "Basmati Rice 5 kg"]));
+  });
+});

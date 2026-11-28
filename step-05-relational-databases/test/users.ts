@@ -1,0 +1,59 @@
+// Test users and real access tokens. A token here is signed by the Worker's
+// own Better Auth keys, exactly like one from the OAuth flow, so /mcp checks
+// it the same way (signature, issuer, audience, expiry).
+import { env } from "cloudflare:workers";
+import { auth, membershipsOf } from "../src/auth/auth";
+import { ORG_CLAIM } from "../src/auth/options";
+
+export interface TestUser {
+  userId: string;
+  orgId: string;
+  token: string;
+}
+
+let counter = 0;
+
+// Signs up a new user (which creates their personal company, with them as
+// admin) and returns a token for that company.
+export async function newUser(name = "user"): Promise<TestUser> {
+  const email = `${name}-${Date.now()}-${counter++}@example.com`;
+  const { user } = await auth.api.signUpEmail({
+    body: { email, password: "correct-horse-battery", name },
+  });
+  const [membership] = await membershipsOf(user.id);
+  if (!membership) throw new Error("sign-up did not create a personal company");
+  return { userId: user.id, orgId: membership.organizationId, token: await tokenFor(user.id, membership.organizationId) };
+}
+
+export async function tokenFor(
+  userId: string,
+  orgId: string,
+  overrides: Record<string, unknown> = {},
+): Promise<string> {
+  const { token } = await auth.api.signJWT({
+    body: {
+      payload: {
+        iss: `${env.BETTER_AUTH_URL}/api/auth`,
+        aud: `${env.BETTER_AUTH_URL}/mcp`,
+        sub: userId,
+        azp: "https://claude.ai/test-client",
+        scope: "openid offline_access",
+        [ORG_CLAIM]: orgId,
+        ...overrides,
+      },
+    },
+  });
+  return token;
+}
+
+// Adds an existing user to another company with a role, the way an accepted
+// invitation would (invites themselves come in step 07), and returns a token
+// for that company.
+export async function joinCompany(user: TestUser, orgId: string, role: "admin" | "member"): Promise<TestUser> {
+  await env.DB.prepare(
+    `INSERT INTO "member" ("id", "organizationId", "userId", "role", "createdAt") VALUES (?, ?, ?, ?, ?)`,
+  )
+    .bind(crypto.randomUUID(), orgId, user.userId, role, new Date().toISOString())
+    .run();
+  return { userId: user.userId, orgId, token: await tokenFor(user.userId, orgId) };
+}
