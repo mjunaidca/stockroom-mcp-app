@@ -1,4 +1,4 @@
-Live MCP URL: (not deployed yet)
+Live MCP URL: https://learn-mcp-step-05.mjunaidca.workers.dev/mcp
 
 # Step 05 notes: sales data on Neon Postgres
 
@@ -9,7 +9,7 @@ The Step 04 server (OAuth sign-in with Better Auth on D1, companies and roles), 
 - Prompt 1 (2026-11-28): copied Step 04's source and config, leaving out the bootcamp README, my per-step files, screenshots, `node_modules/`, `.wrangler/`, `dist/` and `.dev.vars`. Renamed the Worker, npm package (and description), D1 database name, scripts, `McpServer` name and CIMD User-Agent to `learn-mcp-step-05`, and `BETTER_AUTH_URL` to the step-05 address. The copied D1 and KV ids were Step 04's, so they are now placeholder zeros until this step gets its own. A new `.dev.vars` with a fresh `BETTER_AUTH_SECRET` (git ignores it). `npm install`, `npm run typecheck`, `npm run build` and `npm test` (36 tests) pass with pins unchanged.
 - Decision (2026-11-28): auth stays in D1, sales data goes to Neon (option A, see DISCUSSION.md).
 - Prompts 2 to 6 (2026-11-28), built while I was away and checked against a local Postgres 17, because my bootcamp Neon project didn't exist yet: plan, `pg` driver, migration runner, four migrations (flat, 1NF, 2NF, 3NF), demo seed script, three tools, tests. 31 tests pass (`npm test`), typecheck and build pass.
-- Prompt 7: not done. Needs my Neon project, D1 database, secrets and a deploy (see "Deploy" below).
+- Prompt 7 (2026-11-29): Neon project (database `temp`, us-east-2) migrated with the direct address; D1 `learn-mcp-step-05-auth` created and migrated; secrets set (the Worker uses the pooled address); deployed as version 6ae2925a. Next: sign in, seed my company, test in both clients.
 
 ## What is where
 
@@ -168,3 +168,21 @@ Each call opens one connection, runs `BEGIN READ ONLY` with a 5-second `statemen
 3. "Who are our five best customers, and which city brings in the most revenue?"
 4. "Which products did we raise the price of, and what did customers pay before and after?"
 5. "Why did the old spreadsheet give Al-Noor Mart two different cities, and how does the new design stop that?"
+
+## Test results
+
+### Claude (2026-11-29, claude.ai, screenshot `claude.png`)
+
+All five prompts worked against the live Neon data, so the Worker reaches Neon in production.
+
+| Prompt | Tool calls | Result |
+| --- | --- | --- |
+| Explain the schema | `describe_schema` (include_staging) | Five tables, links, `org_id` in every key, the price kept on purpose. It asked why `order_items` has 330 rows and the spreadsheet 324. The answer is the six two-product rows, so I added that to the flat_sales description and redeployed (version b79b92b7) |
+| Revenue per month | `answer_business_question` monthly_revenue, 2026-01-01 to 2026-11-29 | September was best (1,385,610 PKR). It read "this year" as from 1 January |
+| Best customers, top city | best_customers + revenue_by_city, all time and this year | Al-Noor Mart first (1,308,360), Karachi first (2,731,890). It gave both readings of the period |
+| Price rises | price_changes | Canola Oil 5L, 2,450 to 2,690 PKR. It noted, correctly, that the first sale at the new price (2 July) isn't the day the price changed |
+| Al-Noor's two cities | `compare_designs` customer_details | Explained the update anomaly and how one customers row stops it. It also said the design guarantees one city, not the right city |
+
+### ChatGPT (2026-11-29, screenshot `chatgpt.png`)
+
+The same Step 05 account was used, and the tools worked. The schema answer used the live row counts (5, 18, 16, 170, 330, 324), the keys and the copy kept on purpose. One thing to watch: its example rows ("Beverages, buyer Ali", "Snacks, Sara", a customer "Karachi Foods") were invented to illustrate. `describe_schema` returns no data rows, so ChatGPT made them up instead of calling answer_business_question. Claude stuck to real values.

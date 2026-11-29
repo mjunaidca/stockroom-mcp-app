@@ -35,7 +35,7 @@ const PURPOSE: Record<string, string> = {
   order_items:
     "The lines of each order: product, quantity and the unit_price actually charged (kept on purpose, because list prices change).",
   "staging.flat_sales":
-    "The raw spreadsheet as it was imported: one row per order line, every customer and product detail repeated, all text. Kept only to compare against the normalized design.",
+    "The raw spreadsheet as it was imported: one row per order line, every customer and product detail repeated, all text. A few rows hold two products in one cell (\"A; B\"), so it has fewer rows than order_items, which has one row per product. Kept only to compare against the normalized design.",
 };
 
 export async function describeSchema(orgId: string, includeStaging: boolean): Promise<TableDescription[]> {

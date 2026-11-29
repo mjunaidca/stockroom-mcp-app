@@ -35,7 +35,7 @@
 		{
 			"binding": "DB",
 			"database_name": "learn-mcp-step-05-auth",
-			"database_id": "00000000-0000-0000-0000-000000000000",
+			"database_id": "6095bea4-d525-434f-abd5-0fc5e279f197",
 			"migrations_dir": "migrations"
 		}
 	]
