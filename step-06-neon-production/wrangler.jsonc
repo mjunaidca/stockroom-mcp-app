@@ -1,0 +1,63 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	// The Worker's name. It becomes part of the public URL:
+	// https://learn-mcp-step-06.<your-subdomain>.workers.dev
+	"name": "learn-mcp-step-06",
+	"main": "src/index.ts",
+	// The day this step was created. Node.js compatibility is on by default
+	// for dates from 2026-08-04, so there is no nodejs_compat flag.
+	"compatibility_date": "2026-11-28",
+	// Plain settings (not secrets). BETTER_AUTH_URL is this Worker's public
+	// address: the token issuer and the MCP resource are built from it.
+	// .dev.vars overrides it with http://localhost:8787 for local work.
+	"vars": {
+		"BETTER_AUTH_URL": "https://learn-mcp-step-06.mjunaidca.workers.dev"
+	},
+	// The React pages (web/, built by Vite into static assets). Paths the
+	// Worker owns run the Worker first; everything else is a page, and an
+	// unknown path gets index.html so /sign-in, /select-company and /consent
+	// all load the same small app.
+	"assets": {
+		"not_found_handling": "single-page-application",
+		"run_worker_first": ["/mcp", "/api/*", "/.well-known/*"]
+	},
+	"observability": {
+		"enabled": true
+	},
+	// The sales database: Neon Postgres, reached through Hyperdrive, which
+	// keeps a pool of warm connections to Neon near the Worker. The code reads
+	// env.HYPERDRIVE.connectionString and connects with pg as usual.
+	// - id: the Hyperdrive config made with
+	//     npx wrangler hyperdrive create learn-mcp-step-06-sales --caching-disabled --connection-string="..."
+	//   pointing at the step-06 Neon branch's DIRECT address (not -pooler), as
+	//   the stockroom_app role. Not a secret: the password stays in Cloudflare.
+	//   Caching is OFF: a cached answer is keyed on the SQL text and its
+	//   parameters, and the company is set by set_config earlier in the same
+	//   transaction, so a cache could hand one company another's result.
+	// - localConnectionString: what npm run dev uses instead (no pool, no
+	//   cache): the local Postgres, as the same stockroom_app role, so local
+	//   runs obey row-level security exactly like production. The password is a
+	//   placeholder Wrangler insists on: the local Postgres trusts connections
+	//   from this computer and never checks it, and the role has none. To point it at a
+	//   Neon dev branch instead, set CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE
+	//   in .env (git ignores it), which wins over this line.
+	"hyperdrive": [
+		{
+			"binding": "HYPERDRIVE",
+			"id": "603756fddd0c4279b64167778b04f23e",
+			"localConnectionString": "postgres://stockroom_app:unused-local-trust@localhost:5432/stockroom_step06_dev"
+		}
+	],
+	// DB is the name the code uses (env.DB). D1 holds ONLY auth data here:
+	// users, sessions, companies, members, OAuth clients, tokens and consents.
+	// Business data goes to Neon from step 5. The id is not a secret.
+	// migrations_dir is where `wrangler d1 migrations apply` looks for SQL files.
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "learn-mcp-step-06-auth",
+			"database_id": "06416168-4a56-4845-8687-bd0756730abf",
+			"migrations_dir": "migrations"
+		}
+	]
+}

@@ -1,0 +1,42 @@
+import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
+import { defineConfig } from "vitest/config";
+import { TEST_APP_URL, TEST_OWNER_URL } from "./test/global-setup";
+
+// Runs the tests inside the real Workers runtime (workerd), not in Node,
+// using the same wrangler.jsonc as `wrangler dev` and `wrangler deploy`.
+export default defineConfig(async () => {
+  // Read the D1 migrations here (in Node) and hand them to the test setup
+  // file, which applies them to the test copy of the auth database.
+  const migrations = await readD1Migrations("./migrations");
+  return {
+    plugins: [
+      cloudflareTest({
+        wrangler: { configPath: "./wrangler.jsonc" },
+        miniflare: {
+          // Fixed test values, so tests never depend on your .dev.vars.
+          bindings: {
+            BETTER_AUTH_URL: "http://localhost:8787",
+            BETTER_AUTH_SECRET: "test-secret-only-for-vitest-0123456789abcdef",
+            TEST_MIGRATIONS: migrations,
+            // The OWNER's address of the local test sales database (rebuilt
+            // by test/global-setup.ts). Only test setup code uses it, to plant
+            // data and inspect roles; the Worker never reads it.
+            TEST_OWNER_DATABASE_URL: TEST_OWNER_URL,
+          },
+          // The Worker's HYPERDRIVE binding points at the same test database
+          // as the connector role, so every tool call in a test runs under
+          // row-level security exactly as it does in production.
+          hyperdrives: { HYPERDRIVE: TEST_APP_URL },
+        },
+      }),
+    ],
+    test: {
+      include: ["test/**/*.test.ts"],
+      setupFiles: ["./test/apply-migrations.ts"],
+      globalSetup: ["./test/global-setup.ts"],
+      // The Worker bundles Better Auth, so the first request in a fresh
+      // runtime can take a few seconds; 5 s (the default) timed out once.
+      testTimeout: 15_000,
+    },
+  };
+});

@@ -1,0 +1,58 @@
+// Lets the connector role (stockroom_app, made by migration 0005) log in.
+//
+//   npm run db:app-role         local Postgres: LOGIN, no password (it trusts this computer)
+//   npm run db:app-role:neon    Neon branch: LOGIN with a new random password
+//
+// On Neon it writes the connector's connection string to .env.neon as
+// APP_DATABASE_URL (git ignores .env.neon) and prints only what to run next,
+// never the password. You then hand that string to Hyperdrive:
+//
+//   set -a; source .env.neon; set +a
+//   npx wrangler hyperdrive create learn-mcp-step-06-sales --caching-disabled --connection-string="$APP_DATABASE_URL"
+//
+// Run it again to rotate the password (then: wrangler hyperdrive update).
+// Roles are per Neon branch, so each branch needs its own run.
+import { randomBytes } from "node:crypto";
+import { readFile, writeFile } from "node:fs/promises";
+import pg from "pg";
+
+const ownerUrl = process.env.OWNER_DATABASE_URL;
+if (!ownerUrl) throw new Error("OWNER_DATABASE_URL is not set (.env locally, .env.neon for Neon).");
+const owner = new URL(ownerUrl);
+const local = ["localhost", "127.0.0.1", "::1"].includes(owner.hostname);
+
+const client = new pg.Client({ connectionString: ownerUrl });
+await client.connect();
+try {
+  const { rows } = await client.query<{ rolbypassrls: boolean; rolsuper: boolean }>(
+    "SELECT rolbypassrls, rolsuper FROM pg_roles WHERE rolname = 'stockroom_app'",
+  );
+  if (!rows[0]) throw new Error("No stockroom_app role yet. Run the migrations first (0005 creates it).");
+  if (rows[0].rolbypassrls || rows[0].rolsuper) throw new Error("stockroom_app can skip row-level security. Stop: fix the role before using it.");
+
+  if (local) {
+    await client.query("ALTER ROLE stockroom_app LOGIN");
+    console.log("stockroom_app can log in locally (no password; the local Postgres trusts this computer).");
+  } else {
+    // 32 random bytes as base64url: about 256 bits, far past Neon's 60-bit
+    // minimum, and only letters, digits, - and _, so it is safe inside the
+    // SQL literal below (ALTER ROLE can't take a $1 parameter).
+    const password = randomBytes(32).toString("base64url");
+    await client.query(`ALTER ROLE stockroom_app LOGIN PASSWORD '${password}'`);
+    const app = new URL(ownerUrl);
+    app.username = "stockroom_app";
+    app.password = password;
+    // Hyperdrive wants the DIRECT address; it pools by itself.
+    app.hostname = app.hostname.replace("-pooler.", ".");
+    const file = ".env.neon";
+    const before = await readFile(file, "utf8").catch(() => "");
+    const kept = before.split("\n").filter((line) => line && !line.startsWith("APP_DATABASE_URL="));
+    await writeFile(file, [...kept, `APP_DATABASE_URL="${app.toString()}"`, ""].join("\n"), { mode: 0o600 });
+    console.log(`stockroom_app has a new password on ${owner.hostname}${owner.pathname}.`);
+    console.log("Its connection string is APP_DATABASE_URL in .env.neon. Next:");
+    console.log('  set -a; source .env.neon; set +a');
+    console.log('  npx wrangler hyperdrive create learn-mcp-step-06-sales --caching-disabled --connection-string="$APP_DATABASE_URL"');
+  }
+} finally {
+  await client.end();
+}
