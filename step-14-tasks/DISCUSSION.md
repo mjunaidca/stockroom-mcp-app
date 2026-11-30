@@ -12,3 +12,27 @@ Muhammad's questions, the decisions and why, in order.
 
 - **Q: ChatGPT and Claude Desktop don't support Tasks. What happens when they ask for a report?** His answer: skip them and test on claude.ai. Correction: skipping is fine for the *test*, but the server must still serve them. The spec forbids sending a task to a client that didn't declare Tasks on that request, so they get step 13's `run_id` and `get_report_status`, not an error. Same server, two doors.
 - **Q: Why no "list tasks" method?** His answer: there can be many tasks; a user should see only the tasks they started, maybe not even an admin all job IDs. Right idea. A list is one badly scoped query away from leaking Alpha's IDs to Indus (it happened in the 2025 version, and the spec calls removing it a security improvement). Without a list you can only ask about a ticket you hold, and `tasks/get` checks the caller every time. We keep step 13's visibility rule: the starter plus the company's admins.
+
+## Prompt 2: the plan (2026-12-01)
+
+**Spike first (thrown away, not committed).** Before planning, a 30-line test checked that SDK 2.4.0 can carry Tasks at all: `server/discover` advertises `io.modelcontextprotocol/tasks` via `registerCapabilities`; a tool can return `resultType: "task"` (the SDK adds an empty `content: []`, harmless); `tasks/get`, `tasks/update`, `tasks/cancel` can be registered with `server.server.setRequestHandler(method, { params }, handler)`; in `tasks/update` the SDK lifts `inputResponses` out of params into `ctx.mcpReq.inputResponses`, and the client's declared capabilities are in `ctx.mcpReq._meta["io.modelcontextprotocol/clientCapabilities"]`.
+
+**The mapping.**
+
+| Tasks | Ours (step 13) |
+|---|---|
+| task ID | the Workflow run ID `rpt-<uuid>` (random, so unguessable) |
+| `working` + statusMessage | report stage `collecting` + progress ("top products") |
+| `input_required` + elicitation | draft saved, waiting for approval (see decision 2) |
+| `completed` + result | `published`: the report as a tool result. `refused`/`expired`: completed with `isError: true` (spec: `failed` is only for protocol errors) |
+| `failed` | the Workflow failed (a step kept failing) |
+| `cancelled` | new stage `cancelled` after `tasks/cancel` terminates the run |
+| `tasks/get` | reads the `reports` row (company wall + starter/admin door), like `get_report_status` |
+
+Defaults (no choice needed): poll every 5 s; `ttlMs` 8 days (the 7-day approval wait plus a margin); the report row lives on in Neon, so a task can still be read after Cloudflare forgets the run (3 days on the free plan). A client that didn't declare Tasks on the request never gets a task (spec MUST), it gets step 13's answer.
+
+Decisions (my picks first):
+1. **One tool or two.** `start_sales_report` answers both ways (a task to clients that declare Tasks, a run_id to others) vs a new `generate_sales_report` that only makes tasks. Pick: one tool. The spec makes this the server's per-request choice, and no duplicate tool for the model to confuse.
+2. **What pauses the task.** "Approval in the task": when the draft is ready and the starter is an admin, the task asks "Publish this report?" through an elicitation form, and the answer (tasks/update) sends the same approval event as `approve_report`; a non-admin's task stays `working` with "waiting for an admin to approve". vs "Size check" (README literal): add a months parameter up to 36 and ask before reports longer than 12 months. Pick: approval in the task. Stockroom's reports are always one year, and approval is the real human step we already have.
+3. **Cancel.** Starter or an admin; terminates the Workflow run and marks the report `cancelled` (migration 0013 widens the stage list, additive). No new fallback tool. Pick: as stated.
+4. **When the task is done.** At `published` (the result is the approved report) vs at draft saved. Pick: published.
