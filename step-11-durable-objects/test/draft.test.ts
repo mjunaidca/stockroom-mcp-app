@@ -1,8 +1,8 @@
 // Step 11: the draft order, built over several calls and kept in the
 // user's UserState Durable Object, then submitted to Neon as one order.
 import { runInDurableObject } from "cloudflare:test";
-import { beforeAll, describe, expect, it } from "vitest";
-import { callTool } from "./helpers";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { callTool, refillWrites } from "./helpers";
 import { seedCompany, withTestDb } from "./sales-db";
 import { newUser, type TestUser } from "./users";
 import { applyChange, userState, type Draft } from "../src/user-state";
@@ -49,6 +49,7 @@ describe("the draft rule (applyChange)", () => {
 });
 
 describe("draft tools", () => {
+  beforeEach(() => refillWrites(rep, other));
   it("builds a draft over several calls, and keeps it between them", async () => {
     expect((await call("view_order_draft")).structuredContent?.lines).toEqual([]);
 

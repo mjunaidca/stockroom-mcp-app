@@ -1,4 +1,6 @@
 import { exports } from "cloudflare:workers";
+import { runInDurableObject } from "cloudflare:test";
+import { userState } from "../src/user-state";
 import { expect } from "vitest";
 import { newUser, type TestUser } from "./users";
 
@@ -97,4 +99,12 @@ export async function modernRpc<T = Record<string, unknown>>(
     ? (body.split("\n").find((line) => line.startsWith("data: ")) ?? "").slice("data: ".length)
     : body;
   return JSON.parse(json) as RpcReply<T>;
+}
+
+// Step 11: a full write bucket again for a test user. Tests that are NOT
+// about the rate limit make many changes in a few milliseconds, exactly like
+// the runaway script the limit stops, so they start each test with a fresh
+// bucket instead of a bigger limit (the limit under test stays the real one).
+export async function refillWrites(...users: { orgId: string; userId: string }[]): Promise<void> {
+  await Promise.all(users.map((u) => runInDurableObject(userState(u), (_i, state) => state.storage.delete("writes"))));
 }

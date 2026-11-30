@@ -2,9 +2,9 @@
 // read and change settings (cached per company in KV), invite, accept,
 // remove. Admin-only tools refuse members, and nothing crosses companies.
 import { env, exports } from "cloudflare:workers";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { auth } from "../../src/auth/auth";
-import { callTool } from "../helpers";
+import { callTool, refillWrites } from "../helpers";
 import { seedCompany, setTier, withTestDb } from "../sales-db";
 import { joinCompany, newUser, sessionCookie, tokenFor, type TestUser } from "../users";
 
@@ -31,6 +31,9 @@ const status = async (user: TestUser) =>
       }),
     )
   ).status;
+
+// Step 11: these tests make many changes quickly; start each with a full write bucket.
+beforeEach(() => refillWrites(admin, member, other));
 
 describe("list_my_companies", () => {
   it("lists every company with the role in each, marks this connection, and holds no IDs", async () => {

@@ -77,15 +77,54 @@ export function applyChange(current: Draft | null, change: DraftChange, now: num
   };
 }
 
+// ------------------------------------------------------------ write limit ---
+
+// A token bucket (Muhammad's pick, DISCUSSION.md): the bucket holds at most
+// 10 tokens, one write spends one, and one token comes back every 6 seconds.
+// So a burst of 10 goes straight through (an agent firing several calls at
+// once), and over ANY 60 seconds at most 10 + 10 = 20 writes pass, which is
+// Stockroom's "20 a minute", exactly. The longest wait is 6 seconds.
+export const WRITE_BURST = 10;
+export const WRITE_REFILL_MS = 6_000;
+
+export interface Bucket {
+  tokens: number; // may be fractional: refill is continuous
+  at: number; // when tokens was last worked out, ms since 1970
+}
+
+export type WriteCheck = { ok: true; remaining: number } | { ok: false; retryAfterSeconds: number };
+
+// The pure rule, kept out of the class so it is easy to read and test.
+export function spendToken(bucket: Bucket | null, now: number): { bucket: Bucket; check: WriteCheck } {
+  const start = bucket ?? { tokens: WRITE_BURST, at: now };
+  // Refill for the time since the last call (never above the burst, and
+  // never negative if a clock steps back).
+  const tokens = Math.min(WRITE_BURST, start.tokens + Math.max(0, now - start.at) / WRITE_REFILL_MS);
+  if (tokens >= 1) return { bucket: { tokens: tokens - 1, at: now }, check: { ok: true, remaining: Math.floor(tokens - 1) } };
+  // Not enough: say when the next whole token will be there.
+  return { bucket: { tokens, at: now }, check: { ok: false, retryAfterSeconds: Math.ceil(((1 - tokens) * WRITE_REFILL_MS) / 1000) } };
+}
+
 // ------------------------------------------------------------ the object ---
 
 const DRAFT = "draft";
+const WRITES = "writes";
 
 export class UserState extends DurableObject<Env> {
   // Methods below are called over RPC (stub.getDraft(), stub.changeDraft(...)).
   // While one of them reads and writes storage, the object takes no other
   // call (Cloudflare's input gates), so a read-change-write here can't be
   // interleaved with a second call for the same person.
+
+  // One write by this person: spends a token or says when to retry. The
+  // read and the write below happen with no other call in between (input
+  // gates), so two calls arriving together can't both spend the last token,
+  // which is exactly the race KV would lose.
+  async spendWriteToken(): Promise<WriteCheck> {
+    const { bucket, check } = spendToken((await this.ctx.storage.get<Bucket>(WRITES)) ?? null, Date.now());
+    await this.ctx.storage.put(WRITES, bucket);
+    return check;
+  }
 
   async getDraft(): Promise<Draft | null> {
     return (await this.ctx.storage.get<Draft>(DRAFT)) ?? null;

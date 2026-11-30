@@ -26,6 +26,7 @@ import { widget, widgets } from "./widgets";
 import { skillsExtension } from "./skills";
 import { getPlaybook, isEmpty as isPlaybookEmpty, PLAYBOOK_LIMITS, playbookSection, replacePlaybook, type Playbook } from "./playbook";
 import { auth } from "./auth/auth";
+import { limitWrites } from "./write-limit";
 import { DRAFT_MAX_LINES, DRAFT_MAX_QUANTITY, userState, type Draft, type DraftChange } from "./user-state";
 import { logEvent, requestIdFor, resolveTenant, tenantFrom, toAuthInfo, type AccessTokenClaims, type TenantContext } from "./tenant";
 
@@ -110,6 +111,10 @@ function preview(rows: object[], max = 12): string {
 function createServer({ authInfo }: McpRequestContext): McpServer {
   const tenant: TenantContext = tenantFrom(authInfo);
   const server = new McpServer({ name: "learn-mcp-step-11", version: "1.0.0" });
+  // Step 11: from here on, every tool that changes something checks the
+  // caller's write limit first (src/write-limit.ts). Must run before any
+  // tool is registered.
+  limitWrites(server, tenant);
 
   // Step 10: Skills over MCP. Attached before any request is handled (the
   // SDK requires it), and built for THIS caller, like every tool below.
