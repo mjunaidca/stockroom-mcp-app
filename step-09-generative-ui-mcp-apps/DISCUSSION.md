@@ -35,3 +35,7 @@ Saw: one failure, `cross-tenant.test.ts` "there are none to guess at": resources
 2. Why was the failing cross-tenant test good? Muhammad: a future addition (mistake or deliberate) breaks it and forces removal or stronger measures. Right.
 
 Q. "Will the agent first get the tool response and then call the resource, so 2 tool calls?" One model tool call (list_orders) plus one host fetch: the host sees `_meta.ui.resourceUri` in tools/list at connect time, the model calls the tool, the HOST does resources/read on the ui:// address (possibly in advance, cached; hence versioned addresses), then draws the page and hands it the result. The model never reads the page; it costs no context.
+
+## Prompt 5: a light chat with invisible text (2026-11-30)
+
+Saw: in the local preview host, light theme, the orders table text was nearly invisible and the header dark. Guessed: the widget thought the theme was dark. Checked in the page: `data-theme="light"`, `color-scheme: light`, yet the text colour was the DARK fallback (#f5f5f4), and the laptop was in dark mode. Cause: the CSS build (Tailwind's Lightning CSS) rewrites `light-dark()` into a `prefers-color-scheme` media query for older browsers, so our fallback followed the DEVICE, not the HOST. Fix: fallbacks keyed on the host's `data-theme`, and the device setting only before the host has said anything. Pattern: test the thing in a stand-in for the real environment before shipping; a unit test on the server could never have seen this.

@@ -180,6 +180,39 @@ export async function salesSummary(
   });
 }
 
+// ---------------------------------------------------------- open_order_form --
+
+// What the order form (Step 09) needs to fill its two dropdowns: the caller's
+// company's customers and products. Read-only, under forTenant like every
+// other query, so the form can only ever offer this company's records.
+// The cap keeps the result small enough for a chat; a company with more
+// gets the first ones by name and a flag (the form then says to type in chat).
+export const FORM_OPTION_LIMIT = 200;
+
+export interface OrderFormOptions {
+  customers: { email: string; name: string; city: string }[];
+  products: { sku: string; name: string; list_price: number }[];
+  truncated: boolean;
+}
+
+export async function orderFormOptions(tenant: TenantRoute): Promise<OrderFormOptions> {
+  return forTenant(tenant, "read", async (db) => {
+    const customers = await db.query<{ email: string; name: string; city: string }>(
+      "SELECT email, name, city FROM customers WHERE org_id = $1 ORDER BY name, email LIMIT $2",
+      [db.orgId, FORM_OPTION_LIMIT + 1],
+    );
+    const products = await db.query<{ sku: string; name: string; list_price: number }>(
+      "SELECT sku, name, list_price::float8 AS list_price FROM products WHERE org_id = $1 ORDER BY name, sku LIMIT $2",
+      [db.orgId, FORM_OPTION_LIMIT + 1],
+    );
+    return {
+      customers: customers.slice(0, FORM_OPTION_LIMIT),
+      products: products.slice(0, FORM_OPTION_LIMIT),
+      truncated: customers.length > FORM_OPTION_LIMIT || products.length > FORM_OPTION_LIMIT,
+    };
+  });
+}
+
 // ------------------------------------------------------------ create_order --
 
 export interface CreateOrderInput {

@@ -12,8 +12,8 @@ type Resource = { uri: string; mimeType?: string };
 type Contents = { uri: string; mimeType?: string; text?: string };
 
 describe("built widgets", () => {
-  it("has the orders table", () => {
-    expect(widgets.map((w) => w.name)).toContain("orders-table");
+  it("has the orders table, the sales chart and the order form", () => {
+    expect(widgets.map((w) => w.name).sort()).toEqual(["order-form", "orders-table", "sales-chart"]);
   });
 
   for (const w of widgets) {
@@ -46,6 +46,17 @@ describe("MCP Apps wiring", () => {
     const tools = (await rpc<{ tools: Tool[] }>("tools/list", {}, alpha)).result!.tools;
     const listOrders = tools.find((t) => t.name === "list_orders")!;
     expect(listOrders._meta?.ui?.resourceUri).toBe(widget("orders-table").uri);
+  });
+
+  it("get_sales_summary names the SalesChart and open_order_form the OrderForm", async () => {
+    const tools = (await rpc<{ tools: (Tool & { annotations?: { readOnlyHint?: boolean } })[] }>("tools/list", {}, alpha)).result!.tools;
+    expect(tools.find((t) => t.name === "get_sales_summary")!._meta?.ui?.resourceUri).toBe(widget("sales-chart").uri);
+    const form = tools.find((t) => t.name === "open_order_form")!;
+    expect(form._meta?.ui?.resourceUri).toBe(widget("order-form").uri);
+    // Opening the form must be harmless: the write is create_order, on Submit.
+    expect(form.annotations?.readOnlyHint).toBe(true);
+    // create_order has no screen of its own; it is what the form calls.
+    expect(tools.find((t) => t.name === "create_order")!._meta?.ui).toBeUndefined();
   });
 
   it("lists every widget as an MCP App resource", async () => {
@@ -81,5 +92,32 @@ describe("MCP Apps wiring", () => {
     expect(theirs.structuredContent?.orders).toEqual([]);
     const next = (await callTool("list_orders", { cursor: mine.structuredContent?.next_cursor }, beta)).result!;
     expect(next.structuredContent?.orders ?? []).toEqual([]);
+  });
+
+  it("fills the order form with the caller's own customers and products only", async () => {
+    const mine = (await callTool("open_order_form", {}, alpha)).result!;
+    const opts = mine.structuredContent as { customers: { email: string }[]; products: { sku: string }[]; truncated: boolean };
+    expect(opts.customers.length).toBeGreaterThan(0);
+    expect(opts.products.length).toBeGreaterThan(0);
+    expect(opts.truncated).toBe(false);
+    const theirs = (await callTool("open_order_form", {}, beta)).result!;
+    expect(theirs.structuredContent).toEqual({ customers: [], products: [], truncated: false });
+  });
+
+  // What the form's Submit sends is an ordinary create_order call, checked
+  // under the caller's company: alpha's customer and SKU work for alpha, and
+  // the same arguments from beta are refused without saying they exist.
+  it("records what the form submits, and only for the caller's company", async () => {
+    const opts = (await callTool("open_order_form", {}, alpha)).result!.structuredContent as {
+      customers: { email: string }[];
+      products: { sku: string }[];
+    };
+    const args = { customer_email: opts.customers[0]!.email, items: [{ sku: opts.products[0]!.sku, quantity: 2 }] };
+    const made = (await callTool("create_order", args, alpha)).result!;
+    expect(made.isError).toBeFalsy();
+    expect(made.structuredContent?.order_number).toMatch(/^SO-/);
+    const refused = (await callTool("create_order", args, beta)).result!;
+    expect(refused.isError).toBe(true);
+    expect(refused.content[0]!.text).toContain("No customer with the email");
   });
 });

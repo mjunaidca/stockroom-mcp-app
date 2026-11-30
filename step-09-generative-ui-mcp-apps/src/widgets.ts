@@ -9,12 +9,16 @@
 // (pick 7A). Hosts may keep a copy of a widget they have seen, so a changed
 // page gets a new address instead of reusing the old one.
 import manifest from "../widgets/dist/manifest.json";
+import orderFormHtml from "../widgets/dist/order-form.html?raw";
 import ordersTableHtml from "../widgets/dist/orders-table.html?raw";
+import salesChartHtml from "../widgets/dist/sales-chart.html?raw";
 
 export type WidgetName = keyof typeof manifest;
 
 const pages: Record<WidgetName, string> = {
+  "order-form": orderFormHtml,
   "orders-table": ordersTableHtml,
+  "sales-chart": salesChartHtml,
 };
 
 export type Widget = { name: WidgetName; uri: string; html: string };

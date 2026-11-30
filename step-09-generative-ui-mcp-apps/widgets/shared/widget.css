@@ -3,23 +3,62 @@
 
    The host hands its design tokens to the widget (MCP Apps host context);
    useHostStyles writes them onto the page as CSS variables such as
-   --color-background-primary, and sets color-scheme to the host's theme.
-   Each of our tokens reads the host's variable first and falls back to our
-   own value, written with light-dark() so it still follows light or dark when
-   a host sends no tokens at all. */
+   --color-background-primary, and marks the page with the host's theme
+   (data-theme="light" or "dark"). Each of our tokens reads the host's
+   variable first and falls back to our own value (--fb-*).
+
+   Our fallbacks follow the HOST's theme, not the device's. A first version
+   used light-dark(), but the CSS build rewrites light-dark() into a
+   prefers-color-scheme media query for older browsers, so a light chat on a
+   dark-mode laptop got light text on a light page. Found in the local
+   preview, prompt 5 (DISCUSSION.md). */
 @import "tailwindcss";
 
 :root {
-  /* Until the host says otherwise, follow the device's light or dark setting. */
-  color-scheme: light dark;
-  --background: var(--color-background-primary, light-dark(#ffffff, #1f1f1e));
-  --foreground: var(--color-text-primary, light-dark(#1a1a1a, #f5f5f4));
-  --muted: var(--color-background-secondary, light-dark(#f5f5f4, #2a2a28));
-  --muted-foreground: var(--color-text-secondary, light-dark(#6b6b68, #a8a8a3));
-  --border: var(--color-border-primary, light-dark(#e5e5e3, #3a3a37));
-  --primary: var(--color-text-info, light-dark(#2563eb, #60a5fa));
-  --danger: var(--color-text-danger, light-dark(#b91c1c, #f87171));
-  --success: var(--color-text-success, light-dark(#15803d, #4ade80));
+  --fb-background: #ffffff;
+  --fb-foreground: #1a1a1a;
+  --fb-muted: #f5f5f4;
+  --fb-muted-foreground: #6b6b68;
+  --fb-border: #e5e5e3;
+  --fb-primary: #2563eb;
+  --fb-danger: #b91c1c;
+  --fb-success: #15803d;
+}
+
+/* Dark: when the host says so, or, before the host says anything, when the
+   device is in dark mode. */
+:root[data-theme="dark"] {
+  --fb-background: #1f1f1e;
+  --fb-foreground: #f5f5f4;
+  --fb-muted: #2a2a28;
+  --fb-muted-foreground: #a8a8a3;
+  --fb-border: #3a3a37;
+  --fb-primary: #60a5fa;
+  --fb-danger: #f87171;
+  --fb-success: #4ade80;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    --fb-background: #1f1f1e;
+    --fb-foreground: #f5f5f4;
+    --fb-muted: #2a2a28;
+    --fb-muted-foreground: #a8a8a3;
+    --fb-border: #3a3a37;
+    --fb-primary: #60a5fa;
+    --fb-danger: #f87171;
+    --fb-success: #4ade80;
+  }
+}
+
+:root {
+  --background: var(--color-background-primary, var(--fb-background));
+  --foreground: var(--color-text-primary, var(--fb-foreground));
+  --muted: var(--color-background-secondary, var(--fb-muted));
+  --muted-foreground: var(--color-text-secondary, var(--fb-muted-foreground));
+  --border: var(--color-border-primary, var(--fb-border));
+  --primary: var(--color-text-info, var(--fb-primary));
+  --danger: var(--color-text-danger, var(--fb-danger));
+  --success: var(--color-text-success, var(--fb-success));
   --radius: var(--border-radius-md, 8px);
   --font: var(--font-sans, ui-sans-serif, system-ui, sans-serif);
 }

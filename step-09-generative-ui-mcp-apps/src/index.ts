@@ -14,7 +14,7 @@ import {
   type Comparison,
   type Question,
 } from "./sales";
-import { createOrder, listOrders, salesSummary, SUMMARY_GROUPS, type SummaryGroup } from "./orders";
+import { createOrder, FORM_OPTION_LIMIT, listOrders, orderFormOptions, salesSummary, SUMMARY_GROUPS, type SummaryGroup } from "./orders";
 import { describeDbError } from "./db";
 import { embedderFor, EmbeddingError } from "./embed";
 import { findProducts, searchPolicies } from "./search";
@@ -303,7 +303,9 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
     },
   );
 
-  server.registerTool(
+  // Step 09: get_sales_summary shows its totals as the SalesChart widget.
+  registerAppTool(
+    server,
     "get_sales_summary",
     {
       title: "Summarize sales",
@@ -332,6 +334,7 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
         truncated: z.boolean().describe("True if there were more groups than the limit."),
       }),
       annotations: readOnly,
+      _meta: { ui: { resourceUri: widget("sales-chart").uri } },
     },
     async ({ group_by, from, to, limit }) => {
       if (from && to && from > to) {
@@ -348,6 +351,43 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
         return { content: [{ type: "text", text }], structuredContent: { group_by, from: from ?? null, to: to ?? null, ...summary } };
       } catch (error) {
         return databaseUnavailable("get_sales_summary", tenant, error);
+      }
+    },
+  );
+
+  // Step 09: the order form. A widget appears AFTER a tool runs, so an empty
+  // form needs a tool of its own (Muhammad's pick 4A): this one only reads
+  // the company's customers and products for the form's dropdowns. The write
+  // happens later, when the person presses Submit and the form calls
+  // create_order through the host, which checks the company and role again.
+  registerAppTool(
+    server,
+    "open_order_form",
+    {
+      title: "Open the order form",
+      description:
+        "Shows an order-entry form in the chat, where the user picks a customer and products from their company's own lists, sets quantities and submits. " +
+        "Use it when the user wants to enter or record an order themselves, or asks for the order form. It records nothing by itself: the user's Submit in the form calls create_order. " +
+        "If the user has already given the customer and every product and quantity, call create_order directly instead.",
+      inputSchema: z.object({}),
+      outputSchema: z.object({
+        customers: z.array(z.object({ email: z.string(), name: z.string(), city: z.string() })),
+        products: z.array(z.object({ sku: z.string(), name: z.string(), list_price: z.number().describe("Today's price, PKR.") })),
+        truncated: z.boolean().describe(`True if the company has more than ${FORM_OPTION_LIMIT} customers or products; the form shows the first ones by name.`),
+      }),
+      annotations: readOnly,
+      _meta: { ui: { resourceUri: widget("order-form").uri } },
+    },
+    async () => {
+      try {
+        const options = await orderFormOptions(tenant);
+        const text =
+          `The order form is open, with ${options.customers.length} customers and ${options.products.length} products to choose from. ` +
+          "Nothing is recorded until the user presses Submit in the form." +
+          (options.truncated ? ` Only the first ${FORM_OPTION_LIMIT} by name are listed; for others, take the order in chat and call create_order.` : "");
+        return { content: [{ type: "text", text }], structuredContent: { ...options } };
+      } catch (error) {
+        return databaseUnavailable("open_order_form", tenant, error);
       }
     },
   );

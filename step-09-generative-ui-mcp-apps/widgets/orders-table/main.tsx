@@ -10,6 +10,7 @@ import { StrictMode, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "../shared/widget.css";
 import { useStockroomWidget, type ToolResult } from "../shared/useStockroomWidget";
+import { pkr, textOf } from "../shared/format";
 
 type Order = {
   order_number: string;
@@ -33,17 +34,11 @@ const columns: { key: SortKey; label: string; numeric?: boolean }[] = [
   { key: "total", label: "Total (PKR)", numeric: true },
 ];
 
-const pkr = new Intl.NumberFormat("en-PK", { maximumFractionDigits: 0 });
-
 // structuredContent is the data; anything else (an error, an older server)
 // falls back to the text the model got.
 function pageFrom(result: ToolResult): Page | null {
   const data = result.structuredContent as Partial<Page> | undefined;
   return !result.isError && Array.isArray(data?.orders) ? (data as Page) : null;
-}
-
-function textOf(result: ToolResult): string {
-  return result.content?.find((c) => c.type === "text")?.text ?? "Something went wrong.";
 }
 
 function OrdersTable() {
