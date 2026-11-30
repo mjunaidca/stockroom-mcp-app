@@ -4,12 +4,12 @@ Live `/mcp` URL: https://learn-mcp-step-10.mjunaidca.workers.dev/mcp
 
 ## In my words
 
-**Done when:**
+**Done when:** Stockroom is serving business logic with skills as procedures making the ai workers like claude.ai capable of managle full ops.
 
 **What I learned:**
--
--
--
+- how to server skill over mcps with new extension
+- the problem solving cycle its not just add a skill but understand its impact on busiess and overall agent context
+- remove diplication behavior changes across different client sliek ahtgpt and claude
 
 ## Local setup
 
