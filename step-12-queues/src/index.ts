@@ -29,6 +29,7 @@ import { auth } from "./auth/auth";
 import { limitWrites } from "./write-limit";
 import { DRAFT_MAX_LINES, DRAFT_MAX_QUANTITY, userState, type Draft, type DraftChange } from "./user-state";
 import { logEvent, requestIdFor, resolveTenant, tenantFrom, toAuthInfo, toEnvelope, type AccessTokenClaims, type TenantContext } from "./tenant";
+import { consumeImports } from "./import-consumer";
 import { IMPORT_COLUMNS, IMPORT_MAX_BYTES, IMPORT_MAX_ROWS, packEnvelopes, parseImport, recordImport, sendEnvelopes, stopImport, type ImportMessage } from "./imports";
 
 // Hints for the client. create_order (and step 11's submit_order_draft) only ADD
@@ -1348,6 +1349,12 @@ const protectedMcp = requireMcpAuth(
 export { UserState } from "./user-state";
 
 export default {
+  // Step 12: the second door into this Worker. Cloudflare calls it with
+  // batches from the order-imports queue and from its dead-letter queue
+  // (src/import-consumer.ts); /mcp is never involved.
+  async queue(batch: MessageBatch<ImportMessage>): Promise<void> {
+    await consumeImports(batch);
+  },
   fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> | Response {
     const { pathname } = new URL(request.url);
     // Better Auth: its API (sign-in, OAuth authorize/token, JWKS) lives under
@@ -1360,4 +1367,4 @@ export default {
     if (pathname === "/mcp") return protectedMcp(request);
     return new Response("Not Found", { status: 404 });
   },
-} satisfies ExportedHandler<Env>;
+} satisfies ExportedHandler<Env, ImportMessage>;

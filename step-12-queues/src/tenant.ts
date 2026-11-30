@@ -51,6 +51,15 @@ export async function resolveTenant(claims: AccessTokenClaims, requestId: string
   const userId = claims.sub;
   const orgId = claims[ORG_CLAIM];
   if (!userId || typeof orgId !== "string" || !orgId) return { ok: false, reason: "not_a_member" };
+  return currentTenant(orgId, userId, requestId);
+}
+
+// The same check for a company and person we already know, read fresh from
+// D1. resolveTenant uses it for every /mcp request; step 12's queue consumer
+// uses it before every envelope, because the person who started an import
+// may have been removed or demoted since (AGENTS.md: authority at run time).
+export async function currentTenant(orgId: string, userId: string, requestId: string): Promise<TenantResolution> {
+  if (!orgId || !userId) return { ok: false, reason: "not_a_member" };
   const row = await env.DB.prepare(
     `SELECT m."role" AS role, t."tier" AS tier, t."hyperdrive_binding" AS binding
        FROM "member" m LEFT JOIN "tenant" t ON t."org_id" = m."organizationId"
@@ -67,6 +76,16 @@ export async function resolveTenant(claims: AccessTokenClaims, requestId: string
   // comma-separated). Anything other than admin counts as a plain member.
   const role: Role = row.role.split(",").includes("admin") ? "admin" : "member";
   return { ok: true, ctx: { orgId, userId, role, tier: row.tier, hyperdriveBinding: row.binding, requestId } };
+}
+
+// Where a company's data lives, from the registry alone (no person
+// involved). Step 12's dead-letter consumer uses it to record that an
+// envelope gave up, even if the person who started the import is gone.
+export async function tenantRoute(orgId: string): Promise<Pick<TenantContext, "orgId" | "tier" | "hyperdriveBinding"> | null> {
+  const row = await env.DB.prepare(`SELECT "tier" AS tier, "hyperdrive_binding" AS binding FROM "tenant" WHERE "org_id" = ?`)
+    .bind(orgId)
+    .first<{ tier: Tier; binding: string | null }>();
+  return row ? { orgId, tier: row.tier, hyperdriveBinding: row.binding } : null;
 }
 
 // Adds a company to the registry on the shared tier. Called when a company

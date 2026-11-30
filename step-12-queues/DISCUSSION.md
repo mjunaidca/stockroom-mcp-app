@@ -167,3 +167,9 @@ Sharper: refuse at the level where the damage is. A missing column breaks every 
 **Q2: what if we queued first and the cook ran before the import row existed?**
 Muhammad: "not sure."
 The cook finds no import 7. Either it retries (wasted tries, failure-looking logs) or drops the envelope (orders silently never arrive, the import shows "2 of 3 done" forever). Pattern: write down that the job exists before handing it off.
+
+## Prompt 5: the consumer (2026-11-30)
+
+Debugging note (saw, guessed, checked, cause): to prove the authority tests really guard something, I switched the re-check off and expected the demotion test to fail. It still passed. Guess: something else was refusing. Check: my "switch off" edit, `false && !now.ok ? A : B`, only disabled the membership half; JavaScript read it as `(false) ? A : (role check)`, so the demotion check was still on. Cause: operator precedence in my test edit, not the code. With the whole check replaced by "no problem", 3 tests fail, as they should.
+
+A second check: removing both the `ON CONFLICT` target and the "already done" skip still kept every duplicate test green, because the UNIQUE key on (org_id, source_ref) refuses the second insert by itself. That is the point of pick 2: the last line of defence is the database, not our code.
