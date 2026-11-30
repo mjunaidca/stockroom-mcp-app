@@ -14,7 +14,7 @@ import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { callTool, refillWrites } from "./helpers";
 import { seedCompany, setTier, withTestDb } from "./sales-db";
-import { newUser, type TestUser } from "./users";
+import { joinCompany, newUser, type TestUser } from "./users";
 import type { ImportMessage } from "../src/imports";
 // The same function the Worker's queue() entry point calls (src/index.ts).
 import { consumeImports } from "../src/import-consumer";
@@ -238,5 +238,64 @@ describe("retries and the dead-letter queue", () => {
     expect(await ordersFromImports(admin.orgId)).toHaveLength(0);
     const outcomes = await outcomesOf(admin.orgId, importId);
     expect(Object.values(outcomes)).toEqual(["failed", "failed", "failed", "failed"]);
+  });
+});
+
+describe("get_import_status", () => {
+  type Status = { state: string; imported: number; already_imported: number; failed: number; refused: number; waiting: number; failure_kinds: { kind: string; orders: number }[]; failed_examples: { order_ref: string; rows: number[] }[] };
+  const status = async (user: TestUser, args: Record<string, unknown> = {}) => {
+    const reply = await callTool("get_import_status", args, user);
+    return { reply, s: reply.result?.structuredContent as Status | undefined, text: reply.result?.content[0]?.text ?? "" };
+  };
+
+  it("is in progress until every order has an outcome, then finished, counted from the slips", async () => {
+    const admin = await freshAdmin("status-flow");
+    const { importId, messages } = await startImport(admin);
+    let { s, text } = await status(admin, { import_id: importId });
+    expect(s).toMatchObject({ state: "in_progress", waiting: 4, imported: 0 });
+    expect(text).toMatch(/Check again in about 30 seconds/);
+
+    await deliver(messages);
+    await deliver(messages); // a second delivery must not change any count
+    ({ s, text } = await status(admin)); // no import_id: the latest one
+    expect(s).toMatchObject({ state: "finished", imported: 2, failed: 2, refused: 0, waiting: 0 });
+    expect(s!.failure_kinds).toEqual([{ kind: "unknown SKU", orders: 1 }, { kind: "unknown customer", orders: 1 }]);
+    expect(s!.failed_examples.map((f) => [f.order_ref, f.rows])).toEqual([["INV-2300", [5]], ["INV-2301", [6]]]);
+    expect(text).toMatch(/Import \d+ is finished/);
+    expect(text).toMatch(/INV-2300 \(row 5\): No customer/);
+  });
+
+  it("keeps a big failure list small: kinds plus the first 10 examples", async () => {
+    const admin = await freshAdmin("status-big");
+    const rows = Array.from({ length: 40 }, (_, i) => `BAD-${i + 1},2024-04-01,admin@gulberggrocery.pk,NOPE-${i},1,1`);
+    const { messages } = await startImport(admin, [HEADER, ...rows].join("\n"));
+    await deliver(messages);
+    const { s, text } = await status(admin);
+    expect(s).toMatchObject({ failed: 40, failure_kinds: [{ kind: "unknown SKU", orders: 40 }] });
+    expect(s!.failed_examples).toHaveLength(10);
+    expect(text).toMatch(/First 10 of 40 failed orders/);
+  });
+
+  it("shows a stopped import with its reason", async () => {
+    const admin = await freshAdmin("status-stopped");
+    const { messages } = await startImport(admin);
+    await setRole(admin, "member");
+    await deliver(messages);
+    const { s, text } = await status(admin);
+    expect(s).toMatchObject({ state: "stopped", refused: 4, imported: 0, waiting: 0 });
+    expect(text).toMatch(/was stopped: .*no longer an admin/);
+  });
+
+  it("only the person's own imports, in this company: anyone else gets the same 'no import' answer", async () => {
+    const a = await freshAdmin("status-iso-a");
+    const { importId } = await startImport(a);
+    const b = await freshAdmin("status-iso-b");
+    const colleague = await joinCompany(await newUser("status-colleague"), a.orgId, "admin");
+    for (const other of [b, colleague]) {
+      const { reply, text } = await status(other, { import_id: importId });
+      expect(reply.result?.isError).toBe(true);
+      expect(text).toBe(`You have no import ${importId} in this company. Leave out import_id to see your latest import.`);
+    }
+    expect((await status(b)).text).toMatch(/haven't started an import/);
   });
 });

@@ -255,3 +255,79 @@ export async function sendEnvelopes(queue: Queue<ImportMessage>, messages: Impor
     await queue.sendBatch(messages.slice(i, i + 100).map((body) => ({ body })));
   }
 }
+
+// --- Reporting --------------------------------------------------------------
+
+export interface ImportStatus {
+  import_id: number;
+  started_at: string;
+  state: "in_progress" | "finished" | "stopped";
+  stopped_reason: string | null;
+  rows: number;
+  orders: number;
+  imported: number;
+  already_imported: number;
+  failed: number;
+  refused: number;
+  waiting: number;
+  failure_kinds: { kind: string; orders: number }[];
+  failed_examples: { order_ref: string; rows: number[]; reason: string }[];
+}
+
+export const FAILED_EXAMPLES = 10;
+
+// Counted from the outcome slips every time, never from a stored counter, so
+// an envelope delivered twice can't count twice. Only imports this person
+// started, in this company (row-level security does the company part).
+// importId omitted = their most recent import.
+export async function importStatus(db: TenantTx, userId: string, importId?: number): Promise<ImportStatus | null> {
+  const [job] = await db.query<{ import_id: number; started_at: string; row_count: number; order_count: number; stopped_reason: string | null }>(
+    `SELECT import_id, to_char(started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS started_at, row_count, order_count, stopped_reason
+       FROM imports
+      WHERE org_id = $1 AND started_by = $2 AND ($3::int IS NULL OR import_id = $3)
+      ORDER BY import_id DESC LIMIT 1`,
+    [db.orgId, userId, importId ?? null],
+  );
+  if (!job) return null;
+  const counts = await db.query<{ outcome: string; n: number }>(
+    "SELECT outcome, count(*)::int AS n FROM import_outcomes WHERE org_id = $1 AND import_id = $2 GROUP BY outcome",
+    [db.orgId, job.import_id],
+  );
+  const n = (o: string) => counts.find((c) => c.outcome === o)?.n ?? 0;
+  // Reasons name the email or SKU, so many failures have many different
+  // texts; group them into a few kinds so a big import stays a small reply.
+  const kinds = await db.query<{ kind: string; orders: number }>(
+    `SELECT CASE WHEN reason LIKE 'No customer%' THEN 'unknown customer'
+                 WHEN reason LIKE 'Not in your company''s catalog%' THEN 'unknown SKU'
+                 WHEN reason LIKE 'Could not be written%' THEN 'gave up after retries'
+                 WHEN reason LIKE 'Row %' OR reason LIKE '% has more than %' THEN 'invalid row in the file'
+                 ELSE 'other' END AS kind,
+            count(*)::int AS orders
+       FROM import_outcomes WHERE org_id = $1 AND import_id = $2 AND outcome = 'failed'
+      GROUP BY 1 ORDER BY 2 DESC, 1`,
+    [db.orgId, job.import_id],
+  );
+  const examples = await db.query<{ order_ref: string; rows: number[]; reason: string }>(
+    `SELECT order_ref, rows, reason FROM import_outcomes
+      WHERE org_id = $1 AND import_id = $2 AND outcome = 'failed'
+      ORDER BY rows[1] LIMIT ${FAILED_EXAMPLES}`,
+    [db.orgId, job.import_id],
+  );
+  const recorded = counts.reduce((sum, c) => sum + c.n, 0);
+  const waiting = Math.max(0, job.order_count - recorded);
+  return {
+    import_id: job.import_id,
+    started_at: job.started_at,
+    state: job.stopped_reason ? "stopped" : waiting === 0 ? "finished" : "in_progress",
+    stopped_reason: job.stopped_reason,
+    rows: job.row_count,
+    orders: job.order_count,
+    imported: n("imported"),
+    already_imported: n("already_imported"),
+    failed: n("failed"),
+    refused: n("refused"),
+    waiting,
+    failure_kinds: kinds,
+    failed_examples: examples,
+  };
+}

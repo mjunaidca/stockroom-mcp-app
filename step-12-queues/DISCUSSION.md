@@ -173,3 +173,9 @@ The cook finds no import 7. Either it retries (wasted tries, failure-looking log
 Debugging note (saw, guessed, checked, cause): to prove the authority tests really guard something, I switched the re-check off and expected the demotion test to fail. It still passed. Guess: something else was refusing. Check: my "switch off" edit, `false && !now.ok ? A : B`, only disabled the membership half; JavaScript read it as `(false) ? A : (role check)`, so the demotion check was still on. Cause: operator precedence in my test edit, not the code. With the whole check replaced by "no problem", 3 tests fail, as they should.
 
 A second check: removing both the `ON CONFLICT` target and the "already done" skip still kept every duplicate test green, because the UNIQUE key on (org_id, source_ref) refuses the second insert by itself. That is the point of pick 2: the last line of defence is the database, not our code.
+
+## Prompt 6: get_import_status (2026-11-30)
+
+Answered by Claude at Muhammad's request:
+1. Why does another admin of the same company get "no import 7"? The README scopes status to the user's own imports, and the reply uses the same words for "doesn't exist", "someone else's" and "another company's", so it never confirms an import exists. The orders themselves are ordinary orders any member can list; what is private is the import job (its file rows and error reasons), which belongs to whoever ran it.
+2. Why group failures into kinds? A 1,000-row file with a wrong SKU column could fail 1,000 orders; 1,000 lines would flood the model's context. Kinds tell the admin what to fix ("unknown SKU 40"), and 10 examples with row numbers show where.

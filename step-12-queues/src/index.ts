@@ -30,7 +30,7 @@ import { limitWrites } from "./write-limit";
 import { DRAFT_MAX_LINES, DRAFT_MAX_QUANTITY, userState, type Draft, type DraftChange } from "./user-state";
 import { logEvent, requestIdFor, resolveTenant, tenantFrom, toAuthInfo, toEnvelope, type AccessTokenClaims, type TenantContext } from "./tenant";
 import { consumeImports } from "./import-consumer";
-import { IMPORT_COLUMNS, IMPORT_MAX_BYTES, IMPORT_MAX_ROWS, packEnvelopes, parseImport, recordImport, sendEnvelopes, stopImport, type ImportMessage } from "./imports";
+import { IMPORT_COLUMNS, IMPORT_MAX_BYTES, IMPORT_MAX_ROWS, importStatus, packEnvelopes, parseImport, recordImport, sendEnvelopes, stopImport, type ImportMessage } from "./imports";
 
 // Hints for the client. create_order (and step 11's submit_order_draft) only ADD
 // an order (they never overwrite or delete), so they are not destructive;
@@ -587,6 +587,66 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
           rejected_count: parsed.rejected.length,
         },
       };
+    },
+  );
+
+  // Step 12: how an import is going, counted from the outcome slips each time.
+  server.registerTool(
+    "get_import_status",
+    {
+      title: "Check an order import",
+      description:
+        "Shows how an import started with bulk_import_orders is going: orders imported, already imported before (skipped), failed (with the kinds of failure and up to 10 examples with file row numbers and reasons), refused, and still waiting; and whether it is in progress, finished or stopped (with the reason). " +
+        "Only imports the user started. Leave out import_id for their most recent one. While it says in_progress, wait about 30 seconds before checking again. " +
+        "To fix failed orders, the user corrects those rows and imports the file again; orders already imported are skipped.",
+      inputSchema: z.object({
+        import_id: z.number().int().min(1).optional().describe("The import ID bulk_import_orders returned. Leave out for the user's latest import."),
+      }),
+      outputSchema: z.object({
+        import_id: z.number(),
+        started_at: z.string().describe("UTC."),
+        state: z.enum(["in_progress", "finished", "stopped"]),
+        stopped_reason: z.string().nullable(),
+        rows: z.number(),
+        orders: z.number(),
+        imported: z.number(),
+        already_imported: z.number().describe("Orders this company already had (same order_ref); not saved again."),
+        failed: z.number(),
+        refused: z.number().describe("Not attempted because the import was stopped."),
+        waiting: z.number().describe("Orders not processed yet."),
+        failure_kinds: z.array(z.object({ kind: z.string(), orders: z.number() })),
+        failed_examples: z.array(z.object({ order_ref: z.string(), rows: z.array(z.number()), reason: z.string() })),
+      }),
+      annotations: readOnly,
+    },
+    async ({ import_id }) => {
+      let status;
+      try {
+        status = await forTenant(tenant, "read", (db) => importStatus(db, tenant.userId, import_id));
+      } catch (error) {
+        return databaseUnavailable("get_import_status", tenant, error);
+      }
+      if (!status) {
+        // The same words for "doesn't exist", "another company's" and
+        // "another person's": the reply never confirms someone else's import.
+        const text = import_id
+          ? `You have no import ${import_id} in this company. Leave out import_id to see your latest import.`
+          : "You haven't started an import in this company yet. bulk_import_orders starts one.";
+        return { content: [{ type: "text", text }], isError: true };
+      }
+      const s = status;
+      const head =
+        s.state === "finished"
+          ? `Import ${s.import_id} is finished.`
+          : s.state === "stopped"
+            ? `Import ${s.import_id} was stopped: ${s.stopped_reason}`
+            : `Import ${s.import_id} is in progress: ${s.waiting} of ${s.orders} orders still waiting. Check again in about 30 seconds.`;
+      const counts = `${s.imported} imported, ${s.already_imported} already imported before (skipped), ${s.failed} failed, ${s.refused} refused (${s.orders} orders from ${s.rows} rows).`;
+      const kinds = s.failure_kinds.length ? `\nFailures by kind: ${s.failure_kinds.map((k) => `${k.kind} ${k.orders}`).join(", ")}.` : "";
+      const examples = s.failed_examples.length
+        ? `\n${s.failed > s.failed_examples.length ? `First ${s.failed_examples.length} of ${s.failed} failed orders` : "Failed orders"}:\n${s.failed_examples.map((f) => `- ${f.order_ref} (row${f.rows.length > 1 ? "s" : ""} ${f.rows.join(", ")}): ${f.reason}`).join("\n")}`
+        : "";
+      return { content: [{ type: "text", text: `${head}\n${counts}${kinds}${examples}` }], structuredContent: { ...s } };
     },
   );
 

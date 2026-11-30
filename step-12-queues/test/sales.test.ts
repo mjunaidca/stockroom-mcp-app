@@ -36,6 +36,7 @@ describe("tools/list", () => {
       "find_products",
       "get_company_playbook",
       "get_company_settings",
+      "get_import_status",
       "get_sales_summary",
       "invite_member",
       "list_company_members",

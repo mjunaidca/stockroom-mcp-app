@@ -1,0 +1,12 @@
+order_ref,order_date,customer_email,sku,quantity,unit_price,notes
+INV-2024-0301,2024-03-01,admin@gulberggrocery.pk,ATTA-10,20,1300,
+INV-2024-0301,2024-03-01,admin@gulberggrocery.pk,OIL-CAN-5,6,2450,
+INV-2024-0302,2024-03-02,buying@capitalstores.pk,DET-2KG,12,900,"Rush, call first"
+INV-2024-0303,2024-03-04,contact@bahria-basket.pk,DISH-LIQ-1,30,430,
+INV-2024-0303,2024-03-04,contact@bahria-basket.pk,GHEE-BAN-1,10,560,
+INV-2024-0304,2024-03-05,hello@sialkotsuper.pk,JUICE-MNG-1,4,2100,
+INV-2024-0305,2024-03-06,info@mehrangrocers.pk,OIL-SUN-3,8,1490,
+INV-2024-0306,2024-03-07,newshop@example.pk,ATTA-10,5,1300,unknown customer
+INV-2024-0307,2024-03-08,admin@gulberggrocery.pk,OIL-CAN-50,2,2450,typo in SKU
+INV-2024-0308,2024-02-30,buying@capitalstores.pk,DET-2KG,3,900,impossible date
+INV-2024-0309,2024-03-09,hello@sialkotsuper.pk,DAAL-MSR-1,0,400,zero quantity
