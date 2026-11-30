@@ -23,6 +23,7 @@ import { forTenant } from "./db";
 import { requireMcpAuth } from "@better-auth/mcp";
 import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import { widget, widgets } from "./widgets";
+import { skillsExtension } from "./skills";
 import { auth } from "./auth/auth";
 import { logEvent, requestIdFor, resolveTenant, tenantFrom, toAuthInfo, type AccessTokenClaims, type TenantContext } from "./tenant";
 
@@ -107,6 +108,10 @@ function preview(rows: object[], max = 12): string {
 function createServer({ authInfo }: McpRequestContext): McpServer {
   const tenant: TenantContext = tenantFrom(authInfo);
   const server = new McpServer({ name: "learn-mcp-step-10", version: "1.0.0" });
+
+  // Step 10: Skills over MCP. Attached before any request is handled (the
+  // SDK requires it), and built for THIS caller, like every tool below.
+  skillsExtension(tenant).attach(server);
 
   server.registerTool(
     "describe_schema",

@@ -55,3 +55,46 @@ export async function rpc<T = Record<string, unknown>>(
 
 export const callTool = (name: string, args: Record<string, unknown>, as?: TestUser) =>
   rpc<ToolResult>("tools/call", { name, arguments: args }, as);
+
+// Step 10: the same request in the 2026-07-28 protocol, as Claude and ChatGPT
+// send it: the version in a header and in the request's _meta envelope. Only
+// these requests get the cache fields (ttlMs, cacheScope) on skill results;
+// rpc() above speaks the older revision, which has no such fields.
+export async function modernRpc<T = Record<string, unknown>>(
+  method: string,
+  params: Record<string, unknown> = {},
+  as?: TestUser,
+): Promise<RpcReply<T>> {
+  const user = as ?? (await me());
+  const response = await exports.default.fetch(
+    new Request("https://example.com/mcp", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        authorization: `Bearer ${user.token}`,
+        "MCP-Protocol-Version": "2026-07-28",
+        "Mcp-Method": method,
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: nextId++,
+        method,
+        params: {
+          ...params,
+          _meta: {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientInfo": { name: "stockroom-tests", version: "1.0.0" },
+            "io.modelcontextprotocol/clientCapabilities": {},
+          },
+        },
+      }),
+    }),
+  );
+  expect(response.status).toBe(200);
+  const body = await response.text();
+  const json = response.headers.get("content-type")?.includes("text/event-stream")
+    ? (body.split("\n").find((line) => line.startsWith("data: ")) ?? "").slice("data: ".length)
+    : body;
+  return JSON.parse(json) as RpcReply<T>;
+}

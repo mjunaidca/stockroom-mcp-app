@@ -170,14 +170,17 @@ describe("search by meaning", () => {
 
 describe("resources and prompts", () => {
   it("only the widget pages exist, the same for every company, and a guessed URI is refused", async () => {
-    // No prompts or templates since Step 05 (TENANCY.md, section 3). Step 09
+    // No prompts since Step 05 (TENANCY.md, section 3). Step 09
     // adds resources, but only the chat widgets' pages: fixed HTML with no
     // data in it, listed the same for every company.
-    for (const method of ["prompts/list", "resources/templates/list"]) {
-      const reply = await rpc<Record<string, unknown[]>>(method, {}, a);
-      const list = reply.result ? Object.values(reply.result).find(Array.isArray) ?? [] : [];
-      expect(list, method).toEqual([]);
-    }
+    const prompts = await rpc<{ prompts: unknown[] }>("prompts/list", {}, a);
+    expect(prompts.result?.prompts ?? []).toEqual([]);
+    // Step 10: one template, the skills extension's skill:// address, the
+    // same for every company (what it serves is tested in the skills suites).
+    const templatesFor = async (user: typeof a) =>
+      (await rpc<{ resourceTemplates: { uriTemplate: string }[] }>("resources/templates/list", {}, user)).result?.resourceTemplates.map((t) => t.uriTemplate);
+    expect(await templatesFor(a)).toEqual(["skill://stockroom/{+path}"]);
+    expect(await templatesFor(b)).toEqual(["skill://stockroom/{+path}"]);
     const listFor = async (user: typeof a) =>
       ((await rpc<{ resources: { uri: string }[] }>("resources/list", {}, user)).result?.resources ?? []).map((r) => r.uri).sort();
     const aSees = await listFor(a);
