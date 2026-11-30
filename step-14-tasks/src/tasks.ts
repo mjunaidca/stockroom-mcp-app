@@ -15,8 +15,13 @@
 import { MissingRequiredClientCapabilityError, ProtocolError, ProtocolErrorCode, type McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { forTenant } from "./db";
-import { findReport, reportText, reportView, runStatus, type ReportRow, type RunStatus } from "./sales-report";
-import { logEvent, type TenantContext } from "./tenant";
+import { cancelReport, findReport, reportText, reportView, runStatus, sendApproval, type ApprovalPayload, type ReportRow, type RunStatus } from "./sales-report";
+import { currentTenant, logEvent, type TenantContext } from "./tenant";
+
+// What our task handlers read from the SDK's request context.
+interface TaskCtx {
+  mcpReq: { envelope?: object; inputResponses?: Record<string, unknown> };
+}
 
 export const TASKS_EXTENSION = "io.modelcontextprotocol/tasks";
 
@@ -40,6 +45,7 @@ export interface DetailedTask {
   pollIntervalMs?: number;
   result?: Record<string, unknown>;
   error?: { code: number; message: string };
+  inputRequests?: Record<string, { method: string; params: Record<string, unknown> }>;
 }
 
 // Did THIS request say "I understand tasks"? The spec checks per request,
@@ -55,16 +61,18 @@ export function clientSupportsTasks(envelope: object | undefined): boolean {
 // The report row, seen through the Tasks window.
 //
 //   collecting          -> working ("Building the report: top products")
-//   awaiting_approval   -> working ("waiting for an admin") [prompt 4: input_required]
+//   awaiting_approval   -> input_required for an admin: "Publish this report?"
+//                          working for anyone else ("waiting for an admin")
 //   published           -> completed, result = the approved report
 //   refused/expired/failed -> completed with isError: true
+//   cancelled           -> cancelled, with who cancelled it and why
 //
 // Why not "failed" for a report that failed? The spec keeps `failed` for
 // protocol (JSON-RPC) errors only. Our tool, called the ordinary way, answers
 // a report that couldn't be built with a normal result marked isError, so the
 // task does the same. A Workflow run that crashed mid-build (row still
 // collecting, Cloudflare says errored) is the one real `failed`.
-export function taskFor(r: ReportRow, run: RunStatus, viewerId: string): DetailedTask {
+export function taskFor(r: ReportRow, run: RunStatus, viewer: { userId: string; role: "admin" | "member" }): DetailedTask {
   const base = {
     taskId: r.run_id,
     createdAt: r.started_at,
@@ -72,7 +80,7 @@ export function taskFor(r: ReportRow, run: RunStatus, viewerId: string): Detaile
     ttlMs: TASK_TTL_MS,
     pollIntervalMs: POLL_INTERVAL_MS,
   };
-  const view = reportView(r, run, true, viewerId);
+  const view = reportView(r, run, true, viewer.userId);
   const toolResult = (isError: boolean) => ({
     content: [{ type: "text", text: reportText(r, view, run) }],
     structuredContent: { run_id: r.run_id, period: view.period, already_running: false, report: view },
@@ -85,6 +93,11 @@ export function taskFor(r: ReportRow, run: RunStatus, viewerId: string): Detaile
       }
       return { ...base, status: "working", statusMessage: `Building the report${r.progress ? `: ${r.progress}` : ""}.` };
     case "awaiting_approval":
+      // Only an admin may approve, so only an admin is asked. Everyone else
+      // sees the task waiting, and any admin can still use approve_report.
+      if (viewer.role === "admin" && r.summary) {
+        return { ...base, status: "input_required", statusMessage: "The draft is ready. Publish it?", inputRequests: { [PUBLISH_KEY]: publishQuestion(r) } };
+      }
       return { ...base, status: "working", statusMessage: "The draft is ready and waits for a company admin to approve it (approve_report)." };
     case "published":
       return { ...base, status: "completed", statusMessage: "Approved and published.", result: toolResult(false) };
@@ -92,7 +105,35 @@ export function taskFor(r: ReportRow, run: RunStatus, viewerId: string): Detaile
     case "expired":
     case "failed":
       return { ...base, status: "completed", statusMessage: r.reason ?? "Nothing was published.", result: toolResult(true) };
+    case "cancelled":
+      return { ...base, status: "cancelled", statusMessage: r.reason ?? "Cancelled; nothing was published." };
   }
+}
+
+// The one question a report task ever asks. The key must stay unique for the
+// task's life (spec), and a task asks it at most once, so a fixed key works.
+export const PUBLISH_KEY = "publish";
+
+// An ordinary elicitation form (the same trust rules as elicitation/create),
+// with the numbers the admin is about to make visible to the whole company.
+function publishQuestion(r: ReportRow) {
+  const t = r.summary!.totals;
+  return {
+    method: "elicitation/create",
+    params: {
+      mode: "form",
+      message:
+        `Publish the sales report for ${r.period_from} to ${r.period_to}? ${t.orders} orders, revenue ${t.revenue} PKR, average order ${t.average_order_value} PKR. ` +
+        "Once published, everyone in the company can see it. Choosing no cancels the report.",
+      requestedSchema: {
+        type: "object",
+        properties: {
+          publish: { type: "boolean", title: "Publish this report", description: "Yes publishes it to the whole company; no cancels it." },
+        },
+        required: ["publish"],
+      },
+    },
+  };
 }
 
 // The same words for "no such ticket", "another company's" and "a
@@ -112,7 +153,8 @@ export async function visibleReport(tenant: TenantContext, taskId: string): Prom
   }
 }
 
-// Advertise the extension in server/discover and answer tasks/get. Built per
+// Advertise the extension in server/discover and answer tasks/get, tasks/update
+// and tasks/cancel. Built per
 // request for THIS caller, like every tool: the tenant is the verified one.
 export function registerTasks(server: McpServer, tenant: TenantContext): void {
   server.server.registerCapabilities({ extensions: { [TASKS_EXTENSION]: {} } });
@@ -128,10 +170,61 @@ export function registerTasks(server: McpServer, tenant: TenantContext): void {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- extension method, not in the SDK's typed method map
   const setHandler = server.server.setRequestHandler.bind(server.server) as any;
 
-  setHandler("tasks/get", { params: z.object({ taskId: z.string().max(100) }).passthrough() }, async (params: { taskId: string }, ctx: { mcpReq: { envelope?: object } }) => {
+  setHandler("tasks/get", { params: z.object({ taskId: z.string().max(100) }).passthrough() }, async (params: { taskId: string }, ctx: TaskCtx) => {
     requireTasks(ctx.mcpReq.envelope);
     const report = await visibleReport(tenant, params.taskId);
     if (!report) throw notFound();
-    return taskFor(report, await runStatus(report), tenant.userId);
+    return taskFor(report, await runStatus(report), tenant);
+  });
+
+  // The answer to "Publish this report?". The spec says: acknowledge with an
+  // empty result, and quietly ignore answers to questions that aren't open
+  // (never asked, already answered, or not asked of THIS caller).
+  setHandler("tasks/update", { params: z.object({ taskId: z.string().max(100) }).passthrough() }, async (params: { taskId: string }, ctx: TaskCtx) => {
+    requireTasks(ctx.mcpReq.envelope);
+    const report = await visibleReport(tenant, params.taskId);
+    if (!report) throw notFound();
+    // The SDK lifts inputResponses out of params into the context.
+    const answer = ctx.mcpReq.inputResponses?.[PUBLISH_KEY] as { action?: string; content?: { publish?: unknown } } | undefined;
+    // The question is open only while the draft waits, and only for an admin
+    // (the role is fresh from D1 on every request, so a demoted admin's late
+    // answer is ignored here).
+    if (!answer || report.stage !== "awaiting_approval" || tenant.role !== "admin") return {};
+
+    if (answer.action !== "accept" || answer.content?.publish !== true) {
+      await cancelReport(tenant, report, "Cancelled: an admin chose not to publish it. Nothing was published.");
+      logEvent(tenant, "report_task_declined", { runId: report.run_id, action: answer.action ?? "none" });
+      return {};
+    }
+    // Authority at run time: the report may have waited days. The person who
+    // asked for it must still be a member NOW, or it is cancelled with the
+    // reason, instead of being published for someone who left.
+    const starter = await currentTenant(tenant.orgId, report.started_by, tenant.requestId);
+    if (!starter.ok) {
+      await cancelReport(tenant, report, "Cancelled: the person who asked for this report is no longer a member of the company, so it was not published.");
+      logEvent(tenant, "report_task_starter_gone", { runId: report.run_id });
+      return {};
+    }
+    const payload: ApprovalPayload = { approverId: tenant.userId, requestId: tenant.requestId };
+    try {
+      await sendApproval(report.run_id, payload);
+    } catch {
+      throw new ProtocolError(ProtocolErrorCode.InternalError, "The approval could not be delivered just now. Nothing was published; answer again in a moment.");
+    }
+    logEvent(tenant, "report_approval_sent", { runId: report.run_id, reportId: report.report_id, via: "tasks/update" });
+    return {};
+  });
+
+  // Cancel: the starter or an admin (findReport only shows an open report to
+  // them; once published a report can't be cancelled any more, and the spec
+  // lets a cancel of a finished task simply be acknowledged).
+  setHandler("tasks/cancel", { params: z.object({ taskId: z.string().max(100) }).passthrough() }, async (params: { taskId: string }, ctx: TaskCtx) => {
+    requireTasks(ctx.mcpReq.envelope);
+    const report = await visibleReport(tenant, params.taskId);
+    if (!report) throw notFound();
+    const who = report.started_by === tenant.userId ? "the person who asked for it" : "a company admin";
+    const cancelled = await cancelReport(tenant, report, `Cancelled by ${who}. Nothing was published.`);
+    if (cancelled) logEvent(tenant, "report_cancelled", { runId: report.run_id, reportId: report.report_id });
+    return {};
   });
 }

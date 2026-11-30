@@ -30,7 +30,7 @@ import { limitWrites } from "./write-limit";
 import { DRAFT_MAX_LINES, DRAFT_MAX_QUANTITY, userState, type Draft, type DraftChange } from "./user-state";
 import { logEvent, requestIdFor, resolveTenant, tenantFrom, toAuthInfo, toEnvelope, type AccessTokenClaims, type TenantContext } from "./tenant";
 import { consumeImports } from "./import-consumer";
-import { APPROVAL_EVENT, APPROVAL_WAIT, closeReport, findReport, reportPeriod, reportText, reportView, runStatus, startReport, type ApprovalPayload, type ReportParams, type ReportRow } from "./sales-report";
+import { APPROVAL_WAIT, closeReport, findReport, REPORT_STAGES, reportPeriod, reportText, reportView, runStatus, sendApproval, startReport, type ApprovalPayload, type ReportParams, type ReportRow } from "./sales-report";
 import { clientSupportsTasks, registerTasks, taskFor } from "./tasks";
 import { IMPORT_COLUMNS, IMPORT_MAX_BYTES, IMPORT_MAX_ROWS, importStatus, packEnvelopes, parseImport, recordImport, sendEnvelopes, stopImport, type ImportMessage } from "./imports";
 
@@ -666,12 +666,12 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
   const cell = z.union([z.string(), z.number(), z.null()]);
   const reportSchema = z.object({
     run_id: z.string(),
-    stage: z.enum(["collecting", "awaiting_approval", "published", "refused", "expired", "failed"]),
+    stage: z.enum(REPORT_STAGES),
     progress: z.string().nullable().describe("The step it is on or last finished."),
     period: z.object({ from: z.string(), to: z.string() }),
     started_at: z.string().describe("UTC."),
     started_by_you: z.boolean(),
-    reason: z.string().nullable().describe("Why it stopped, for refused, expired or failed."),
+    reason: z.string().nullable().describe("Why it stopped, for refused, expired, failed or cancelled."),
     run_status: z.string().nullable().describe("The background run's own status while the report is open (queued, running, waiting, errored...)."),
     summary: z
       .object({
@@ -693,7 +693,7 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
   const ticketFor = async (runId: string, period: { from: string; to: string }, alreadyRunning: boolean) => {
     const row = await forTenant(tenant, "read", (db) => findReport(db, tenant, runId)).catch(() => null);
     if (!row) return null;
-    const { result: _result, error: _error, ...task } = taskFor(row, null, tenant.userId);
+    const { result: _result, error: _error, inputRequests: _questions, ...task } = taskFor(row, null, tenant);
     // An open report has no result yet; a just-closed one is read with tasks/get.
     return {
       resultType: "task" as const,
@@ -783,7 +783,7 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
     {
       title: "Check a year-end sales report",
       description:
-        "Shows where a report started with start_sales_report is: its stage (collecting, awaiting_approval, published, refused, expired or failed), the step it is on, the reason if it stopped, and once the draft is ready the totals, revenue by month and the top 5 products and customers. " +
+        "Shows where a report started with start_sales_report is: its stage (collecting, awaiting_approval, published, refused, expired, failed or cancelled), the step it is on, the reason if it stopped, and once the draft is ready the totals, revenue by month and the top 5 products and customers. " +
         "Set detail to full for all 20 products and customers: use that, not get_sales_summary, when building a document or dashboard from the report, so it shows exactly the numbers that were approved. " +
         "Members see the reports they started and every published report; company admins see all of the company's reports. Leave out run_id for the latest one. While it says collecting, wait about 20 seconds before checking again.",
       inputSchema: z.object({
@@ -866,12 +866,13 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
           refused: "was stopped and can't be published; start it again",
           expired: "expired without approval; start it again",
           failed: "did not finish; start it again",
+          cancelled: "was cancelled; start it again",
         };
         return { content: [{ type: "text", text: `Report ${run_id} ${why[report.stage]}. Nothing was sent.` }], isError: true };
       }
       const payload: ApprovalPayload = { approverId: tenant.userId, requestId: tenant.requestId };
       try {
-        await (await env.SALES_REPORT.get(report.run_id)).sendEvent({ type: APPROVAL_EVENT, payload });
+        await sendApproval(report.run_id, payload);
       } catch (error) {
         logEvent(tenant, "report_approval_failed", { runId: run_id, kind: error instanceof Error ? error.name : "unknown" });
         return { content: [{ type: "text", text: `The approval for report ${run_id} could not be delivered just now. Nothing was published. Try the same call again in a moment.` }], isError: true };

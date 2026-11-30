@@ -158,6 +158,37 @@ export async function expireReport(orgId: string, reportId: number): Promise<voi
   );
 }
 
+// ---- Approving, cancelling (step 13 tools and step 14 tasks) ----------------
+
+// Wakes a run parked in "wait for approval". The approver comes from the
+// verified token of whoever approved, never from tool input; the run checks
+// again right before publishing that this person is still an admin.
+export async function sendApproval(runId: string, payload: ApprovalPayload): Promise<void> {
+  await (await env.SALES_REPORT.get(runId)).sendEvent({ type: APPROVAL_EVENT, payload });
+}
+
+// Step 14: cancel = the row says `cancelled` (with who and why), then the run
+// is stopped. Row first: if stopping the run fails, every later step of the
+// run finds the report no longer open and changes nothing (each UPDATE only
+// applies to an open report). Returns false if the report had already closed.
+export async function cancelReport(route: TenantRoute, report: Pick<ReportRow, "report_id" | "run_id">, reason: string): Promise<boolean> {
+  const rows = await forTenant(route, "write", (db) =>
+    db.query(
+      `UPDATE reports SET stage = 'cancelled', progress = NULL, reason = $3, decided_at = now(), updated_at = now()
+        WHERE org_id = $1 AND report_id = $2 AND stage IN ('collecting', 'awaiting_approval')
+       RETURNING report_id`,
+      [db.orgId, report.report_id, reason.slice(0, 300)],
+    ),
+  );
+  if (!rows.length) return false;
+  try {
+    await (await env.SALES_REPORT.get(report.run_id)).terminate();
+  } catch {
+    // Already finished or unknown to Cloudflare: the row already says cancelled.
+  }
+  return true;
+}
+
 // ---- Starting and reading reports (the tools, prompt 4) ---------------------
 
 // "The year ending November 2026" = 2025-12-01 to 2026-11-30, both included.
@@ -209,7 +240,8 @@ export async function startReport(db: TenantTx, userId: string, period: { from: 
   return { reportId: open.report_id, runId: open.run_id, alreadyRunning: true, startedBy: open.started_by };
 }
 
-export type ReportStage = "collecting" | "awaiting_approval" | "published" | "refused" | "expired" | "failed";
+export type ReportStage = "collecting" | "awaiting_approval" | "published" | "refused" | "expired" | "failed" | "cancelled";
+export const REPORT_STAGES = ["collecting", "awaiting_approval", "published", "refused", "expired", "failed", "cancelled"] as const;
 
 export interface ReportRow {
   report_id: number;
@@ -285,6 +317,7 @@ const NEXT_STEP: Record<ReportStage, string> = {
   refused: "It was stopped; nothing was published.",
   expired: "Nobody approved it in time; nothing was published. Start it again if it is still needed.",
   failed: "It did not finish; nothing was published. Start it again.",
+  cancelled: "It was cancelled; nothing was published. Start it again if it is still needed.",
 };
 
 // The same report in words, for the text content block.
