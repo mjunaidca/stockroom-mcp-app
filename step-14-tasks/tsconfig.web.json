@@ -1,0 +1,21 @@
+{
+  // The React pages and the chat widgets run in the browser, so they get DOM types and JSX,
+  // and none of the Worker's types.
+  "compilerOptions": {
+    "noEmit": true,
+    "strict": true,
+    "target": "es2022",
+    "lib": ["es2022", "dom", "dom.iterable"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "isolatedModules": true,
+    "skipLibCheck": true,
+    "jsx": "react-jsx",
+    "types": ["vite/client"],
+    "paths": { "@/*": ["./web/*"] }
+  },
+  // Step 09: the chat widgets run in the browser too (widgets/build.ts runs
+  // in Node, so the Worker config checks it instead).
+  "include": ["web", "widgets"],
+  "exclude": ["widgets/build.ts", "widgets/dist"]
+}
