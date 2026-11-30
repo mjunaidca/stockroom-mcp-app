@@ -15,9 +15,99 @@
 // fresh instance that reads its storage back. Storage survives; fields don't.
 import { DurableObject, env } from "cloudflare:workers";
 import { tenantObjectName, type TenantContext } from "./tenant";
+import type { DraftCustomer } from "./orders";
+
+// ------------------------------------------------------------------ draft ---
+
+// An order not recorded yet: one customer and up to 25 lines. Only SKU,
+// name and quantity are kept; the price is looked up when the draft is shown
+// or submitted (today's list price, exactly as create_order charges).
+export interface DraftLine {
+  sku: string;
+  name: string;
+  quantity: number;
+}
+
+export interface Draft {
+  customer: DraftCustomer | null;
+  lines: DraftLine[];
+  // Goes up by one on every change. submit_order_draft clears the draft only if
+  // the version is still the one it submitted, so a line added while the
+  // order was being saved is not thrown away with it.
+  version: number;
+  updatedAt: number; // ms since 1970, for the clean-up alarm (prompt 6)
+}
+
+// The same limits as create_order, so a draft that fits always submits.
+export const DRAFT_MAX_LINES = 25;
+export const DRAFT_MAX_QUANTITY = 100_000;
+
+// A change the tool has already checked against the company's catalog:
+// "add" adds to a line's quantity, "set" replaces it (0 removes the line).
+export interface DraftChange {
+  customer?: DraftCustomer;
+  lines?: (DraftLine & { mode: "add" | "set" })[];
+}
+
+export type DraftUpdate = { ok: true; draft: Draft } | { ok: false; message: string };
+
+// The pure rule, kept out of the class so it is easy to read and test.
+export function applyChange(current: Draft | null, change: DraftChange, now: number): DraftUpdate {
+  const lines = new Map((current?.lines ?? []).map((l) => [l.sku, { ...l }]));
+  for (const line of change.lines ?? []) {
+    const before = lines.get(line.sku)?.quantity ?? 0;
+    const quantity = line.mode === "add" ? before + line.quantity : line.quantity;
+    if (quantity > DRAFT_MAX_QUANTITY) {
+      return { ok: false, message: `${line.sku} would reach ${quantity} units; one line can hold at most ${DRAFT_MAX_QUANTITY}. Nothing was changed.` };
+    }
+    if (quantity <= 0) lines.delete(line.sku);
+    else lines.set(line.sku, { sku: line.sku, name: line.name, quantity });
+  }
+  if (lines.size > DRAFT_MAX_LINES) {
+    return { ok: false, message: `A draft holds at most ${DRAFT_MAX_LINES} lines (one order's limit); this change would make ${lines.size}. Nothing was changed. Submit this draft first, then start another.` };
+  }
+  return {
+    ok: true,
+    draft: {
+      customer: change.customer ?? current?.customer ?? null,
+      lines: [...lines.values()],
+      version: (current?.version ?? 0) + 1,
+      updatedAt: now,
+    },
+  };
+}
+
+// ------------------------------------------------------------ the object ---
+
+const DRAFT = "draft";
 
 export class UserState extends DurableObject<Env> {
-  // Filled in by prompts 4 to 6 (draft, write limit, clean-up alarm).
+  // Methods below are called over RPC (stub.getDraft(), stub.changeDraft(...)).
+  // While one of them reads and writes storage, the object takes no other
+  // call (Cloudflare's input gates), so a read-change-write here can't be
+  // interleaved with a second call for the same person.
+
+  async getDraft(): Promise<Draft | null> {
+    return (await this.ctx.storage.get<Draft>(DRAFT)) ?? null;
+  }
+
+  async changeDraft(change: DraftChange): Promise<DraftUpdate> {
+    const result = applyChange(await this.getDraft(), change, Date.now());
+    if (!result.ok) return result;
+    if (result.draft.lines.length === 0 && !result.draft.customer) await this.ctx.storage.delete(DRAFT);
+    else await this.ctx.storage.put(DRAFT, result.draft);
+    return result;
+  }
+
+  // Clears the draft. With a version, only if the draft is still that version
+  // (submit_order_draft's case); returns whether it was cleared.
+  async clearDraft(ifVersion?: number): Promise<{ cleared: boolean; draft: Draft | null }> {
+    const draft = await this.getDraft();
+    if (!draft) return { cleared: false, draft: null };
+    if (ifVersion !== undefined && draft.version !== ifVersion) return { cleared: false, draft };
+    await this.ctx.storage.delete(DRAFT);
+    return { cleared: true, draft: null };
+  }
 }
 
 // The only way the server reaches a UserState: from the tenant context that

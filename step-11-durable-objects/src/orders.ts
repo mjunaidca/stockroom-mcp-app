@@ -408,3 +408,50 @@ async function readOrder(db: TenantTx, orderId: number): Promise<Omit<CreatedOrd
     total: Math.round(lines.reduce((sum, l) => sum + l.line_total, 0) * 100) / 100,
   };
 }
+
+// -------------------------------------------------------- draft lookups ---
+// Step 11: the draft tools check names and SKUs against this company's own
+// customers and products before anything goes into the draft, so a draft can
+// never hold a product the company doesn't sell. Unlike the form's lists
+// (orderFormOptions, capped at 200), this looks up exactly what was asked.
+
+export interface DraftCustomer {
+  email: string;
+  name: string;
+  city: string;
+}
+
+export type CustomerMatch = { ok: true; customer: DraftCustomer } | { ok: false; message: string };
+
+// An exact email, or one customer whose name contains the words.
+export async function findCustomer(tenant: TenantRoute, wanted: string): Promise<CustomerMatch> {
+  const text = wanted.trim().toLowerCase();
+  const rows = await forTenant(tenant, "read", (db) =>
+    db.query<DraftCustomer>(
+      `SELECT email, name, city FROM customers
+        WHERE org_id = $1 AND (email = $2 OR lower(name) LIKE '%' || $3 || '%')
+        ORDER BY (email = $2) DESC, name LIMIT 6`,
+      [db.orgId, text, text.replace(/[\\%_]/g, (c) => `\\${c}`)],
+    ),
+  );
+  const exact = rows.find((r) => r.email === text);
+  if (exact) return { ok: true, customer: exact };
+  if (rows.length === 1) return { ok: true, customer: rows[0]! };
+  if (rows.length === 0) return { ok: false, message: `No customer in your company matches "${wanted}". Ask the user for the customer's email or full name.` };
+  return {
+    ok: false,
+    message: `Several customers match "${wanted}": ${rows.slice(0, 5).map((r) => `${r.name} (${r.email})`).join(", ")}. Ask the user which one, then pass the email.`,
+  };
+}
+
+// Today's catalog entry for each SKU asked about; unknown SKUs are left out.
+export async function catalogEntries(tenant: TenantRoute, skus: string[]): Promise<Map<string, { sku: string; name: string; list_price: number }>> {
+  if (skus.length === 0) return new Map();
+  const rows = await forTenant(tenant, "read", (db) =>
+    db.query<{ sku: string; name: string; list_price: number }>(
+      "SELECT sku, name, list_price::float8 AS list_price FROM products WHERE org_id = $1 AND sku = ANY($2::text[])",
+      [db.orgId, skus],
+    ),
+  );
+  return new Map(rows.map((r) => [r.sku, r]));
+}

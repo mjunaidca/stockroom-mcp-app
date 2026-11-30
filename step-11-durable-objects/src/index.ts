@@ -14,7 +14,7 @@ import {
   type Comparison,
   type Question,
 } from "./sales";
-import { createOrder, draftOrder, FORM_OPTION_LIMIT, listOrders, orderFormOptions, salesSummary, SUMMARY_GROUPS, type SummaryGroup } from "./orders";
+import { catalogEntries, createOrder, draftOrder, findCustomer, FORM_OPTION_LIMIT, listOrders, orderFormOptions, salesSummary, SUMMARY_GROUPS, type SummaryGroup } from "./orders";
 import { describeDbError } from "./db";
 import { embedderFor, EmbeddingError } from "./embed";
 import { findProducts, searchPolicies } from "./search";
@@ -26,12 +26,13 @@ import { widget, widgets } from "./widgets";
 import { skillsExtension } from "./skills";
 import { getPlaybook, isEmpty as isPlaybookEmpty, PLAYBOOK_LIMITS, playbookSection, replacePlaybook, type Playbook } from "./playbook";
 import { auth } from "./auth/auth";
+import { DRAFT_MAX_LINES, DRAFT_MAX_QUANTITY, userState, type Draft, type DraftChange } from "./user-state";
 import { logEvent, requestIdFor, resolveTenant, tenantFrom, toAuthInfo, type AccessTokenClaims, type TenantContext } from "./tenant";
 
-// Hints for the client. Only create_order changes anything, and it only
-// ADDS an order (it never overwrites or deletes), so it is not destructive;
-// calling it twice could add two orders, so it is not idempotent. No tool
-// reaches outside Stockroom's own database.
+// Hints for the client. create_order (and step 11's submit_order_draft) only ADD
+// an order (they never overwrite or delete), so they are not destructive;
+// calling one twice could add two orders, so they are not idempotent. No
+// tool reaches outside Stockroom's own database.
 const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
 const addsRecord = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } as const;
 
@@ -384,6 +385,7 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
         "Use it when the user wants to enter an order but some details are missing ('I want to place an order', 'new order for Khyber Traders'), or asks to review or see the order before it is recorded. " +
         "Pass what you know: customer (their email or part of their name) and items (SKU and quantity); leave out what you don't. It records nothing itself: the form's Record button calls create_order. " +
         "If the user has given the customer and every product and quantity and hasn't asked to review, call create_order directly instead. " +
+          "If the user is building the order over several messages or wants to come back to it later, use add_to_order_draft instead: this form is not saved. " +
         "If the user says no form appeared (some chats can't draw screens), ask for the missing details in chat and call create_order.",
       inputSchema: z.object({
         customer: z.string().trim().min(2).max(120).optional().describe("The customer's exact email, or part of their name, if the user said."),
@@ -437,6 +439,7 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
         "Each line is charged today's list price, and the whole order is saved or nothing is. Returns the new order number, lines and total (PKR). " +
         "Confirm the customer, products and quantities with the user before calling. It cannot create customers or products. " +
         "Use it directly for a normal order the user has fully specified. If details are missing, or the user asks to review the order first, call prepare_order instead: it shows the order in a form, pre-filled, for one-click recording. " +
+          "If the user has a saved draft (add_to_order_draft), record it with submit_order_draft, not this tool. " +
         "If the same order (customer, date and lines) was recorded in the last 10 minutes, it returns that order with duplicate: true instead of adding a second one; set allow_duplicate only if the user really wants two identical orders.",
       inputSchema: z.object({
         customer_email: z.string().trim().toLowerCase().email().max(254).describe("The existing customer's email, such as orders@alnoor-mart.pk."),
@@ -493,6 +496,212 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
       } catch (error) {
         return databaseUnavailable("create_order", tenant, error);
       }
+    },
+  );
+
+  // Step 11: the draft order, built over several messages (or chats, or
+  // clients) and kept in the user's own UserState Durable Object
+  // (src/user-state.ts). Separate from prepare_order's form on purpose
+  // (Muhammad's pick, DISCUSSION.md): the form is "one screen, now", the
+  // draft is "several messages, saved".
+  const draftLine = z.object({ sku: z.string(), name: z.string(), quantity: z.number() });
+  const draftShape = {
+    customer: z.object({ email: z.string(), name: z.string(), city: z.string() }).nullable(),
+    lines: z.array(draftLine),
+    updated_at: z.string().nullable().describe("Last change, UTC; null if there is no draft."),
+  };
+  const draftOut = (draft: Draft | null) => ({
+    customer: draft?.customer ?? null,
+    lines: draft?.lines ?? [],
+    updated_at: draft ? new Date(draft.updatedAt).toISOString() : null,
+  });
+  const draftText = (draft: Draft | null) =>
+    !draft
+      ? "Your draft is empty."
+      : `Draft for ${draft.customer ? `${draft.customer.name} (${draft.customer.email})` : "no customer yet"}, ${draft.lines.length} line(s):\n` +
+        (draft.lines.length ? draft.lines.map((l) => `- ${l.quantity} x ${l.name} (${l.sku})`).join("\n") : "- (no lines yet)");
+  // The Durable Object can fail too (a deploy restarting it, a network blip).
+  // Same idea as databaseUnavailable: a plain next step, the cause in our logs.
+  const draftUnavailable = (tool: string, error: unknown) => {
+    logEvent(tenant, "user_state_failed", { tool, kind: error instanceof Error ? error.name : "unknown" });
+    return { content: [{ type: "text" as const, text: "Your draft could not be reached just now. Nothing was changed. Try the same call again in a moment." }], isError: true };
+  };
+  const sku = z.string().trim().toUpperCase().regex(/^[A-Z0-9][A-Z0-9-]{1,39}$/, "A SKU is letters, digits and dashes, such as OIL-CAN-5.");
+
+  server.registerTool(
+    "add_to_order_draft",
+    {
+      title: "Add to my order draft",
+      description:
+        "Builds the user's saved order draft, which is kept across messages and chats until submitted or cleared: sets the customer and adds or changes lines. " +
+        "Use it when the user builds an order step by step ('start an order for Khyber Traders', 'add 10 OIL-CAN-5', 'make that 5'). " +
+        "If a customer or SKU isn't in the company, nothing changes and the reply says which. Records nothing: submit_order_draft does.",
+      inputSchema: z
+        .object({
+          customer: z.string().trim().min(2).max(120).optional().describe("Customer email or part of the name."),
+          items: z
+            .array(z.object({ sku: sku.describe("The product's SKU."), quantity: z.number().int().min(0).max(DRAFT_MAX_QUANTITY).describe("Units; with mode set, 0 removes the line.") }))
+            .max(DRAFT_MAX_LINES)
+            .optional()
+            .describe("Lines to add or set."),
+          mode: z.enum(["add", "set"]).default("add").describe("add: adds to the line's quantity; set: replaces it."),
+        })
+        .refine((input) => input.customer !== undefined || (input.items?.length ?? 0) > 0, "Pass a customer, items, or both."),
+      outputSchema: z.object(draftShape),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    async ({ customer, items, mode }) => {
+      try {
+        const change: DraftChange = {};
+        if (customer !== undefined) {
+          const match = await findCustomer(tenant, customer);
+          if (!match.ok) return { content: [{ type: "text", text: `${match.message} The draft was not changed.` }], isError: true };
+          change.customer = match.customer;
+        }
+        if (items?.length) {
+          if (mode === "add" && items.some((i) => i.quantity === 0)) {
+            return { content: [{ type: "text", text: "A quantity of 0 only makes sense with mode 'set' (it removes the line). The draft was not changed." }], isError: true };
+          }
+          // The same SKU twice in one call becomes one line.
+          const wanted = new Map<string, number>();
+          for (const i of items) wanted.set(i.sku, mode === "add" ? (wanted.get(i.sku) ?? 0) + i.quantity : i.quantity);
+          const catalog = await catalogEntries(tenant, [...wanted.keys()]);
+          const unknown = [...wanted.keys()].filter((s) => !catalog.has(s));
+          if (unknown.length) {
+            return { content: [{ type: "text", text: `Not in your company's catalog: ${unknown.join(", ")}. The draft was not changed. Ask the user to check the SKU; find_products searches by description.` }], isError: true };
+          }
+          change.lines = [...wanted].map(([s, quantity]) => ({ sku: s, name: catalog.get(s)!.name, quantity, mode }));
+        }
+        let result;
+        try {
+          result = await userState(tenant).changeDraft(change);
+        } catch (error) {
+          return draftUnavailable("add_to_order_draft", error);
+        }
+        if (!result.ok) return { content: [{ type: "text", text: result.message }], isError: true };
+        return { content: [{ type: "text", text: `Saved. ${draftText(result.draft)}\nNothing is recorded until submit_order_draft.` }], structuredContent: draftOut(result.draft) };
+      } catch (error) {
+        return databaseUnavailable("add_to_order_draft", tenant, error);
+      }
+    },
+  );
+
+  server.registerTool(
+    "view_order_draft",
+    {
+      title: "Show my order draft",
+      description:
+        "Shows the user's saved order draft priced at today's list prices, with the total. Use it when the user asks what is in their order, before submitting, or when they mention an order in progress.",
+      inputSchema: z.object({}),
+      outputSchema: z.object({
+        ...draftShape,
+        lines: z.array(draftLine.extend({ unit_price: z.number().nullable(), line_total: z.number().nullable() })).describe("PKR; null if no longer in the catalog."),
+        total: z.number().describe("PKR."),
+      }),
+      annotations: readOnly,
+    },
+    async () => {
+      let draft: Draft | null;
+      try {
+        draft = await userState(tenant).getDraft();
+      } catch (error) {
+        return draftUnavailable("view_order_draft", error);
+      }
+      if (!draft) return { content: [{ type: "text", text: "Your draft is empty. Start one with add_to_order_draft." }], structuredContent: { ...draftOut(null), total: 0 } };
+      try {
+        const catalog = await catalogEntries(tenant, draft.lines.map((l) => l.sku));
+        const lines = draft.lines.map((l) => {
+          const price = catalog.get(l.sku)?.list_price ?? null;
+          return { ...l, unit_price: price, line_total: price === null ? null : Math.round(price * l.quantity * 100) / 100 };
+        });
+        const total = Math.round(lines.reduce((sum, l) => sum + (l.line_total ?? 0), 0) * 100) / 100;
+        const gone = lines.filter((l) => l.unit_price === null).map((l) => l.sku);
+        const text =
+          `Draft for ${draft.customer ? `${draft.customer.name} (${draft.customer.email})` : "no customer yet (add one before submitting)"}:\n` +
+          lines.map((l) => `- ${l.quantity} x ${l.name} (${l.sku}) at ${l.unit_price ?? "?"} = ${l.line_total ?? "?"} PKR`).join("\n") +
+          `\nTotal at today's prices: ${total} PKR.` +
+          (gone.length ? `\nNo longer in the catalog: ${gone.join(", ")}; remove them (add_to_order_draft, mode set, quantity 0) before submitting.` : "");
+        return { content: [{ type: "text", text }], structuredContent: { ...draftOut(draft), lines, total } };
+      } catch (error) {
+        return databaseUnavailable("view_order_draft", tenant, error);
+      }
+    },
+  );
+
+  server.registerTool(
+    "clear_order_draft",
+    {
+      title: "Discard my order draft",
+      description: "Discards the user's saved order draft without recording it. Only when the user asks to cancel or start over.",
+      inputSchema: z.object({}),
+      outputSchema: z.object({ cleared: z.boolean() }),
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    },
+    async () => {
+      try {
+        const { cleared } = await userState(tenant).clearDraft();
+        return { content: [{ type: "text", text: cleared ? "Your draft was discarded. Nothing was recorded." : "There was no draft to discard." }], structuredContent: { cleared } };
+      } catch (error) {
+        return draftUnavailable("clear_order_draft", error);
+      }
+    },
+  );
+
+  server.registerTool(
+    "submit_order_draft",
+    {
+      title: "Submit my order draft",
+      description:
+        "Records the user's saved order draft as one sales order dated today at today's prices, then clears the draft. Show it (view_order_draft) and get the user's OK first. " +
+        "If something is missing or no longer sold, nothing is recorded and the draft is kept. An identical order from the last 10 minutes is returned (duplicate: true), not repeated.",
+      inputSchema: z.object({}),
+      outputSchema: z.object({
+        order_number: z.string(),
+        order_date: z.string(),
+        customer: z.string(),
+        city: z.string(),
+        lines: z.array(z.object({ sku: z.string(), name: z.string(), quantity: z.number(), unit_price: z.number(), line_total: z.number() })),
+        total: z.number().describe("PKR."),
+        duplicate: z.boolean(),
+        draft_cleared: z.boolean().describe("False if the draft changed while saving; the newer draft is kept."),
+      }),
+      annotations: addsRecord,
+    },
+    async () => {
+      const stub = userState(tenant);
+      let draft: Draft | null;
+      try {
+        draft = await stub.getDraft();
+      } catch (error) {
+        return draftUnavailable("submit_order_draft", error);
+      }
+      const missing = !draft ? "Your draft is empty" : !draft.customer ? "The draft has no customer" : draft.lines.length === 0 ? "The draft has no lines" : null;
+      if (missing || !draft?.customer) {
+        return { content: [{ type: "text", text: `${missing ?? "The draft is incomplete"}. Nothing was recorded. Use add_to_order_draft to complete it.` }], isError: true };
+      }
+      let result;
+      try {
+        result = await createOrder(tenant, tenant.userId, {
+          customer_email: draft.customer.email,
+          order_date: new Date().toISOString().slice(0, 10),
+          items: draft.lines.map((l) => ({ sku: l.sku, quantity: l.quantity })),
+          allow_duplicate: false,
+        });
+      } catch (error) {
+        return databaseUnavailable("submit_order_draft", tenant, error);
+      }
+      if (!result.ok) return { content: [{ type: "text", text: `${result.message} Your draft was kept as it is.` }], isError: true };
+      // Clear only AFTER Neon has the order, and only the version we
+      // submitted. If clearing fails, the order still stands, and a second
+      // submit is caught by create_order's duplicate check.
+      const draft_cleared = await stub.clearDraft(draft.version).then((r) => r.cleared, () => false);
+      const o = result.order;
+      const head = o.duplicate
+        ? `Not recorded again: ${o.order_number} for ${o.customer} on ${o.order_date} is the same order, recorded a few minutes ago.`
+        : `Recorded ${o.order_number} for ${o.customer} (${o.city}) on ${o.order_date}.`;
+      const tail = draft_cleared ? "The draft is cleared." : "The draft changed while the order was being saved (or could not be cleared), so it was kept: check it with view_order_draft.";
+      const text = `${head}\n${o.lines.map((l) => `- ${l.quantity} x ${l.name} (${l.sku}) at ${l.unit_price} = ${l.line_total} PKR`).join("\n")}\nTotal: ${o.total} PKR. ${tail}`;
+      return { content: [{ type: "text", text }], structuredContent: { ...o, draft_cleared } };
     },
   );
 
