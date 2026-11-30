@@ -15,7 +15,7 @@
 import { MissingRequiredClientCapabilityError, ProtocolError, ProtocolErrorCode, type McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { forTenant } from "./db";
-import { cancelReport, findReport, reportText, reportView, runStatus, sendApproval, type ApprovalPayload, type ReportRow, type RunStatus } from "./sales-report";
+import { cancelReport, findReport, markQuestionDismissed, QUESTION_DISMISSED, reportText, reportView, runStatus, sendApproval, type ApprovalPayload, type ReportRow, type RunStatus } from "./sales-report";
 import { currentTenant, logEvent, type TenantContext } from "./tenant";
 
 // What our task handlers read from the SDK's request context.
@@ -95,7 +95,8 @@ export function taskFor(r: ReportRow, run: RunStatus, viewer: { userId: string; 
     case "awaiting_approval":
       // Only an admin may approve, so only an admin is asked. Everyone else
       // sees the task waiting, and any admin can still use approve_report.
-      if (viewer.role === "admin" && r.summary) {
+      // Not asked again once an admin closed the form ("not now").
+      if (viewer.role === "admin" && r.summary && r.progress !== QUESTION_DISMISSED) {
         return { ...base, status: "input_required", statusMessage: "The draft is ready. Publish it?", inputRequests: { [PUBLISH_KEY]: publishQuestion(r) } };
       }
       return { ...base, status: "working", statusMessage: "The draft is ready and waits for a company admin to approve it (approve_report)." };
@@ -124,7 +125,7 @@ function publishQuestion(r: ReportRow) {
       mode: "form",
       message:
         `Publish the sales report for ${r.period_from} to ${r.period_to}? ${t.orders} orders, revenue ${t.revenue} PKR, average order ${t.average_order_value} PKR. ` +
-        "Once published, everyone in the company can see it. Choosing no cancels the report.",
+        "Once published, everyone in the company can see it. Choosing no cancels the report; closing this without answering leaves it waiting for an admin.",
       requestedSchema: {
         type: "object",
         properties: {
@@ -191,6 +192,14 @@ export function registerTasks(server: McpServer, tenant: TenantContext): void {
     // answer is ignored here).
     if (!answer || report.stage !== "awaiting_approval" || tenant.role !== "admin") return {};
 
+    // Closed without answering: "not now". It keeps waiting; approve_report
+    // can still publish it (Muhammad's pick B).
+    if (answer.action === "cancel") {
+      await markQuestionDismissed(tenant, report.report_id);
+      logEvent(tenant, "report_task_question_dismissed", { runId: report.run_id });
+      return {};
+    }
+    // An explicit no (declined, or yes-form with publish unticked) cancels.
     if (answer.action !== "accept" || answer.content?.publish !== true) {
       await cancelReport(tenant, report, "Cancelled: an admin chose not to publish it. Nothing was published.");
       logEvent(tenant, "report_task_declined", { runId: report.run_id, action: answer.action ?? "none" });

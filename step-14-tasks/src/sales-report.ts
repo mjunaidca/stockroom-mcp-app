@@ -189,6 +189,21 @@ export async function cancelReport(route: TenantRoute, report: Pick<ReportRow, "
   return true;
 }
 
+// Step 14: an admin closed the "Publish this report?" form without answering.
+// That means "not now", not "no": the draft keeps waiting for approve_report.
+// A task may ask a question only once (spec), so this marker in the progress
+// field tells tasks/get not to ask again. No migration: progress is free text.
+export const QUESTION_DISMISSED = "approval question dismissed";
+export async function markQuestionDismissed(route: TenantRoute, reportId: number): Promise<void> {
+  await forTenant(route, "write", (db) =>
+    db.query(
+      `UPDATE reports SET progress = $3, updated_at = now()
+        WHERE org_id = $1 AND report_id = $2 AND stage = 'awaiting_approval'`,
+      [db.orgId, reportId, QUESTION_DISMISSED],
+    ),
+  );
+}
+
 // ---- Starting and reading reports (the tools, prompt 4) ---------------------
 
 // "The year ending November 2026" = 2025-12-01 to 2026-11-30, both included.

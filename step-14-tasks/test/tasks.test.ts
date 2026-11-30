@@ -195,6 +195,21 @@ describe("input_required: the draft asks an admin to publish it", () => {
     await instance!.waitForStatus("terminated");
   });
 
+  it("closing the form without answering means 'not now': no longer asked, still waiting, and approve_report can still publish it", async () => {
+    await using workflow = await introspectWorkflow(env.SALES_REPORT);
+    const taskId = (await startAsTask(admin)).result!.taskId;
+    const [instance] = await workflow.get();
+    await instance!.waitForStepResult({ name: "save draft" });
+    await update(taskId, { action: "cancel" }, admin);
+    const t = (await getTask(taskId, admin)).result!;
+    expect(t.status).toBe("working");
+    expect(t.inputRequests).toBeUndefined();
+    expect((await stageOf(admin.orgId, taskId)).stage).toBe("awaiting_approval");
+    await callTool("approve_report", { run_id: taskId }, admin);
+    await pollUntil(taskId, admin, "completed");
+    expect((await stageOf(admin.orgId, taskId)).stage).toBe("published");
+  });
+
   it("a member who started a report is not asked, and a member's answer is ignored", async () => {
     await using workflow = await introspectWorkflow(env.SALES_REPORT);
     const member = await joinCompany(await newUser("task-member"), admin.orgId, "member");
