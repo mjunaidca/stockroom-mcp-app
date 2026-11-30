@@ -105,6 +105,11 @@ export function spendToken(bucket: Bucket | null, now: number): { bucket: Bucket
   return { bucket: { tokens, at: now }, check: { ok: false, retryAfterSeconds: Math.ceil(((1 - tokens) * WRITE_REFILL_MS) / 1000) } };
 }
 
+// ------------------------------------------------------------- clean-up ---
+
+// A draft left untouched this long is thrown away (prompt 6).
+export const DRAFT_TTL_MS = 24 * 60 * 60 * 1000;
+
 // ------------------------------------------------------------ the object ---
 
 const DRAFT = "draft";
@@ -121,8 +126,12 @@ export class UserState extends DurableObject<Env> {
   // gates), so two calls arriving together can't both spend the last token,
   // which is exactly the race KV would lose.
   async spendWriteToken(): Promise<WriteCheck> {
-    const { bucket, check } = spendToken((await this.ctx.storage.get<Bucket>(WRITES)) ?? null, Date.now());
+    const now = Date.now();
+    const { bucket, check } = spendToken((await this.ctx.storage.get<Bucket>(WRITES)) ?? null, now);
     await this.ctx.storage.put(WRITES, bucket);
+    // A person who only ever writes (never drafts) still leaves a bucket
+    // behind; make sure some alarm will eventually tidy it up.
+    if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(now + DRAFT_TTL_MS);
     return check;
   }
 
@@ -135,7 +144,35 @@ export class UserState extends DurableObject<Env> {
     if (!result.ok) return result;
     if (result.draft.lines.length === 0 && !result.draft.customer) await this.ctx.storage.delete(DRAFT);
     else await this.ctx.storage.put(DRAFT, result.draft);
+    // Every change pushes the clean-up back to 24 hours from now. An object
+    // has ONE alarm, and setAlarm replaces it, so there is never a queue of
+    // old timers to cancel.
+    await this.ctx.storage.setAlarm(result.draft.updatedAt + DRAFT_TTL_MS);
     return result;
+  }
+
+  // Cloudflare calls this when the alarm time comes, even if nobody has
+  // called the object for a day: it wakes the object just for this.
+  // 1. A draft untouched for 24 hours is thrown away.
+  // 2. What is left decides the next alarm: a newer draft keeps its own 24
+  //    hours, and a write bucket is kept until it would be full again
+  //    (deleting it earlier would hand back spent tokens and break "20 a
+  //    minute"). With nothing left, deleteAll() empties the object (and,
+  //    with our compatibility date, its alarm). An object with empty
+  //    storage stops existing and costs nothing.
+  // If alarm() throws, Cloudflare retries it with backoff, so a clean-up is
+  // never silently skipped.
+  async alarm(): Promise<void> {
+    const now = Date.now();
+    let draft = await this.getDraft();
+    if (draft && now - draft.updatedAt >= DRAFT_TTL_MS) {
+      await this.ctx.storage.delete(DRAFT);
+      draft = null;
+    }
+    const bucket = await this.ctx.storage.get<Bucket>(WRITES);
+    const next = Math.max(draft ? draft.updatedAt + DRAFT_TTL_MS : 0, bucket ? bucket.at + WRITE_BURST * WRITE_REFILL_MS : 0);
+    if (next > now) await this.ctx.storage.setAlarm(next);
+    else await this.ctx.storage.deleteAll();
   }
 
   // Clears the draft. With a version, only if the draft is still that version
