@@ -1,0 +1,26 @@
+# Step 13 notes
+
+Live `/mcp` URL: https://stockroom-mcp.mjunaidca.workers.dev/mcp (not deployed yet). From step 13 to step 20 every step deploys to this one stable Worker.
+
+## In my words
+
+**Done when:**
+
+**What I learned:**
+
+-
+-
+-
+
+## Local setup
+
+- Local Postgres 17 with pgvector. Databases `stockroom_step13_dev`, `stockroom_step13_test`, `stockroom_step13_indus_dev`, `stockroom_step13_indus_test`.
+- `.env` (local owner URLs + Workers AI token), `.env.neon` (copied from step 12: shared = Neon branch `step-07` database `s6`, Indus = project `stockroom-indus`), `.dev.vars` (fresh `BETTER_AUTH_SECRET`). All git-ignored.
+- `npm run db:migrate:all && npm run db:app-role && npm run db:migrate:local`, then `npm test` and `npm run dev`.
+- **Do not run `npm run db:app-role:neon` in this step.** It resets the `stockroom_app` password the shared Hyperdrive configs hold, and would cut steps 07 to 12 off from both databases.
+
+## Progress
+
+- Prompt 1 (copy), 2026-11-30: copied step 12 at its last commit (a1dc774, tag `step-12-done`) with `git archive`, skipping README, NOTES, DISCUSSION, BOOTCAMP-FEEDBACK, screenshots, `.env`, `.env.neon`, `.dev.vars`, `node_modules`, `.wrangler`, `dist`, `widgets/dist`. Renamed to learn-mcp-step-13 everywhere (Worker, D1 name, scripts, McpServer name, CIMD User-Agent, BETTER_AUTH_URL, queue names, local database names, Hyperdrive name in `db/app-role.ts`, lockfile). `compatibility_date` stays 2026-11-30 (today in UTC). Durable Object `UserState` keeps tag `v1`. Same Hyperdrive configs and KV as steps 08 to 12; no Neon change (latest migration 0011 on both databases). CI: `.github/workflows/step-13.yml`. Typecheck clean, 240 tests pass, `npm run eval:retrieval` passes.
+- Stable Worker, 2026-11-30: the free plan's 10 D1 databases were all used (steps 04 to 13), so Muhammad chose ONE Worker from step 13 to step 20 (DISCUSSION.md). Deleted the empty `learn-mcp-step-13-auth` and the unused `learn-mcp-step-13-order-imports` queues (all made minutes earlier, never used). Renamed everything Worker-facing to `stockroom-mcp` (Worker, BETTER_AUTH_URL, D1 name, queue names, scripts, McpServer name, CIMD User-Agent, package name). D1 `stockroom-mcp-auth` (6b3f8f2e-8dfb-43dc-bd93-0b9a5413efec) created and migrated (3 migrations); `user`, `organization`, `account`, `member` and `tenant` rows copied from `learn-mcp-step-12-auth` (read-only export, temp files deleted): Alpha Distributors (shared) and Indus Retail (dedicated, HYPERDRIVE_INDUS). Queues `stockroom-mcp-order-imports` and `-dlq` exist. Typecheck clean, 240 tests pass.
+- Rules for this Worker from now on: never replace `stockroom-mcp-auth` or `BETTER_AUTH_SECRET` (set once at the first deploy); Durable Object migration tags only grow (v1 now); each step's copy keeps the name `stockroom-mcp`; Workflow names are account-wide, so they carry the Worker's name too.

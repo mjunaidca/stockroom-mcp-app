@@ -1,0 +1,158 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	// The Worker's name. It becomes part of the public URL:
+	// https://stockroom-mcp.<your-subdomain>.workers.dev
+	// From step 13 to step 20 every step deploys to this ONE stable Worker
+	// (Muhammad's choice, 2026-11-30): clients connect once, and the free
+	// plan's 10 D1 databases were used up by steps 04 to 13. Steps 04 to 12
+	// keep their own learn-mcp-step-NN Workers, untouched.
+	"name": "stockroom-mcp",
+	"main": "src/index.ts",
+	// The day this step was created. Node.js compatibility is on by default
+	// for dates from 2026-08-04, so there is no nodejs_compat flag.
+	"compatibility_date": "2026-11-30",
+	// Plain settings (not secrets). BETTER_AUTH_URL is this Worker's public
+	// address: the token issuer and the MCP resource are built from it.
+	// .dev.vars overrides it with http://localhost:8787 for local work.
+	"vars": {
+		"BETTER_AUTH_URL": "https://stockroom-mcp.mjunaidca.workers.dev",
+		// Step 08: which embedder the Worker uses. "workers-ai" = bge-m3 through
+		// the AI binding below. The tests set "test" (vitest.config.ts).
+		"EMBEDDINGS": "workers-ai"
+	},
+	// Step 08: Workers AI, for embeddings (@cf/baai/bge-m3, 1,024 numbers per
+	// text). There is no local model: npm run dev calls the real one on your
+	// Cloudflare account (you must be logged in to wrangler), which uses a few
+	// of the 10,000 free neurons a day.
+	// "remote": true just says so out loud (and silences Wrangler's warning).
+	"ai": {
+		"binding": "AI",
+		"remote": true
+	},
+	// The React pages (web/, built by Vite into static assets). Paths the
+	// Worker owns run the Worker first; everything else is a page, and an
+	// unknown path gets index.html so /sign-in, /select-company and /consent
+	// all load the same small app.
+	"assets": {
+		"not_found_handling": "single-page-application",
+		"run_worker_first": ["/mcp", "/api/*", "/.well-known/*"]
+	},
+	"observability": {
+		"enabled": true
+	},
+	// The sales database: Neon Postgres, reached through Hyperdrive, which
+	// keeps a pool of warm connections to Neon near the Worker. The code reads
+	// env.HYPERDRIVE.connectionString and connects with pg as usual.
+	// - id: the Hyperdrive config made with
+	//     npx wrangler hyperdrive create learn-mcp-step-07-sales --caching-disabled --connection-string="..."
+	//   pointing at the step-07 Neon branch's DIRECT address (not -pooler), as
+	//   the stockroom_app role. Not a secret: the password stays in Cloudflare.
+	//   Caching is OFF: a cached answer is keyed on the SQL text and its
+	//   parameters, and the company is set by set_config earlier in the same
+	//   transaction, so a cache could hand one company another's result.
+	// - localConnectionString: what npm run dev uses instead (no pool, no
+	//   cache): the local Postgres, as the same stockroom_app role, so local
+	//   runs obey row-level security exactly like production. The password is a
+	//   placeholder Wrangler insists on: the local Postgres trusts connections
+	//   from this computer and never checks it, and the role has none. To point it at a
+	//   Neon dev branch instead, set CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE
+	//   in .env (git ignores it), which wins over this line.
+	// Steps 08 to 12 REUSE step 07's two Hyperdrive configs and KV namespace (Muhammad's
+	// choice, 2026-11-29: earlier steps are no longer graded, so step 08 keeps
+	// using step 07's Neon databases instead of new branches). Only D1 is new.
+	"hyperdrive": [
+		{
+			"binding": "HYPERDRIVE",
+			"id": "0ea57b7041f04486a6f368fc0f932459",
+			"localConnectionString": "postgres://stockroom_app:unused-local-trust@localhost:5432/stockroom_step13_dev"
+		},
+		// Step 07, the enterprise tier: one dedicated database per enterprise
+		// company, each a separate Neon project with its own Hyperdrive config
+		// (caching off, as stockroom_app, DIRECT address). The binding name is
+		// HYPERDRIVE_<NAME>, and the D1 tenant registry maps the company to it.
+		// Indus Retail is the demo enterprise company (Stockroom's large retailer).
+		//   npx wrangler hyperdrive create learn-mcp-step-07-indus --caching-disabled --connection-string="..."
+		// Onboarding another enterprise company = another entry here + a deploy.
+		{
+			"binding": "HYPERDRIVE_INDUS",
+			"id": "87424ae8839548bc8062064a4bb70148",
+			"localConnectionString": "postgres://stockroom_app:unused-local-trust@localhost:5432/stockroom_step13_indus_dev"
+		}
+	],
+	// Step 07: a cache of each company's settings (the source of truth is the
+	// company_settings table in Postgres). Keys are built only by
+	// tenantKey(ctx, ...), so every key starts with org:<orgId>:. The id is
+	// not a secret.
+	"kv_namespaces": [
+		{
+			"binding": "SETTINGS_CACHE",
+			"id": "18d43cc85e734c2ba06ab2536ca83a1e"
+		}
+	],
+	// Step 11: per-user state (draft order, write limit), one Durable Object
+	// per signed-in person in one company, named org:<orgId>:user:<userId>
+	// (src/user-state.ts). The class is defined and exported by this same
+	// Worker (src/index.ts), so it runs right next to /mcp.
+	"durable_objects": {
+		"bindings": [{ "name": "USER_STATE", "class_name": "UserState" }]
+	},
+	// A Durable Object class is created through a migration, like a table.
+	// new_sqlite_classes = the SQLite-backed kind: each object gets its own
+	// private SQLite database (the only kind on the free plan, and the one
+	// Cloudflare recommends for every new class). Tags are applied once, in
+	// order; never edit or remove a tag that has been deployed. This Worker
+	// lives through steps 13 to 20, so each later step ADDS a tag (v2, v3...)
+	// after these and never resets the list.
+	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserState"] }],
+	// Step 12: background order imports. The SAME Worker is producer (the
+	// import_orders tool sends envelopes of rows) and consumer (its queue()
+	// handler writes them to Neon). A queue has exactly one consumer Worker, so
+	// these carry this Worker's name (step 12 keeps its learn-mcp-step-12 ones).
+	//   npx wrangler queues create stockroom-mcp-order-imports
+	//   npx wrangler queues create stockroom-mcp-order-imports-dlq
+	// Settings are explained in DISCUSSION.md (prompt 3) and may still change.
+	"queues": {
+		"producers": [{ "binding": "ORDER_IMPORTS", "queue": "stockroom-mcp-order-imports" }],
+		"consumers": [
+			{
+				"queue": "stockroom-mcp-order-imports",
+				// Up to 5 envelopes (about 250 rows) per run, or whatever has
+				// arrived after 2 seconds: few Neon round trips, small runs.
+				"max_batch_size": 5,
+				"max_batch_timeout": 2,
+				// A database blip gets 5 tries, 30 s apart by default (the code
+				// can ask for a longer wait), then the envelope moves to the DLQ.
+				"max_retries": 5,
+				"retry_delay": 30,
+				"dead_letter_queue": "stockroom-mcp-order-imports-dlq",
+				// At most 3 runs at once, so one big import can't flood the
+				// Neon pool that every company shares.
+				"max_concurrency": 3
+			},
+			{
+				// The DLQ's own consumer only marks those rows failed in Neon,
+				// so get_import_status always reaches "finished".
+				"queue": "stockroom-mcp-order-imports-dlq",
+				"max_batch_size": 10,
+				"max_retries": 10,
+				"retry_delay": 60
+			}
+		]
+	},
+	// DB is the name the code uses (env.DB). D1 holds ONLY auth data here:
+	// users, sessions, companies, members, OAuth clients, tokens and consents.
+	// Business data goes to Neon from step 5. The id is not a secret.
+	// stockroom-mcp-auth is KEPT across steps 13 to 20: the connected clients'
+	// accounts, OAuth clients, tokens and signing keys live here (the keys are
+	// encrypted with BETTER_AUTH_SECRET, so that secret is set once and kept).
+	// Replacing either would make every connector sign in again.
+	// migrations_dir is where `wrangler d1 migrations apply` looks for SQL files.
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "stockroom-mcp-auth",
+			"database_id": "6b3f8f2e-8dfb-43dc-bd93-0b9a5413efec",
+			"migrations_dir": "migrations"
+		}
+	]
+}
