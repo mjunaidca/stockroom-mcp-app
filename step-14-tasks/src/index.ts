@@ -763,7 +763,18 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
         await closeReport(tenant.orgId, started.reportId, "failed", "Failed: the report could not be started. Nothing was built; start it again.").catch(() => {});
         return { content: [{ type: "text", text: "The report could not be started just now. Nothing was built. Try the same call again in a moment." }], isError: true };
       }
-      logEvent(tenant, "report_started", { runId: started.runId, reportId: started.reportId, from: period.from, to: period.to, asTask: wantsTask });
+      logEvent(tenant, "report_started", {
+        runId: started.runId,
+        reportId: started.reportId,
+        from: period.from,
+        to: period.to,
+        asTask: wantsTask,
+        // Which extensions the client declared on this call (names only), so
+        // the live log shows WHY a client did or didn't get a ticket.
+        clientExtensions: Object.keys(
+          ((ctx.mcpReq.envelope as Record<string, { extensions?: Record<string, unknown> }> | undefined)?.["io.modelcontextprotocol/clientCapabilities"]?.extensions) ?? {},
+        ),
+      });
       if (wantsTask) {
         const ticket = await ticketFor(started.runId, period, false);
         if (ticket) return ticket;
