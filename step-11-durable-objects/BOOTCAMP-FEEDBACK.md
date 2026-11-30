@@ -13,3 +13,9 @@ Issue-ready findings for panaversity/learn-mcp.
 - **Where:** step-11 README, "Alternatives" and the Official docs list.
 - **Evidence:** https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/ (checked 2026-11-30): counts are per Cloudflare location and eventually consistent, so a burst can pass the limit, and periods are only 10 or 60 seconds.
 - **Proposed fix:** say so in the bullet: "approximate and per location, fine for abuse protection, not for a billing quota or an exact per-user limit".
+
+## 3. "Trigger the rate limit" needs more calls in ChatGPT than in Claude
+
+- **Where:** step-11 README, instruction 7 and the screenshot checklist item.
+- **Evidence (2026-11-30, live):** asked for 15 parallel calls, Claude sent them close together and 3 were limited; ChatGPT ran them one after another about 2.5 s apart, so with a refilling limit all 15 passed. 20 calls hit the limit at calls 18 and 20.
+- **Proposed fix:** tell learners that clients schedule "parallel" tool calls differently, and to ask for enough calls to exceed the limit at the client's pace (or to test the limit in a unit test with truly simultaneous calls, plus one live screenshot).
