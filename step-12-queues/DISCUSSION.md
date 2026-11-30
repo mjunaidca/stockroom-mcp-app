@@ -179,3 +179,11 @@ A second check: removing both the `ON CONFLICT` target and the "already done" sk
 Answered by Claude at Muhammad's request:
 1. Why does another admin of the same company get "no import 7"? The README scopes status to the user's own imports, and the reply uses the same words for "doesn't exist", "someone else's" and "another company's", so it never confirms an import exists. The orders themselves are ordinary orders any member can list; what is private is the import job (its file rows and error reasons), which belongs to whoever ran it.
 2. Why group failures into kinds? A 1,000-row file with a wrong SKU column could fail 1,000 orders; 1,000 lines would flood the model's context. Kinds tell the admin what to fix ("unknown SKU 40"), and 10 examples with row numbers show where.
+
+## Debugging: CI failed after the status tool (2026-11-30)
+
+- **Saw:** GitHub Actions failed on 8eddc60, while all 240 tests passed on the laptop. The failing check: the failure kinds came back as [unknown customer, unknown SKU] instead of [unknown SKU, unknown customer].
+- **Guessed:** both kinds had 1 order, so the tie was broken by name, and the two Postgres servers sort text differently.
+- **Checked:** the laptop's test database uses the "C" collation (byte order: capital S before small c); the CI image uses en_US (dictionary order: customer before SKU). In psql: `'unknown SKU' < 'unknown customer'` is true under "C" and false under "en_US".
+- **Cause and fix:** ordering by text in SQL depends on the server's locale. The tie is now broken in TypeScript, which sorts the same everywhere.
+- Lesson: a test that passes on one machine and fails on another usually means the code depends on something about the machine (time zone, locale, file order) that it never said out loud.

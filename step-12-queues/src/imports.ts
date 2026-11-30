@@ -304,9 +304,13 @@ export async function importStatus(db: TenantTx, userId: string, importId?: numb
                  ELSE 'other' END AS kind,
             count(*)::int AS orders
        FROM import_outcomes WHERE org_id = $1 AND import_id = $2 AND outcome = 'failed'
-      GROUP BY 1 ORDER BY 2 DESC, 1`,
+      GROUP BY 1`,
     [db.orgId, job.import_id],
   );
+  // Biggest kind first; ties by name, sorted here rather than in SQL because
+  // Postgres sorts text by the database's locale ("unknown SKU" comes before
+  // "unknown customer" on one server and after it on another).
+  kinds.sort((a, b) => b.orders - a.orders || (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0));
   const examples = await db.query<{ order_ref: string; rows: number[]; reason: string }>(
     `SELECT order_ref, rows, reason FROM import_outcomes
       WHERE org_id = $1 AND import_id = $2 AND outcome = 'failed'
