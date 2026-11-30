@@ -104,6 +104,8 @@ describe("every write tool is limited (guard)", () => {
     update_company_playbook: { monthly_revenue_target: null },
     add_policy_document: { document_id: "limit-test", title: "Limit test", content: "A short policy used only by a test." },
     remove_policy_document: { document_id: "limit-test" },
+    // Step 12.
+    bulk_import_orders: { csv: "order_ref,order_date,customer_email,sku,quantity,unit_price\nINV-1,2024-03-02,orders@alnoor-mart.pk,OIL-CAN-5,1,2450" },
   };
   let admin: TestUser;
 

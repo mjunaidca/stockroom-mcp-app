@@ -26,6 +26,7 @@ describe("tools/list", () => {
     const tools = reply.result!.tools;
     expect(tools.map((t) => t.name).sort()).toEqual([
       "add_policy_document",
+      "bulk_import_orders",
       "add_to_order_draft",
       "answer_business_question",
       "clear_order_draft",
@@ -55,7 +56,8 @@ describe("tools/list", () => {
     // Step 10: update_company_playbook replaces the playbook, so it is destructive too.
     // Step 11: the draft tools. add_to_order_draft and submit_order_draft only add;
     // clear_order_draft throws the draft away, so it is destructive.
-    const writes = ["create_order", "invite_member", "update_company_settings", "remove_member", "add_policy_document", "remove_policy_document", "update_company_playbook", "add_to_order_draft", "clear_order_draft", "submit_order_draft"];
+    // Step 12: bulk_import_orders only adds (and never twice for one order_ref).
+    const writes = ["bulk_import_orders", "create_order", "invite_member", "update_company_settings", "remove_member", "add_policy_document", "remove_policy_document", "update_company_playbook", "add_to_order_draft", "clear_order_draft", "submit_order_draft"];
     const destructive = ["update_company_settings", "remove_member", "add_policy_document", "remove_policy_document", "update_company_playbook", "clear_order_draft"];
     for (const tool of tools) {
       expect(tool.annotations?.readOnlyHint, tool.name).toBe(!writes.includes(tool.name));

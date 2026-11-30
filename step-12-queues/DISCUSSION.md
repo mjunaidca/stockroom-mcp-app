@@ -155,3 +155,15 @@ Correction: "admin when he started" is a fact from the past; the company may hav
 
 **Q (Muhammad): who is the cook, and is it responsible?**
 The cook is `queue()` in our own Worker. It is responsible because it acts later and alone: the tool's check describes the moment of the click. Warehouse picture: a PO signed Monday by a manager fired Tuesday must not ship Wednesday. General rule for all background work: check authority right before each consequential action.
+
+## Prompt 4: bulk_import_orders (2026-11-30)
+
+Built: admin check, file checks (refuse the whole call), row checks (fail only that order, with row numbers), whole-order envelopes of at most 50 rows, record the import BEFORE queueing, stop the import with a reason if the queue refuses.
+
+**Q1: why does a missing column refuse the file, but a bad date fail one order?**
+Muhammad: "that is corrupt data, user needs to fix first."
+Sharper: refuse at the level where the damage is. A missing column breaks every row (without order_ref we can't even group them); a bad date breaks one order's data, so the other rows still import.
+
+**Q2: what if we queued first and the cook ran before the import row existed?**
+Muhammad: "not sure."
+The cook finds no import 7. Either it retries (wasted tries, failure-looking logs) or drops the envelope (orders silently never arrive, the import shows "2 of 3 done" forever). Pattern: write down that the job exists before handing it off.

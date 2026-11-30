@@ -28,7 +28,8 @@ import { getPlaybook, isEmpty as isPlaybookEmpty, PLAYBOOK_LIMITS, playbookSecti
 import { auth } from "./auth/auth";
 import { limitWrites } from "./write-limit";
 import { DRAFT_MAX_LINES, DRAFT_MAX_QUANTITY, userState, type Draft, type DraftChange } from "./user-state";
-import { logEvent, requestIdFor, resolveTenant, tenantFrom, toAuthInfo, type AccessTokenClaims, type TenantContext } from "./tenant";
+import { logEvent, requestIdFor, resolveTenant, tenantFrom, toAuthInfo, toEnvelope, type AccessTokenClaims, type TenantContext } from "./tenant";
+import { IMPORT_COLUMNS, IMPORT_MAX_BYTES, IMPORT_MAX_ROWS, packEnvelopes, parseImport, recordImport, sendEnvelopes, stopImport, type ImportMessage } from "./imports";
 
 // Hints for the client. create_order (and step 11's submit_order_draft) only ADD
 // an order (they never overwrite or delete), so they are not destructive;
@@ -501,6 +502,90 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
       } catch (error) {
         return databaseUnavailable("create_order", tenant, error);
       }
+    },
+  );
+
+  // Step 12: load a company's past orders from an export file, in the
+  // background (src/imports.ts). The tool does only the quick part and
+  // answers with an import ID; the queue() consumer below writes the orders.
+  server.registerTool(
+    "bulk_import_orders",
+    {
+      title: "Import past orders from a CSV export",
+      description:
+        "Loads many PAST orders at once from a CSV export of the company's old system (for example a new customer's sales history). Company admins only. " +
+        `The first row names the columns (any order, extra columns ignored): ${IMPORT_COLUMNS.join(", ")}. One row per order line; rows with the same order_ref are one order. ` +
+        "Dates are YYYY-MM-DD, unit_price is the price agreed at the time and is kept as is. Customers and SKUs must already exist in the company; an order naming an unknown one fails with a reason and the rest still import. " +
+        `At most ${IMPORT_MAX_ROWS} rows and ${IMPORT_MAX_BYTES / 1000} KB per call: split a bigger file into several calls, keeping each order's rows together. ` +
+        "It answers at once with an import ID; the orders are written in the background over the next minute or so, so nothing is saved yet when it returns. Check progress with get_import_status. " +
+        "Importing the same order_ref again never creates a second order, so re-running a file after fixing it is safe. For one new order, use create_order instead.",
+      inputSchema: z.object({
+        csv: z
+          .string()
+          .min(1)
+          .max(IMPORT_MAX_BYTES)
+          .describe("The CSV text, header row first. Pass the file's text exactly as the user gave it."),
+      }),
+      outputSchema: z.object({
+        import_id: z.number().describe("Pass this to get_import_status."),
+        rows: z.number(),
+        orders: z.number().describe("Orders found in the file (rows grouped by order_ref)."),
+        queued_orders: z.number().describe("Orders sent to be written in the background."),
+        batches: z.number(),
+        rejected_now: z.array(z.object({ order_ref: z.string(), rows: z.array(z.number()), reason: z.string() })).describe("Orders the file itself ruled out (at most 10 listed); they are not written."),
+        rejected_count: z.number(),
+      }),
+      annotations: addsRecord,
+    },
+    async ({ csv }) => {
+      if (tenant.role !== "admin") return adminOnly("import orders");
+      const parsed = parseImport(csv, new Date(Date.now() + 86_400_000).toISOString().slice(0, 10));
+      if (!parsed.ok) return { content: [{ type: "text", text: parsed.message }], isError: true };
+      if (parsed.orders.length === 0) {
+        const reasons = parsed.rejected.slice(0, 10).map((r) => `- ${r.ref}: ${r.reason}`).join("\n");
+        return { content: [{ type: "text", text: `No order in the file can be imported, so nothing was started:\n${reasons}\nFix the file and call bulk_import_orders again.` }], isError: true };
+      }
+      const envelopes = packEnvelopes(parsed.orders);
+      let importId: number;
+      try {
+        importId = await forTenant(tenant, "write", (db) => recordImport(db, tenant.userId, parsed, envelopes.length));
+      } catch (error) {
+        return databaseUnavailable("bulk_import_orders", tenant, error);
+      }
+      // Recorded first, queued second: the consumer must always find its import.
+      const envelope = toEnvelope(tenant);
+      try {
+        await sendEnvelopes(
+          env.ORDER_IMPORTS as Queue<ImportMessage>,
+          envelopes.map((orders, i) => ({ tenant: envelope, importId, envelope: i + 1, orders })),
+        );
+      } catch (error) {
+        logEvent(tenant, "import_queue_failed", { importId, kind: error instanceof Error ? error.name : "unknown" });
+        await forTenant(tenant, "write", (db) => stopImport(db, importId, "The orders could not be queued for writing. Nothing was written; run the import again.")).catch(() => {});
+        return { content: [{ type: "text", text: `Import ${importId} could not be queued just now. Nothing was written. Try the same call again in a moment.` }], isError: true };
+      }
+      logEvent(tenant, "import_started", { importId, rows: parsed.rowCount, orders: parsed.orders.length, rejected: parsed.rejected.length, batches: envelopes.length });
+
+      const rejected_now = parsed.rejected.slice(0, 10).map((r) => ({ order_ref: r.ref, rows: r.rows, reason: r.reason }));
+      const rejectedText = parsed.rejected.length
+        ? `\n${parsed.rejected.length} order${parsed.rejected.length === 1 ? "" : "s"} can't be imported as written:\n${rejected_now.map((r) => `- ${r.order_ref}: ${r.reason}`).join("\n")}${parsed.rejected.length > 10 ? `\n(and ${parsed.rejected.length - 10} more; get_import_status lists them)` : ""}`
+        : "";
+      const text =
+        `Import ${importId} accepted: ${parsed.rowCount} rows, ${parsed.orders.length + parsed.rejected.length} orders. ` +
+        `${parsed.orders.length} orders are queued in ${envelopes.length} batch${envelopes.length === 1 ? "" : "es"} and will be written in the background; nothing is saved yet. ` +
+        `Check with get_import_status (import_id ${importId}) in a minute.${rejectedText}`;
+      return {
+        content: [{ type: "text", text }],
+        structuredContent: {
+          import_id: importId,
+          rows: parsed.rowCount,
+          orders: parsed.orders.length + parsed.rejected.length,
+          queued_orders: parsed.orders.length,
+          batches: envelopes.length,
+          rejected_now,
+          rejected_count: parsed.rejected.length,
+        },
+      };
     },
   );
 
