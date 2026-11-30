@@ -11,7 +11,7 @@ import { env, exports } from "cloudflare:workers";
 import { widgets } from "../../src/widgets";
 import { Client } from "pg";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { callTool, rpc } from "../helpers";
+import { callTool, modernRpc, rpc } from "../helpers";
 import { loadPolicies, seedCompany, setTier, withTestDb, type TestDb } from "../sales-db";
 import { joinCompany, newUser, tokenFor, type TestUser } from "../users";
 
@@ -65,6 +65,26 @@ beforeAll(async () => {
   // Each company saves settings, so the caches hold something worth stealing.
   await callTool("update_company_settings", { currency: "USD" }, a);
   await callTool("update_company_settings", { currency: "EUR", large_order_threshold: 12345 }, b);
+  // Step 10: each company's playbook names its own marker customer and
+  // order, so its skill and get_company_playbook are worth stealing too.
+  for (const [user, which] of [[a, "a"], [b, "b"]] as const) {
+    const saved = await callTool(
+      "update_company_playbook",
+      { monthly_revenue_target: which === "a" ? 1111111 : 2222222, sections: [{ title: "Key accounts", items: [`${MARK[which]}: review ${ORDER[which]} first`] }] },
+      user,
+    );
+    expect(saved.result?.isError).toBeFalsy();
+  }
+  // A stray copy of Alpha's playbook inside Indus's database (same reason as
+  // the stray orders above): B must still see only its own.
+  await withTestDb(
+    (c) =>
+      c.query(`INSERT INTO company_playbook (org_id, sections, updated_by) VALUES ($1, $2::jsonb, 'stray')`, [
+        a.orgId,
+        JSON.stringify([{ title: "Key accounts", items: [`${MARK.a}: review ${ORDER.a} first`] }]),
+      ]),
+    "indus",
+  );
 });
 
 // Every tool with arguments that point at the OTHER company wherever a tool
@@ -84,6 +104,7 @@ const probes = (them: "a" | "b") =>
     ["list_company_members", {}],
     ["list_my_companies", {}],
     ["get_company_settings", {}],
+    ["get_company_playbook", {}],
     ["remove_member", { email: "nobody@example.com" }],
   ] as const;
 
@@ -201,6 +222,52 @@ describe("resources and prompts", () => {
   });
 });
 
+// Step 10: the company playbook skill. Same address for both companies
+// (skill://stockroom/company-playbook/SKILL.md); what is served depends only
+// on the verified token's company.
+describe("skills", () => {
+  const PLAYBOOK = "skill://stockroom/company-playbook/SKILL.md";
+  for (const [me, them] of [
+    ["a", "b"],
+    ["b", "a"],
+  ] as const) {
+    it(`${me === "a" ? "Alpha" : "Indus"} gets its own playbook through skills/list, skills/get and resources/read, never the other's`, async () => {
+      const user = me === "a" ? a : b;
+      const other = them === "a" ? a : b;
+      const list = await modernRpc<{ skills: { uri: string }[]; cacheScope: string }>("skills/list", {}, user);
+      expect(list.result?.skills.map((s) => s.uri)).toContain(PLAYBOOK);
+      expect(list.result?.cacheScope).toBe("private");
+      const got = await modernRpc<{ cacheScope: string }>("skills/get", { uri: PLAYBOOK }, user);
+      expect(got.result?.cacheScope).toBe("private");
+      const read = await rpc<{ contents: { text: string }[] }>("resources/read", { uri: PLAYBOOK }, user);
+      const text = read.result!.contents[0]!.text;
+      expect(text).toContain(MARK[me]);
+      const all = [list, got, read].map((r) => JSON.stringify(r)).join("\n");
+      expect(leaksOf(all, them, other)).toEqual([]);
+    });
+  }
+
+  it("the two companies' playbook entries differ only by content, so each has its own digest", async () => {
+    const entry = async (user: TestUser) =>
+      (await rpc<{ skill: { resources: { digest: string }[] } }>("skills/get", { uri: PLAYBOOK }, user)).result!.skill.resources[0]!.digest;
+    expect(await entry(a)).not.toBe(await entry(b));
+  });
+
+  it("guessed skill addresses with the other company's ID are refused", async () => {
+    for (const uri of [
+      `skill://stockroom/${b.orgId}/company-playbook/SKILL.md`,
+      `skill://stockroom/company-playbook/SKILL.md?org=${b.orgId}`,
+      `skill://stockroom/org/${b.orgId}/company-playbook/SKILL.md`,
+    ]) {
+      const got = await rpc("skills/get", { uri }, a);
+      expect(got.error, uri).toBeDefined();
+      const read = await rpc("resources/read", { uri }, a);
+      expect(read.error, uri).toBeDefined();
+      expect(leaksOf(JSON.stringify([got, read]).replaceAll(uri, ""), "b", b)).toEqual([]);
+    }
+  });
+});
+
 describe("a tool with its WHERE clause removed", () => {
   let spy: ReturnType<typeof vi.spyOn> | undefined;
   afterEach(() => spy?.mockRestore());
@@ -232,6 +299,10 @@ describe("a tool with its WHERE clause removed", () => {
       const found = await searchAs(user);
       expect(found, me).toContain(FILE[me]);
       expect(found, me).not.toContain(FILE[them]);
+      // Step 10: the playbook skill, with its org_id filter gone too.
+      const skill = JSON.stringify(await rpc("resources/read", { uri: "skill://stockroom/company-playbook/SKILL.md" }, user));
+      expect(skill, me).toContain(MARK[me]);
+      expect(leaksOf(skill, them, them === "a" ? a : b), me).toEqual([]);
     }
     // The rewrite really happened, and Indus's own database holds both companies.
     expect(rewritten).toBeGreaterThan(0);

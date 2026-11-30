@@ -31,6 +31,7 @@ describe("tools/list", () => {
       "create_order",
       "describe_schema",
       "find_products",
+      "get_company_playbook",
       "get_company_settings",
       "get_sales_summary",
       "invite_member",
@@ -41,13 +42,15 @@ describe("tools/list", () => {
       "remove_member",
       "remove_policy_document",
       "search_sales_policy",
+      "update_company_playbook",
       "update_company_settings",
     ]);
     // Step 07: four tools change something. Two of them overwrite or remove
     // (destructive); create_order and invite_member only add.
     // Step 08: add_policy_document replaces a document, so it is destructive too.
-    const writes = ["create_order", "invite_member", "update_company_settings", "remove_member", "add_policy_document", "remove_policy_document"];
-    const destructive = ["update_company_settings", "remove_member", "add_policy_document", "remove_policy_document"];
+    // Step 10: update_company_playbook replaces the playbook, so it is destructive too.
+    const writes = ["create_order", "invite_member", "update_company_settings", "remove_member", "add_policy_document", "remove_policy_document", "update_company_playbook"];
+    const destructive = ["update_company_settings", "remove_member", "add_policy_document", "remove_policy_document", "update_company_playbook"];
     for (const tool of tools) {
       expect(tool.annotations?.readOnlyHint, tool.name).toBe(!writes.includes(tool.name));
       expect(tool.annotations?.destructiveHint, tool.name).toBe(destructive.includes(tool.name));

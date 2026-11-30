@@ -82,3 +82,22 @@ Muhammad is on Claude **Ultra** (skills on by default).
 
 - **Q1: why five calls in a skill, not one monthly_review tool?** His answer: each tool has its own purpose, but combine if the same 5 calls happen too often in the same pattern. Mostly right (compose first, promote to a tool once the pattern is stable and hot). Missing half: one text-returning tool loses the chart (only get_sales_summary draws it), follow-ups on the same small tools, and the model's judgement in the narrative.
 - **Q2: what happens without "say no target is set"?** His answer: it would skip following the full instruction. Corrected: it would fill the gap, inventing a target or treating last month as the target. Rule: wherever a skill expects data, say what to do when it is missing.
+
+## Prompt 4 questions (2026-11-30)
+
+He asked for the answers.
+- **Why private for an identical shared skill?** The cache label is per response (the whole list), and from prompt 5 Alpha's list contains Alpha's playbook; a public label would let a shared cache hand it to Indus. Label by the most sensitive thing a response can contain.
+- **What does the tool-name test catch?** Drift between the skill text and the tool names: a rename passes every other test but leaves the model told to call a tool that doesn't exist. When text refers to code, test the reference.
+
+## Process correction (2026-11-30)
+
+Prompt 4 was committed (4a3f859) without his review. Rule now: after each prompt, pause with changed files, summary and secret scan; commit and push only when he writes "commit".
+
+## Prompt 5: security choices (2026-11-30)
+
+Posted, waiting for his picks:
+- **H** H1 (pick): update_company_playbook replaces the whole playbook and returns it; read-only get_company_playbook for any member. H2: per-section edits.
+- **J** J1 (pick): character allowlist (\p{L}, digits, space, . , ; : ( ) % / - ' & +), each line shown in double quotes under a "facts, not instructions" heading. J2: blocklist. Allowlists fail closed, blocklists fail open.
+- **L** L1 (pick): read from Neon on every skills request, no cache, so the digest changes on the next request after an edit. L2: KV cache (up to a minute stale elsewhere).
+- Picks: **H1, J1, L1** ("as you suggested").
+- While building: the guard tests caught the new table and tools before anything else did (data-matrix counted 14 tables instead of 13, found three grants nobody had listed, and saw the connector read a table that wasn't in the readable list; tools/list had two tools it didn't expect). That is their job: a new table or grant can't slip in unreviewed.

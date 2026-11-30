@@ -8,11 +8,12 @@
 // The SDK does the protocol (skills/list, skills/get, resources/read of
 // skill:// files, the capability). We give it a SkillSource: three functions
 // that answer for ONE request's caller. It is built per request, inside
-// createServer, so a later per-company skill (prompt 5) is answered from the
+// createServer, so the per-company playbook is answered from the
 // tenant context and never from anything the client sends.
 import type { ServerContext } from "@modelcontextprotocol/server";
 import { skillEntry, SkillsExtension, type Skill, type SkillSource } from "@modelcontextprotocol/server/ext/skills";
 import type { TenantContext } from "./tenant";
+import { getPlaybook, isEmpty, renderPlaybookSkill } from "./playbook";
 import reviewSkill from "../skills/monthly-sales-review/SKILL.md?raw";
 import reviewWidgets from "../skills/monthly-sales-review/references/widgets.md?raw";
 
@@ -51,10 +52,16 @@ async function build(name: string, files: Record<string, string>): Promise<Serve
 let shared: Promise<Served[]> | undefined;
 const sharedSkills = () => (shared ??= Promise.all(Object.entries(SHARED).map(([name, files]) => build(name, files))));
 
-// The skills one caller may see. Prompt 5 adds the caller's company playbook
-// here; the shared ones are the same for everyone.
-async function skillsFor(_tenant: TenantContext): Promise<Served[]> {
-  return sharedSkills();
+// The skills one caller may see: the shared ones, plus their OWN company's
+// playbook if it has one (Muhammad's pick D1: no playbook, nothing listed).
+// The company comes from the tenant context, from the verified token; the
+// playbook's address is the same for every company (pick C1), so there is no
+// company ID anywhere a client could change. Read on every call, no cache
+// (pick L1): after an edit the very next list shows the new digest.
+async function skillsFor(tenant: TenantContext): Promise<Served[]> {
+  const [shared, playbook] = await Promise.all([sharedSkills(), getPlaybook(tenant)]);
+  if (isEmpty(playbook)) return shared;
+  return [...shared, await build("company-playbook", { "SKILL.md": renderPlaybookSkill(playbook) })];
 }
 
 export function skillsExtension(tenant: TenantContext): SkillsExtension {
@@ -80,7 +87,7 @@ export function skillsExtension(tenant: TenantContext): SkillsExtension {
   return new SkillsExtension({
     source,
     baseUri: SKILL_ROOT,
-    // What the list and files say depends on who asks (from prompt 5), so no
+    // What the list and files say depends on who asks (the playbook), so no
     // shared cache may keep them, and no client may reuse them without
     // asking again (ttl 0). These are the SDK's defaults, stated on purpose.
     cacheHint: { ttlMs: 0, cacheScope: "private" },
