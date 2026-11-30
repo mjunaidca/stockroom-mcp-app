@@ -6,7 +6,10 @@ Live `/mcp` URL: https://learn-mcp-step-11.mjunaidca.workers.dev/mcp
 
 **Done when:** StockRoom MCP is now stateful for each user using Durable Objects: work is resumable across chats and clients, an exact per-user write limit tells the agent when to retry, drafts are cleaned up after 24 hours, state is never shared across users or companies, and it works in Claude and ChatGPT.
 
-**What I learned:** (Muhammad writes three lines at the end)
+**What I learned:**
+- I learned Durable Objects and used them in Stockroom MCP, so it now keeps state for each person: the order draft and the write limiter.
+- The server used to forget everything between calls. Now a rep can build an order over several chats, and a runaway script is slowed to 20 changes a minute. Each person gets their own small store, named from their sign-in, so no one can reach someone else's.
+- A token bucket, because AI agents call in bursts. Testing showed ChatGPT sends "parallel" calls one at a time, so it hit the limit later than Claude did.
 
 ## Local setup
 
