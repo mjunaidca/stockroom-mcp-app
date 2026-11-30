@@ -4,9 +4,13 @@ Live `/mcp` URL: https://learn-mcp-step-12.mjunaidca.workers.dev/mcp
 
 ## In my words
 
-**Done when:** (Muhammad writes this sentence)
+**Done when:** now the businesses can bring old CSVs and get them processed in the new system.
 
-**What I learned:** (Muhammad writes three lines at the end)
+**What I learned:**
+
+- what queues are
+- how to use Cloudflare Queues
+- the designs and problems around queues, and how to implement them
 
 ## Local setup
 
