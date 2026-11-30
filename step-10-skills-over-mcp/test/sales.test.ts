@@ -60,6 +60,17 @@ describe("tools/list", () => {
   });
 });
 
+describe("tools/list works in every client", () => {
+  it("publishes only regex patterns that any engine can read (no \\p{...} classes)", async () => {
+    // Step 10: a \p{L} pattern in update_company_playbook's schema made
+    // ChatGPT refuse the whole connector; Python's re module has no \p.
+    const tools = (await rpc<{ tools: unknown[] }>("tools/list", {}, owner)).result!.tools;
+    const patterns = [...JSON.stringify(tools).matchAll(/"pattern":"((?:[^"\\]|\\.)*)"/g)].map((m) => JSON.parse(`"${m[1]}"`) as string);
+    expect(patterns.length).toBeGreaterThan(0);
+    for (const pattern of patterns) expect(pattern, pattern).not.toMatch(/\\[pP]\{|\(\?<[=!]/);
+  });
+});
+
 describe("describe_schema", () => {
   it("describes the five tables with their keys and this company's row counts", async () => {
     const reply = await callTool("describe_schema", {}, owner);

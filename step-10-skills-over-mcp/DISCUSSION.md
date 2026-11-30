@@ -117,3 +117,10 @@ Posted, waiting for his picks:
 
 - **If the citation rule lived only in a skill, what happens in ChatGPT?** His answer: users won't get the answer. Corrected: they would get one, minus the rule: general knowledge mixed in, no line to check, a guess when it should abstain. A confident uncited answer is worse than none.
 - **Why were two tools with the same answer a problem?** His answer: the model doesn't know well what to call when. Right: a coin flip, a different shape each time (chart or text), and two descriptions in context for one job.
+
+## Debugging: ChatGPT "couldn't confirm the connection" (2026-11-30)
+
+- **Saw:** ChatGPT's error after sign-in. Logs: token 200, server/discover 200, tools/list 200, then it stopped, every time. Claude was fine with the same server.
+- **Guessed:** something in the tool list that ChatGPT can't read but Claude can. What changed since step 09 (which worked in ChatGPT): the skills extension, and the playbook allowlist regex using \p{L}.
+- **Checked:** listed every pattern in tools/list; only one uses \p{...}. Python's re rejects it ("bad escape \p"); ChatGPT's connector requests come from Python clients.
+- **Cause and fix:** a JavaScript-only regex published in the schema. Keep the rule in server code (.refine), publish no pattern; a test now refuses engine-specific patterns. Pattern: what you publish must be readable by every consumer, not just your own runtime.

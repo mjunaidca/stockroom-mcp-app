@@ -31,7 +31,12 @@ const plainLine = (max: number) =>
     .trim()
     .min(1)
     .max(max)
-    .regex(PLAIN, PLAIN_RULE)
+    // A refine, not .regex(): .regex() would also publish PLAIN as a JSON
+    // Schema "pattern" in tools/list, and \p{L} is JavaScript syntax that
+    // other regex engines reject. ChatGPT's connector (Python) failed to
+    // connect on it ("We couldn't confirm the connection"). The server still
+    // enforces exactly the same rule; the description tells the model.
+    .refine((s) => PLAIN.test(s), PLAIN_RULE)
     // Two spaces in a row are harmless, but collapsing them keeps the
     // rendered text (and so its digest) the same for the same meaning.
     .transform((s) => s.replace(/ {2,}/g, " "));
