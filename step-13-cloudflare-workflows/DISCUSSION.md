@@ -37,3 +37,74 @@ Options (waiting for Muhammad):
 - **Workers Paid plan ($5 a month).** The limit goes away and the plan runs as designed.
 
 **Decision (Muhammad, 2026-11-30): one Worker from now on, until step 20.** Step 21 is a new product and will get its own. Because there is now only one Worker, no Wrangler environment is needed: the step's `wrangler.jsonc` simply names `stockroom-mcp`. Steps 04 to 12 keep their own Workers and databases, untouched.
+
+## Prompt 2: the plan (2026-11-30)
+
+### The problem in plain words
+
+Alpha's manager asks: "Build our year-end sales report, and publish it once I approve." Today a tool call has to finish its work and answer within one request. A year-end report is several stages (read, total by month, by product, by customer, save), and then it must **wait, maybe for days, for a human**. Kept inside one request:
+
+- the chat client gives up on a long call, and a Worker request has limits;
+- if Neon blips at stage 4, everything starts again from stage 1;
+- "wait for the manager" has nowhere to live: a Worker keeps nothing in memory between requests (book 17.4);
+- nobody can ask "how far along is it?".
+
+**How we will know it is solved:** the model calls `start_sales_report` and gets a run ID in under a second; `get_report_status` shows the stage and, at the end, "waiting for approval"; an admin approves and the report is published; a forced failure in one stage is retried without redoing the stages before it; a demoted approver means nothing is published.
+
+### The idea: a recipe card with tick boxes
+
+A Workflow is a recipe whose steps get a tick and a saved result the moment they finish (Cloudflare stores them). If the kitchen burns down at step 4, a new cook picks up the card, sees ticks on 1 to 3 with their results, and starts at 4. That is **durable execution**. The rules that follow from it (Cloudflare "Rules of Workflows", checked 2026-11-30):
+
+- Work goes inside `step.do("name", ...)`. Its **return value is the saved result** (at most 1 MiB). Anything kept in a plain variable outside a step can vanish when the run sleeps.
+- A failed step is **retried** (default 5 tries, 10 s growing exponentially, 10-minute timeout), so each step must be **idempotent**: running it twice leaves the same result as once.
+- Step names are the tick boxes, so they must be fixed text (no timestamps).
+- `step.waitForEvent("approval", { type, timeout })` parks the run: no CPU, does not count toward the 100 running instances on the free plan. `instance.sendEvent({ type, payload })` wakes it. An event sent early is held until the run gets there. Timeout (default 24 h, max 365 days) throws, so we catch it and mark the report expired.
+- Free plan: 10 ms of CPU per step (waiting for Neon does not count), 3,000 steps a day, 100 running instances, finished runs kept 3 days.
+- `instance.status()` gives queued / running / waiting / errored / complete, the error and the final output, but **not which step it is on**.
+
+The general pattern: **"save progress at every checkpoint, so a failure costs one step, not the whole job"** (the same idea as a database transaction log or a game's save points).
+
+### The planned run for Alpha, year ending November 2026
+
+| # | Step | What it does | Saved result | Why it is safe to run twice |
+| --- | --- | --- | --- | --- |
+| 1 | `record start` | insert the `reports` row (run ID, company, starter, period, stage "collecting") | report ID | `ON CONFLICT (run_id) DO NOTHING` |
+| 2 | `totals by month` | one SQL `GROUP BY month` | 12 small rows | read only |
+| 3 | `totals by product` | `GROUP BY product`, top 20 | 20 rows | read only |
+| 4 | `totals by customer` | `GROUP BY customer`, top 20 | 20 rows | read only |
+| 5 | `save draft` | write the summary into the row, stage "awaiting approval" | nothing | `UPDATE ... WHERE run_id` sets the same values |
+| 6 | wait `approval` | `waitForEvent`, 7 days | approver ID | (a wait, not work) |
+| 7 | `publish` | re-check in D1 that approver is still admin and starter still a member, then stage "published" (or "refused" with the reason) | outcome | `UPDATE ... WHERE stage = 'awaiting approval'` changes nothing the second time |
+
+Every step carries the tenant envelope (`orgId`, `userId`, `requestId`) in the run's params and goes through `tenantRoute` and row-level security.
+
+Tools: `start_sales_report` (write, returns the run ID), `get_report_status` (read only), `approve_report` (write, admins only).
+
+### Decisions (my picks, waiting for Muhammad)
+
+- **Where progress lives: our own `reports` row in Neon (pick)** vs only Cloudflare's instance status. Cloudflare can't tell us the current step, and its records are deleted after 3 days on the free plan; a business report must outlive that, and a row under row-level security makes "only your company's runs" automatic.
+- **Where the math happens: in Postgres with `GROUP BY` (pick)** vs fetching orders into the Worker in pages and adding them up there. 10 ms of CPU per step on the free plan; Postgres is built for sums; each step returns a few rows instead of a year of orders.
+- **Starting twice: return the run already in progress for the same company and period (pick)** vs a second parallel run.
+- **Who starts: any member; who approves: admins only** (README).
+- **Approval wait: 7 days, then "expired"**.
+- **Period: the 12 months ending with a month the caller names (default: the current month).** Sample data runs 2025-12-02 to 2026-11-18, exactly one such year.
+
+## Prompt 3: the Workflow (2026-11-30)
+
+### Why each step is safe to run twice
+
+| Step | What it does | Run it twice and... |
+| --- | --- | --- |
+| totals by month / top products / top customers | re-check the starter, write the step's name as `progress`, read with `GROUP BY` | the same words are written again and the same rows come back |
+| save draft | one `UPDATE` that sets the summary and moves the stage to awaiting approval, only while collecting or awaiting | the same summary is written again |
+| close report (only when something went wrong) | set `failed` or `refused` with a reason, only while still open | nothing changes the second time |
+
+The general pattern: **make a write say the final state ("set stage to X"), not a change ("add one"), and guard it with the state it expects ("only while collecting")**. Then a repeat is harmless.
+
+### One change from the plan
+
+The plan had step 1 "record start" inserting the `reports` row inside the Workflow. It moves into `start_sales_report` (prompt 4), before the run is created, like step 12 saved the `imports` row before queueing. Two reasons: the "only one open report per company and year" guard must answer the model straight away (to hand back the run already going), and `get_report_status` must find the report even in the second before Cloudflare starts the run.
+
+### What Cloudflare stores, and the 1 MiB rule
+
+Each step's result is saved by Cloudflare (at most 1 MiB). Ours are small: 12 months, 20 products, 20 customers. Paging a year of raw orders through steps would have been the costly version (and on the free plan each step gets only 10 ms of CPU).

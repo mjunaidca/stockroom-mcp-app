@@ -37,6 +37,7 @@ const READABLE = ["public.categories", "public.products", "public.customers", "p
 // until a company loads its policies.
 // Step 10: company_playbook too, empty until an admin writes one.
 // Step 12: imports and import_outcomes, empty until an admin imports orders.
+// Step 13: reports, empty until someone asks for a year-end report.
 const READABLE_ANY = [
   ...READABLE,
   "public.company_settings",
@@ -45,6 +46,7 @@ const READABLE_ANY = [
   "public.company_playbook",
   "public.import_outcomes",
   "public.imports",
+  "public.reports",
 ];
 
 // The connector role's own connection, the same address the Worker's
@@ -120,10 +122,10 @@ beforeAll(async () => {
 });
 
 describe("1. tables", () => {
-  it("finds the sixteen company tables", () => {
+  it("finds the seventeen company tables", () => {
     // Step 10: company_playbook is the fourteenth. Step 12: imports and
-    // import_outcomes are the fifteenth and sixteenth.
-    expect(companyTables).toHaveLength(16);
+    // import_outcomes are the fifteenth and sixteenth. Step 13: reports.
+    expect(companyTables).toHaveLength(17);
     for (const t of READABLE_ANY) expect(companyTables).toContain(t);
   });
 
@@ -327,6 +329,11 @@ describe("4. roles", () => {
         "public.policy_passages INSERT",
         "public.policy_passages SELECT",
         "public.products SELECT",
+        // Step 13: reports are started and moved through their stages,
+        // never deleted (a published report is a business record).
+        "public.reports INSERT",
+        "public.reports SELECT",
+        "public.reports UPDATE",
         "staging.flat_sales SELECT",
       ]);
     });
@@ -404,7 +411,7 @@ describe("5. through the tools", () => {
   });
 
   it("every statement that touches a company table names the caller's company as $1 (the query check)", () => {
-    const business = /\b(imports|import_outcomes|company_playbook|company_settings|policy_documents|policy_passages|categories|products|customers|orders|order_items|flat_sales|order_lines_1nf|orders_2nf|products_2nf|order_items_2nf)\b/;
+    const business = /\b(reports|imports|import_outcomes|company_playbook|company_settings|policy_documents|policy_passages|categories|products|customers|orders|order_items|flat_sales|order_lines_1nf|orders_2nf|products_2nf|order_items_2nf)\b/;
     const touching = statements.filter((s) => business.test(s.sql));
     expect(touching.length).toBeGreaterThan(20);
     for (const { sql, params } of touching) {

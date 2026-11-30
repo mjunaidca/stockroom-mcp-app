@@ -1407,6 +1407,8 @@ const protectedMcp = requireMcpAuth(
 // Step 11: the Durable Object class must be exported from the Worker's main
 // module, so Cloudflare can find it by the class_name in wrangler.jsonc.
 export { UserState } from "./user-state";
+// Step 13: the report Workflow class, bound as SALES_REPORT in wrangler.jsonc.
+export { SalesReportWorkflow } from "./sales-report";
 
 export default {
   // Step 12: the second door into this Worker. Cloudflare calls it with

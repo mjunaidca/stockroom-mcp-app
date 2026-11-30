@@ -139,6 +139,19 @@
 			}
 		]
 	},
+	// Step 13: the year-end sales report runs as a Cloudflare Workflow: a job
+	// of saved steps that survives crashes and redeploys, retries a failed
+	// step on its own, and can wait days for an approval (src/sales-report.ts).
+	// The class is defined and exported by this same Worker (src/index.ts),
+	// next to /mcp. `name` is unique in the whole Cloudflare account, so it
+	// carries this Worker's name. No command needed: deploying creates it.
+	"workflows": [
+		{
+			"name": "stockroom-mcp-sales-report",
+			"binding": "SALES_REPORT",
+			"class_name": "SalesReportWorkflow"
+		}
+	],
 	// DB is the name the code uses (env.DB). D1 holds ONLY auth data here:
 	// users, sessions, companies, members, OAuth clients, tokens and consents.
 	// Business data goes to Neon from step 5. The id is not a secret.
