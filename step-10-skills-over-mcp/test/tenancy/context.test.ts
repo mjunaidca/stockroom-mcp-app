@@ -48,7 +48,7 @@ describe("the company comes only from the token", () => {
   it("a tool argument naming another company is ignored: Chen still sees only Chen's (empty) data", async () => {
     const reply = await callTool(
       "answer_business_question",
-      { question: "best_customers", limit: 50, org_id: ayesha.orgId, orgId: ayesha.orgId, company: ayesha.orgId },
+      { question: "repeat_customers", limit: 50, org_id: ayesha.orgId, orgId: ayesha.orgId, company: ayesha.orgId },
       chen,
     );
     expect(reply.result?.isError).toBeFalsy();
@@ -83,7 +83,7 @@ describe("membership and role are checked on every request", () => {
     expect(reply.result?.content[0]?.text).toContain("Permission denied (403)");
     // ...but a member still reads the company's sales: membership decides
     // which data, the role decides what they may do with it.
-    const sales = await callTool("answer_business_question", { question: "best_customers" }, dana);
+    const sales = await callTool("answer_business_question", { question: "repeat_customers" }, dana);
     expect((sales.result?.structuredContent?.rows as unknown[]).length).toBeGreaterThan(0);
   });
 });

@@ -122,7 +122,7 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
         "Describes the company's sales database: each table, what it holds, its columns and types, its primary key, foreign keys (how tables link), unique keys and check rules, and how many rows the user's company has in it. " +
         "Use it when the user asks how the data is organized, what a table or column means, or why the design is normalized. " +
         "Set include_staging to also describe staging.flat_sales, the raw spreadsheet the tables were built from. " +
-        "It returns the design, not the data; use answer_business_question for numbers.",
+        "It returns the design, not the data; for numbers use get_sales_summary or answer_business_question.",
       inputSchema: z.object({
         include_staging: z
           .boolean()
@@ -163,15 +163,14 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
     {
       title: "Answer a sales question",
       description:
-        "Answers one of ten fixed questions about the user's company's sales, from the normalized sales tables. Pick the question that matches what the user asked:\n" +
+        "Answers one of seven fixed questions about the user's company's sales, from the normalized sales tables. Pick the question that matches what the user asked:\n" +
         questionList +
         "\nAmounts are in Pakistani rupees (PKR) and revenue uses the price actually charged on each order. " +
         "Use from and to (YYYY-MM-DD, both inclusive) to limit the period, and limit for how many rows to return. " +
-        "If the user's question isn't one of these, say so instead of guessing; this tool never runs other queries. " +
-        // Step 09: three of the ten questions are also get_sales_summary's
-        // groupings, which come with a chart. Point the model there, so the
-        // user gets the screen; this tool stays for the other seven.
-        "For revenue by month, best-selling products or biggest customers, prefer get_sales_summary: it gives the same numbers plus totals, and shows a chart where the chat can draw one.",
+        // Step 10: revenue by month, best sellers and biggest customers live
+        // only in get_sales_summary now (one question, one tool).
+        "For revenue by month, best-selling products or biggest customers, use get_sales_summary. " +
+        "If the user's question is none of these, say so instead of guessing; this tool never runs other queries.",
       inputSchema: z.object({
         question: z.enum(QUESTIONS).describe("Which question to answer. See the list in the tool description."),
         from: isoDate.optional().describe("First day to include, YYYY-MM-DD. Leave out for no lower bound."),
@@ -267,10 +266,8 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
         "Lists the user's company's sales orders, newest first, one page at a time: order number, date, customer, city, number of lines, units and total (PKR). " +
         "Filter by period (from, to: YYYY-MM-DD, inclusive), by customer (part of the name, or the exact email) and by product (part of the name, or the exact SKU). " +
         "total_matching says how many orders match in all. If next_cursor is not null, more orders exist: call again with the SAME filters and cursor set to next_cursor for the next page. " +
-        "Show the user a page and ask before fetching many more. For totals, use get_sales_summary instead of paging through everything. " +
-        // Step 09: what the user sees, and when this is the right screen.
-        "Use it when the user wants to SEE individual orders ('show me this week's orders', 'orders from Khyber Traders', 'which orders had OIL-CAN-5'). " +
-        "Where the chat can draw screens, the page appears as a sortable orders table the user can page through themselves, so don't repeat every row in your reply; summarize what stands out.",
+        "Use it when the user wants to SEE individual orders ('show me this week's orders', 'orders from Khyber Traders', 'which orders had OIL-CAN-5'); for totals use get_sales_summary instead of paging through everything. " +
+        "Show a page and ask before fetching many more. Where the chat can draw screens, the page appears as a sortable orders table the user can page through themselves, so summarize what stands out rather than repeating every row.",
       inputSchema: z.object({
         from: isoDate.optional().describe("First order date to include, YYYY-MM-DD."),
         to: isoDate.optional().describe("Last order date to include, YYYY-MM-DD."),
@@ -324,10 +321,8 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
       title: "Summarize sales",
       description:
         "Totals for the user's company's sales over a period: number of orders, revenue and average order value, plus revenue broken down by month, by product or by customer (group_by). " +
-        "Use it for questions like 'how did we do this quarter', 'what sold best in March' or 'who are our biggest customers'. " +
+        "Use it when the user wants totals, trends or rankings rather than individual orders ('how did we do this quarter', 'chart our sales by month', 'what sold best in March', 'who are our biggest customers'). " +
         "Amounts are in PKR at the prices actually charged. from and to are YYYY-MM-DD, inclusive; leave them out for all time. " +
-        // Step 09: the chart.
-        "Use it when the user wants totals, trends or rankings rather than individual orders ('chart our sales by month', 'how is revenue trending', 'top 5 products this year'). " +
         "Where the chat can draw screens, the result appears as a chart (monthly columns, or ranked bars for products and customers) with the totals above it, so give the headline and what stands out rather than reading every number.",
       inputSchema: z.object({
         group_by: z.enum(SUMMARY_GROUPS).default("month").describe("month (calendar months, oldest first), product (best sellers first) or customer (biggest first)."),

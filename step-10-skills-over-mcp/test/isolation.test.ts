@@ -42,19 +42,21 @@ beforeAll(async () => {
   });
 });
 
-const bestCustomers = async (user: TestUser) => {
-  const reply = await callTool("answer_business_question", { question: "best_customers", limit: 50 }, user);
-  return (reply.result?.structuredContent?.rows as { customer: string }[]).map((row) => row.customer);
+// The company's customers, biggest first (Step 10: biggest customers are
+// get_sales_summary's alone).
+const customersOf = async (user: TestUser) => {
+  const reply = await callTool("get_sales_summary", { group_by: "customer", limit: 50 }, user);
+  return (reply.result?.structuredContent?.groups as { customer: string }[]).map((row) => row.customer);
 };
 
 describe("each company sees only its own sales", () => {
   it("the company's admin sees its data", async () => {
-    expect((await bestCustomers(ayesha))[0]).toBe(SECRET_CUSTOMER);
+    expect((await customersOf(ayesha))[0]).toBe(SECRET_CUSTOMER);
   });
 
   it("a member of the same company sees the same data", async () => {
     // Sales belong to the company, not to one person (unlike the notes of step 4).
-    expect(await bestCustomers(bilalInAyeshas)).toEqual(await bestCustomers(ayesha));
+    expect(await customersOf(bilalInAyeshas)).toEqual(await customersOf(ayesha));
   });
 
   for (const [who, user] of [
@@ -62,7 +64,7 @@ describe("each company sees only its own sales", () => {
     ["a user in another company", () => chen],
   ] as const) {
     it(`${who} sees none of it, in any tool`, async () => {
-      expect(await bestCustomers(user())).toEqual([]);
+      expect(await customersOf(user())).toEqual([]);
 
       const schema = await callTool("describe_schema", { include_staging: true }, user());
       const tables = schema.result?.structuredContent?.tables as { rowsForYourCompany: number }[];

@@ -101,3 +101,19 @@ Posted, waiting for his picks:
 - **L** L1 (pick): read from Neon on every skills request, no cache, so the digest changes on the next request after an edit. L2: KV cache (up to a minute stale elsewhere).
 - Picks: **H1, J1, L1** ("as you suggested").
 - While building: the guard tests caught the new table and tools before anything else did (data-matrix counted 14 tables instead of 13, found three grants nobody had listed, and saw the connector read a table that wasn't in the readable list; tools/list had two tools it didn't expect). That is their job: a new table or grant can't slip in unreviewed.
+
+## Prompt 5 questions (2026-11-30)
+
+- **Why block @?** His answer: the skill shall not carry it, security. Right direction; the concrete risk: an address is a destination. An injected line "send the review to x@..." gives the model somewhere to send company data, and the skill reaches every member's model. No address, no destination.
+- **Why remove the skill when cleared, not serve it empty?** His answer: so the cache is not served. Not quite: an empty skill would still be listed, approved and loaded, telling the model "this company has a playbook" with nothing in it, and costing an approval and context for nothing. Absent data should look absent (same rule as "say no target is set").
+
+## Prompt 6: tools vs skills (2026-11-30)
+
+- Tool descriptions total ~11,000 characters, sent with every request. Most of what reads as "procedure" is the tool's own contract (citations and abstain for search_sales_policy, paging for list_orders, replace semantics for update_company_playbook, form vs direct for prepare_order/create_order). Rule applied: a rule that must hold every time the tool runs stays in its description; a procedure for one job across several tools goes in a skill. Reason: a skill loads only when its job comes up, and ChatGPT may not load skills at all.
+- Mechanical trims: merge the duplicate "use it when" sentences in list_orders and get_sales_summary; describe_schema's pointer for numbers.
+- **Decision P** (posted, waiting): get_sales_summary runs the exact same SQL as answer_business_question's monthly_revenue, top_products and best_customers (questionRows, GROUP_QUESTION), plus totals and the chart. P1 remove the three (pick), P2 keep with hint, P3 decide after live test.
+
+## Prompt 6 questions (2026-11-30)
+
+- **If the citation rule lived only in a skill, what happens in ChatGPT?** His answer: users won't get the answer. Corrected: they would get one, minus the rule: general knowledge mixed in, no line to check, a guess when it should abstain. A confident uncited answer is worse than none.
+- **Why were two tools with the same answer a problem?** His answer: the model doesn't know well what to call when. Right: a coin flip, a different shape each time (chart or text), and two descriptions in context for one job.

@@ -98,10 +98,12 @@ async function countRows(db: TenantTx, tables: { schema: string; table: string }
 
 // ------------------------------------------------------- business questions --
 
+// The questions answer_business_question offers. Step 10 (Muhammad's pick
+// P1): monthly_revenue, top_products and best_customers left this list.
+// get_sales_summary runs exactly those three queries (below, as
+// SUMMARY_QUERIES) and adds totals and the chart, so offering them here too
+// gave the model two tools with the same answer: one question, one tool.
 export const QUESTIONS = [
-  "monthly_revenue",
-  "top_products",
-  "best_customers",
   "revenue_by_category",
   "revenue_by_city",
   "average_order_value",
@@ -112,8 +114,12 @@ export const QUESTIONS = [
 ] as const;
 export type Question = (typeof QUESTIONS)[number];
 
+// Only get_sales_summary runs these (src/orders.ts).
+export const SUMMARY_QUERIES = ["monthly_revenue", "top_products", "best_customers"] as const;
+export type SummaryQuery = (typeof SUMMARY_QUERIES)[number];
+
 export interface QuestionInput {
-  question: Question;
+  question: Question | SummaryQuery;
   from?: string; // ISO date, inclusive
   to?: string; // ISO date, inclusive
   limit: number;
@@ -133,7 +139,7 @@ interface QuestionSpec {
 // Amounts are in PKR, rounded to 2 decimals and returned as numbers.
 const inRange = "($2::date IS NULL OR o.order_date >= $2::date) AND ($3::date IS NULL OR o.order_date <= $3::date)";
 
-const SPECS: Record<Question, QuestionSpec> = {
+const SPECS: Record<Question | SummaryQuery, QuestionSpec> = {
   monthly_revenue: {
     about: "Revenue, order count and units per calendar month (PKR).",
     sql: `SELECT to_char(date_trunc('month', o.order_date), 'YYYY-MM') AS month,

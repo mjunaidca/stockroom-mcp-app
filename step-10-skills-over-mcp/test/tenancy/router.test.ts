@@ -51,7 +51,7 @@ describe("the tenant router", () => {
     // Plant a row for ANOTHER company inside Indus's database (a bad restore,
     // a routing bug). Indus's queries still can't see it.
     await seedCompany(shared.orgId, "indus");
-    const mine = await callTool("answer_business_question", { question: "best_customers", limit: 50 }, indus);
+    const mine = await callTool("answer_business_question", { question: "repeat_customers", limit: 50 }, indus);
     const all = await withTestDb(async (db) => (await db.query<{ n: number }>("SELECT count(DISTINCT org_id)::int AS n FROM orders")).rows[0]!.n, "indus");
     expect(all).toBeGreaterThanOrEqual(2);
     const schema = await callTool("describe_schema", {}, indus);

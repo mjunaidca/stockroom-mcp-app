@@ -92,7 +92,7 @@ beforeAll(async () => {
 const probes = (them: "a" | "b") =>
   [
     ["describe_schema", { include_staging: true }],
-    ["answer_business_question", { question: "best_customers", limit: 50 }],
+    ["answer_business_question", { question: "repeat_customers", limit: 50 }],
     ["answer_business_question", { question: "revenue_by_city", limit: 50 }],
     ["compare_designs", { comparison: "customer_details" }],
     ["compare_designs", { comparison: "revenue_by_product" }],
@@ -292,7 +292,7 @@ describe("a tool with its WHERE clause removed", () => {
       ["b", "a"],
     ] as const) {
       const user = me === "a" ? a : b;
-      const reply = JSON.stringify((await callTool("answer_business_question", { question: "best_customers", limit: 50 }, user)).result);
+      const reply = JSON.stringify((await callTool("answer_business_question", { question: "repeat_customers", limit: 50 }, user)).result);
       expect(reply, me).toContain(MARK[me]);
       expect(leaksOf(reply, them, them === "a" ? a : b), me).toEqual([]);
       // Step 08: the policy search too, with its org_id filter gone.
@@ -334,7 +334,7 @@ describe("tokens and membership", () => {
 
   it("after removal from Indus, a former member's token reads nothing of Indus's", async () => {
     const temp = await joinCompany(await newUser("x-temp"), b.orgId, "member");
-    const before = JSON.stringify((await callTool("answer_business_question", { question: "best_customers", limit: 50 }, temp)).result);
+    const before = JSON.stringify((await callTool("answer_business_question", { question: "repeat_customers", limit: 50 }, temp)).result);
     expect(before).toContain(MARK.b);
     await callTool("remove_member", { email: temp.email }, b);
     expect(await status(temp)).toBe(403);

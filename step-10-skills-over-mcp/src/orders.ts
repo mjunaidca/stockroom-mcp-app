@@ -5,7 +5,7 @@
 // parameter, $1 always the caller's company, and every call inside
 // forTenant, so row-level security filters by that company a second time.
 import { forTenant, type TenantRoute, type TenantTx } from "./db";
-import { questionRows, type Question, type Row } from "./sales";
+import { questionRows, type Row, type SummaryQuery } from "./sales";
 
 // ------------------------------------------------------------ list_orders ---
 
@@ -146,7 +146,7 @@ export type SummaryGroup = (typeof SUMMARY_GROUPS)[number];
 
 // The grouped totals are the same queries answer_business_question uses, so
 // the two tools can never disagree about a number.
-const GROUP_QUESTION: Record<SummaryGroup, Question> = {
+const GROUP_QUESTION: Record<SummaryGroup, SummaryQuery> = {
   month: "monthly_revenue",
   product: "top_products",
   customer: "best_customers",

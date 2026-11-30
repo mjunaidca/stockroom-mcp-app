@@ -24,3 +24,9 @@ Issue-ready findings for panaversity/learn-mcp.
 
 - **Where:** step-10 README, instruction 1. Same as step 08 and 09 feedback #1.
 - **Problem:** with an additive migration, reusing the previous branch is safe and avoids new Hyperdrive configs and passwords.
+
+## 5. "Move procedural how-to out of tool descriptions" is too broad
+
+- **Where:** step-10 README, instruction 6.
+- **Problem:** a skill loads only when its job comes up, and some clients (ChatGPT today) may not load skills at all. Usage rules that must hold every time a tool runs (cite and abstain for a search tool, paging, replace-not-merge semantics) would be lost if moved.
+- **Proposed fix:** "Keep rules that apply every time a tool runs in its description; move procedures for a job that spans several tools into a skill."

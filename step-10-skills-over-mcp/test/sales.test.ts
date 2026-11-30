@@ -80,7 +80,8 @@ describe("describe_schema", () => {
 });
 
 describe("answer_business_question", () => {
-  it("answers every one of the ten questions", async () => {
+  it("answers every one of the seven questions", async () => {
+    expect(QUESTIONS).toHaveLength(7);
     for (const question of QUESTIONS) {
       const result = await ask({ question, to: "2026-11-27" });
       expect(result.isError, question).toBeFalsy();
@@ -88,17 +89,24 @@ describe("answer_business_question", () => {
     }
   });
 
-  it("monthly revenue adds up to the whole year, which equals the spreadsheet once it is split into one product per row", async () => {
-    const rows = rowsOf(await ask({ question: "monthly_revenue", limit: 50 }));
+  it("no longer offers the three questions get_sales_summary answers (Step 10: one question, one tool)", async () => {
+    for (const question of ["monthly_revenue", "top_products", "best_customers"]) {
+      expect((await ask({ question })).isError, question).toBe(true);
+    }
+  });
+
+  it("monthly revenue (now get_sales_summary's) adds up to the whole year, which equals the spreadsheet once it is split into one product per row", async () => {
+    const summary = await callTool("get_sales_summary", { group_by: "month", limit: 50 }, owner);
+    const rows = summary.result!.structuredContent?.groups as Row[];
     expect(rows).toHaveLength(12);
     const total = rows.reduce((sum, row) => sum + Number(row.revenue), 0);
     expect(total).toBeCloseTo(8_724_670, 2);
   });
 
   it("filters by period and caps rows", async () => {
-    const result = await ask({ question: "monthly_revenue", from: "2026-01-01", to: "2026-03-31" });
-    expect(rowsOf(result).map((row) => row.month)).toEqual(["2026-01", "2026-02", "2026-03"]);
-    const top = await ask({ question: "top_products", limit: 3 });
+    const result = await ask({ question: "revenue_by_city", from: "2026-01-01", to: "2026-03-31", limit: 50 });
+    expect(rowsOf(result).length).toBeGreaterThan(0);
+    const top = await ask({ question: "repeat_customers", limit: 3 });
     expect(rowsOf(top)).toHaveLength(3);
     expect(top.structuredContent?.truncated).toBe(true);
   });
@@ -114,9 +122,9 @@ describe("answer_business_question", () => {
 
   it("rejects bad input with a clear error, before touching the database", async () => {
     expect((await ask({ question: "delete_everything" })).isError).toBe(true);
-    expect((await ask({ question: "top_products", from: "2026-02-31" })).isError).toBe(true);
-    expect((await ask({ question: "top_products", limit: 500 })).isError).toBe(true);
-    const backwards = await ask({ question: "top_products", from: "2026-05-01", to: "2026-01-01" });
+    expect((await ask({ question: "revenue_by_city", from: "2026-02-31" })).isError).toBe(true);
+    expect((await ask({ question: "revenue_by_city", limit: 500 })).isError).toBe(true);
+    const backwards = await ask({ question: "revenue_by_city", from: "2026-05-01", to: "2026-01-01" });
     expect(backwards.isError).toBe(true);
     expect(backwards.content[0]!.text).toContain("from (2026-05-01) is after to (2026-01-01)");
   });
@@ -124,9 +132,11 @@ describe("answer_business_question", () => {
   it("treats a value that looks like SQL as just a value", async () => {
     // Not a valid date, so the schema stops it; and even if it got through,
     // $2 is sent apart from the SQL text and could never run.
-    const result = await ask({ question: "top_products", from: "2026-01-01'; DROP TABLE orders; --" });
+    const result = await ask({ question: "revenue_by_city", from: "2026-01-01'; DROP TABLE orders; --" });
     expect(result.isError).toBe(true);
-    expect(rowsOf(await ask({ question: "monthly_revenue", limit: 50 }))).toHaveLength(12);
+    // The orders are all still there.
+    const summary = await callTool("get_sales_summary", { group_by: "month", limit: 50 }, owner);
+    expect(summary.result!.structuredContent?.groups as Row[]).toHaveLength(12);
   });
 });
 

@@ -355,7 +355,7 @@ describe("5. through the tools", () => {
   // which is safe but still a bug, such as a query run outside forTenant).
   const CALLS: [string, Record<string, unknown>, boolean][] = [
     ["describe_schema", { include_staging: true }, false],
-    ["answer_business_question", { question: "best_customers", limit: 50 }, true],
+    ["answer_business_question", { question: "repeat_customers", limit: 50 }, true],
     ["answer_business_question", { question: "lapsed_customers", to: "2026-11-27", limit: 50 }, false],
     ["answer_business_question", { question: "repeat_customers", limit: 50 }, true],
     ["compare_designs", { comparison: "customer_details" }, false],

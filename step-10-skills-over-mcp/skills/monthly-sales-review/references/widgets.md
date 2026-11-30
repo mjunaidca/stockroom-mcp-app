@@ -15,4 +15,3 @@ Notes:
 
 - One chart per review is enough. Don't call `get_sales_summary` again just to redraw the same numbers.
 - If the chat cannot draw screens, the same tools return the numbers as text; write them as a short table instead.
-- Prefer `get_sales_summary` over `answer_business_question` for revenue by month, best products and biggest customers: same numbers, plus the chart.
