@@ -30,7 +30,7 @@ import { limitWrites } from "./write-limit";
 import { DRAFT_MAX_LINES, DRAFT_MAX_QUANTITY, userState, type Draft, type DraftChange } from "./user-state";
 import { logEvent, requestIdFor, resolveTenant, tenantFrom, toAuthInfo, toEnvelope, type AccessTokenClaims, type TenantContext } from "./tenant";
 import { consumeImports } from "./import-consumer";
-import { closeReport, findReport, reportPeriod, startReport, type ReportParams, type ReportRow } from "./sales-report";
+import { APPROVAL_EVENT, APPROVAL_WAIT, closeReport, findReport, reportPeriod, startReport, type ApprovalPayload, type ReportParams, type ReportRow } from "./sales-report";
 import { IMPORT_COLUMNS, IMPORT_MAX_BYTES, IMPORT_MAX_ROWS, importStatus, packEnvelopes, parseImport, recordImport, sendEnvelopes, stopImport, type ImportMessage } from "./imports";
 
 // Hints for the client. create_order (and step 11's submit_order_draft) only ADD
@@ -655,7 +655,7 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
   // SalesReportWorkflow (src/sales-report.ts). start_sales_report records the
   // report and starts the run, then answers at once with the run ID;
   // get_report_status reads the report row (and Cloudflare's run status while
-  // it is open). Prompt 5 adds approve_report.
+  // it is open); approve_report wakes a run waiting for approval.
   const startsJob = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
   const thisMonth = () => new Date().toISOString().slice(0, 7);
   server.registerTool(
@@ -721,8 +721,10 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
   );
 
   // What the model gets back about a report: small enough for a chat (the
-  // top 5 of each list), with the stage and what to do next.
-  const reportOut = (r: ReportRow, run: { status: string; error: string | null } | null) => ({
+  // top 5 of each list) unless it asks for the full report (all 20), so a
+  // dashboard can be built from the report itself instead of fresh queries
+  // that could disagree with what was approved.
+  const reportOut = (r: ReportRow, run: { status: string; error: string | null } | null, full: boolean) => ({
     run_id: r.run_id,
     stage: r.stage,
     progress: r.progress,
@@ -735,14 +737,14 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
       ? {
           totals: r.summary.totals,
           months: r.summary.months,
-          top_products: r.summary.top_products.slice(0, 5),
-          top_customers: r.summary.top_customers.slice(0, 5),
+          top_products: full ? r.summary.top_products : r.summary.top_products.slice(0, 5),
+          top_customers: full ? r.summary.top_customers : r.summary.top_customers.slice(0, 5),
         }
       : null,
   });
   const nextStep: Record<ReportRow["stage"], string> = {
     collecting: "It is still being built. Check again in about 20 seconds.",
-    awaiting_approval: "The draft is ready and waits for a company admin to approve it before it is published.",
+    awaiting_approval: `The draft is ready and waits for a company admin to approve it (approve_report) before it is published; it expires unpublished after ${APPROVAL_WAIT}.`,
     published: "It is approved and published.",
     refused: "It was stopped; nothing was published.",
     expired: "Nobody approved it in time; nothing was published. Start it again if it is still needed.",
@@ -755,13 +757,18 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
       title: "Check a year-end sales report",
       description:
         "Shows where a report started with start_sales_report is: its stage (collecting, awaiting_approval, published, refused, expired or failed), the step it is on, the reason if it stopped, and once the draft is ready the totals, revenue by month and the top 5 products and customers. " +
-        "Members see the reports they started; company admins see all of the company's reports. Leave out run_id for the latest one. While it says collecting, wait about 20 seconds before checking again.",
+        "Set detail to full for all 20 products and customers: use that, not get_sales_summary, when building a document or dashboard from the report, so it shows exactly the numbers that were approved. " +
+        "Members see the reports they started and every published report; company admins see all of the company's reports. Leave out run_id for the latest one. While it says collecting, wait about 20 seconds before checking again.",
       inputSchema: z.object({
         run_id: z
           .string()
           .regex(/^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,99}$/, "A run_id as start_sales_report returned it, such as rpt-1a2b...")
           .optional()
           .describe("The run_id start_sales_report returned. Leave out for the latest report."),
+        detail: z
+          .enum(["short", "full"])
+          .default("short")
+          .describe("short: top 5 products and customers (for a chat reply). full: all 20, for a document or dashboard."),
       }),
       outputSchema: z.object({
         run_id: z.string(),
@@ -780,11 +787,11 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
             top_customers: z.array(z.record(z.string(), z.union([z.string(), z.number(), z.null()]))),
           })
           .nullable()
-          .describe("PKR. Null until the draft is ready."),
+          .describe("PKR, frozen when the draft was saved. Null until the draft is ready."),
       }),
       annotations: readOnly,
     },
-    async ({ run_id }) => {
+    async ({ run_id, detail }) => {
       let report: ReportRow | null;
       try {
         report = await forTenant(tenant, "read", (db) => findReport(db, tenant, run_id));
@@ -812,7 +819,7 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
           run = null; // the run can't be found; the row still answers
         }
       }
-      const out = reportOut(report, run);
+      const out = reportOut(report, run, detail === "full");
       const lines = [`Sales report ${report.run_id} for ${report.period_from} to ${report.period_to}: ${report.stage.replace("_", " ")}${report.progress ? ` (${report.progress})` : ""}.`];
       if (report.reason) lines.push(report.reason);
       if (report.stage === "collecting" && run?.status === "errored") lines.push("The background run stopped with an error; start the report again.");
@@ -824,6 +831,69 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
         lines.push(`Top customers: ${out.summary.top_customers.map((c) => `${c.customer} (${c.revenue})`).join(", ")}.`);
       }
       return { content: [{ type: "text", text: lines.join("\n") }], structuredContent: out };
+    },
+  );
+
+  // Step 13: the approval. The run is parked in step.waitForEvent; this tool
+  // sends the event that wakes it. The tool checks the caller is an admin
+  // NOW; the run checks again right before publishing, because the approval
+  // and the publish can be far apart in time.
+  server.registerTool(
+    "approve_report",
+    {
+      title: "Approve a sales report for publishing",
+      description:
+        "Approves a year-end sales report whose draft is ready (get_report_status says awaiting_approval), so it is published to everyone in the company. Company admins only. " +
+        "Show the user the report's totals from get_report_status and get their clear yes before calling this. " +
+        `A draft nobody approves within ${APPROVAL_WAIT} expires unpublished. Publishing happens a few seconds after this call; confirm with get_report_status.`,
+      inputSchema: z.object({
+        run_id: z
+          .string()
+          .regex(/^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,99}$/, "A run_id as start_sales_report returned it, such as rpt-1a2b...")
+          .describe("The report's run_id, from start_sales_report or get_report_status."),
+      }),
+      outputSchema: z.object({
+        run_id: z.string(),
+        approval_sent: z.boolean(),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    async ({ run_id }) => {
+      if (tenant.role !== "admin") return adminOnly("approve reports");
+      let report: ReportRow | null;
+      try {
+        report = await forTenant(tenant, "read", (db) => findReport(db, tenant, run_id));
+      } catch (error) {
+        return databaseUnavailable("approve_report", tenant, error);
+      }
+      if (!report) {
+        return { content: [{ type: "text", text: `You have no report ${run_id} in this company. get_report_status without a run_id shows the latest one.` }], isError: true };
+      }
+      // Only a finished draft can be approved. Cloudflare would hold an early
+      // event until the run reaches its wait, which would approve numbers
+      // nobody has seen yet.
+      if (report.stage !== "awaiting_approval") {
+        const why: Record<string, string> = {
+          collecting: "is still being built; wait until get_report_status says awaiting_approval, show the user the totals, then approve",
+          published: "is already published",
+          refused: "was stopped and can't be published; start it again",
+          expired: "expired without approval; start it again",
+          failed: "did not finish; start it again",
+        };
+        return { content: [{ type: "text", text: `Report ${run_id} ${why[report.stage]}. Nothing was sent.` }], isError: true };
+      }
+      const payload: ApprovalPayload = { approverId: tenant.userId, requestId: tenant.requestId };
+      try {
+        await (await env.SALES_REPORT.get(report.run_id)).sendEvent({ type: APPROVAL_EVENT, payload });
+      } catch (error) {
+        logEvent(tenant, "report_approval_failed", { runId: run_id, kind: error instanceof Error ? error.name : "unknown" });
+        return { content: [{ type: "text", text: `The approval for report ${run_id} could not be delivered just now. Nothing was published. Try the same call again in a moment.` }], isError: true };
+      }
+      logEvent(tenant, "report_approval_sent", { runId: run_id, reportId: report.report_id });
+      return {
+        content: [{ type: "text", text: `Approval sent for report ${run_id}. It will be published in a few seconds, after a last check that you are still an admin; confirm with get_report_status.` }],
+        structuredContent: { run_id, approval_sent: true },
+      };
     },
   );
 

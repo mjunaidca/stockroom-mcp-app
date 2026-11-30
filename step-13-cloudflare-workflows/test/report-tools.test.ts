@@ -49,7 +49,7 @@ describe("start_sales_report and get_report_status", () => {
     expect(["collecting", "awaiting_approval"]).toContain(early.stage);
 
     const [instance] = await workflow.get();
-    await instance!.waitForStatus("complete");
+    await instance!.waitForStepResult({ name: "save draft" });
     const done = await status(admin, started.run_id);
     const out = done.result!.structuredContent as Status;
     expect(out.stage).toBe("awaiting_approval");
@@ -58,6 +58,15 @@ describe("start_sales_report and get_report_status", () => {
     expect(out.summary!.months).toHaveLength(12);
     expect(out.summary!.top_products.length).toBeLessThanOrEqual(5); // small for the chat
     expect(JSON.stringify(done.result!.content)).toContain("waits for a company admin to approve it");
+
+    // detail: full gives the report's whole lists (all 20), as saved.
+    const full = (await callTool("get_report_status", { run_id: started.run_id, detail: "full" }, admin)).result!.structuredContent as Status & { summary: { top_customers: unknown[] } };
+    const saved = await withTestDb(async (db) =>
+      (await db.query<{ p: number; c: number }>("SELECT jsonb_array_length(summary->'top_products')::int AS p, jsonb_array_length(summary->'top_customers')::int AS c FROM reports WHERE run_id = $1", [started.run_id])).rows[0]!,
+    );
+    expect(saved.p).toBeGreaterThan(5);
+    expect(full.summary!.top_products).toHaveLength(saved.p);
+    expect(full.summary!.top_customers).toHaveLength(saved.c);
 
     // Leaving out run_id gives the latest one.
     expect(((await status(admin)).result!.structuredContent as Status).run_id).toBe(started.run_id);

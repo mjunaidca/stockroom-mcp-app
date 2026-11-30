@@ -1,7 +1,8 @@
 // Step 13: the report Workflow, run for real in the local Workflows engine
 // (introspectWorkflowInstance from cloudflare:test lets a test fake a failing
 // step and skip retry waits). What must hold:
-// - a run adds up the year in saved steps and leaves a draft awaiting approval,
+// - a run adds up the year in saved steps and leaves a draft awaiting approval
+//   (approval and publishing: report-approval.test.ts),
 //   with the same numbers get_sales_summary gives;
 // - a step that fails a few times is retried and the run still finishes;
 // - a step that keeps failing closes the report as failed, with a reason;
@@ -74,8 +75,8 @@ describe("a report run", () => {
     const user = await seededUser("report-ok");
     const reportId = await plantReport(user);
     await using instance = await run(paramsFor(user, reportId));
-    await instance.waitForStatus("complete");
-    expect(await instance.getOutput()).toEqual({ reportId, stage: "awaiting_approval" });
+    // The run then parks, waiting for an approval (report-approval.test.ts).
+    await instance.waitForStepResult({ name: "save draft" });
 
     const row = await reportRow(user.orgId, reportId);
     expect(row).toMatchObject({ stage: "awaiting_approval", progress: "waiting for approval", reason: null });
@@ -106,7 +107,7 @@ describe("a report run", () => {
     const user = await seededUser("report-retry");
     const reportId = await plantReport(user);
     await using instance = await run(paramsFor(user, reportId), (m) => m.mockStepError({ name: "top products" }, new Error("Neon blip"), 2));
-    await instance.waitForStatus("complete");
+    await instance.waitForStepResult({ name: "save draft" });
     expect((await reportRow(user.orgId, reportId))!.stage).toBe("awaiting_approval");
   });
 
@@ -148,7 +149,7 @@ describe("authority and isolation", () => {
     const user = await seededUser("report-indus", "indus");
     const reportId = await plantReport(user, "indus");
     await using instance = await run(paramsFor(user, reportId));
-    await instance.waitForStatus("complete");
+    await instance.waitForStepResult({ name: "save draft" });
     const row = await reportRow(user.orgId, reportId, "indus");
     expect(row!.stage).toBe("awaiting_approval");
     expect(row!.summary!.totals.orders).toBeGreaterThan(0);

@@ -115,3 +115,13 @@ Each step's result is saved by Cloudflare (at most 1 MiB). Ours are small: 12 mo
 - **The duplicate guard is the database's.** Two "start" calls at the same moment both try one INSERT; the partial unique index lets one through, and the other gets the winner's run ID back. Checking "is there one already?" in code first would let both see "no" and both start.
 - **Who sees a report (my default, open to change):** the person who started it, and the company's admins, because admins approve it. A plain member does not see a colleague's report. Row-level security already keeps other companies out; this adds the person.
 - **Run ID only after the row.** `get_report_status` asks Cloudflare about a run only after our row proved the run belongs to this company, so a guessed run ID from another company gets the same "no report" words as a made-up one.
+
+## Prompt 5: waiting for approval (2026-11-30)
+
+**What happens to the run while it waits.** It is parked: no code runs, no CPU is billed, it does not count toward the free plan's 100 running instances, and a redeploy does not lose it. Cloudflare keeps its saved step results and wakes it when the `report-approval` event arrives (or when 7 days pass, which throws, and we mark the report expired).
+
+**Why check the role twice.** `approve_report` checks the caller is an admin at the click. The `publish` step checks again, in D1, right before publishing, because the approval and the publish can be far apart (here seconds, but a retry or a slow run can stretch it) and the bootcamp's rule is that background work never trusts a role captured earlier. Same pattern as step 12's consumer.
+
+**Why only a ready draft can be approved.** Cloudflare holds an event sent before the run reaches its wait. Without the stage check, an admin could "approve" while the numbers are still being added up, and the report would publish numbers nobody looked at.
+
+**A change you can veto:** publishing now makes the report visible to every member of the company (before that, only the starter and admins see it).

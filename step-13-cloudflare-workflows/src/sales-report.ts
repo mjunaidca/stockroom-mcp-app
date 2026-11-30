@@ -12,7 +12,8 @@
 //
 // The run for one report:
 //   totals by month -> top products -> top customers -> save draft
-// (prompt 5 adds: wait for approval -> re-check -> publish).
+//   -> wait for approval (up to 7 days) -> publish (after re-checking who
+//      approved and who asked) | expire (nobody approved in time)
 // The `reports` row in Neon (0012) is what people read; each step writes its
 // name there as `progress`.
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep, type WorkflowStepConfig } from "cloudflare:workers";
@@ -49,6 +50,16 @@ export const DB_STEP: WorkflowStepConfig = {
   retries: { limit: 3, delay: "10 seconds", backoff: "exponential" },
   timeout: "2 minutes",
 };
+
+// The approval: approve_report sends this event to the run, and the run
+// waits for it with step.waitForEvent. A waiting run uses no CPU and doesn't
+// count toward the free plan's 100 running instances.
+export const APPROVAL_EVENT = "report-approval";
+export const APPROVAL_WAIT = "7 days";
+export interface ApprovalPayload {
+  approverId: string; // from the approver's verified token, never from tool input
+  requestId: string;
+}
 
 // A run that must stop for good, without retries: the person lost the right,
 // or the report row isn't there. The message carries REFUSED: so the catch
@@ -116,6 +127,33 @@ export async function closeReport(orgId: string, reportId: number, stage: "refus
       `UPDATE reports SET stage = $3, reason = $4, updated_at = now()
         WHERE org_id = $1 AND report_id = $2 AND stage IN ('collecting', 'awaiting_approval')`,
       [db.orgId, reportId, stage, reason.slice(0, 300)],
+    ),
+  );
+}
+
+// Publish: one UPDATE that only applies while the draft is awaiting
+// approval, so a second run of this step changes nothing.
+export async function publishReport(route: TenantRoute, reportId: number, approverId: string): Promise<"published" | "already_published"> {
+  const rows = await forTenant(route, "write", (db) =>
+    db.query(
+      `UPDATE reports SET stage = 'published', progress = 'published', approved_by = $3, decided_at = now(), updated_at = now()
+        WHERE org_id = $1 AND report_id = $2 AND stage = 'awaiting_approval'
+       RETURNING report_id`,
+      [db.orgId, reportId, approverId],
+    ),
+  );
+  return rows.length ? "published" : "already_published";
+}
+
+// Nobody approved within the wait: the draft stays for the record, unpublished.
+export async function expireReport(orgId: string, reportId: number): Promise<void> {
+  const route = await tenantRoute(orgId);
+  if (!route) return;
+  await forTenant(route, "write", (db) =>
+    db.query(
+      `UPDATE reports SET stage = 'expired', progress = NULL, reason = $3, decided_at = now(), updated_at = now()
+        WHERE org_id = $1 AND report_id = $2 AND stage = 'awaiting_approval'`,
+      [db.orgId, reportId, `Expired: nobody approved it within ${APPROVAL_WAIT}, so it was not published. Start it again if it is still needed.`],
     ),
   );
 }
@@ -188,9 +226,10 @@ export interface ReportRow {
   reason: string | null;
 }
 
-// Who may see a report: the person who asked for it, and the company's
-// admins (they approve it). Row-level security already limits it to this
-// company; this adds the person. Leave runId out for the latest visible one.
+// Who may see a report: the person who asked for it, the company's admins
+// (they approve it), and once it is PUBLISHED every member of the company
+// (that is what publishing means). Row-level security already limits it to
+// this company; this adds the person. Leave runId out for the latest one.
 export async function findReport(db: TenantTx, viewer: { userId: string; role: "admin" | "member" }, runId?: string): Promise<ReportRow | null> {
   const [row] = await db.query<ReportRow>(
     `SELECT report_id, run_id, started_by,
@@ -199,7 +238,7 @@ export async function findReport(db: TenantTx, viewer: { userId: string; role: "
             stage, progress, summary, approved_by,
             to_char(decided_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS decided_at, reason
        FROM reports
-      WHERE org_id = $1 AND ($2::text IS NULL OR run_id = $2) AND ($3 OR started_by = $4)
+      WHERE org_id = $1 AND ($2::text IS NULL OR run_id = $2) AND ($3 OR started_by = $4 OR stage = 'published')
       ORDER BY report_id DESC LIMIT 1`,
     [db.orgId, runId ?? null, viewer.role === "admin", viewer.userId],
   );
@@ -230,7 +269,33 @@ export class SalesReportWorkflow extends WorkflowEntrypoint<Env, ReportParams> {
         });
       });
       log("report_draft_saved", { revenue: months.totals.revenue });
-      return { reportId: params.reportId, stage: "awaiting_approval" as const };
+
+      // The run parks here, maybe for days. Nothing runs, nothing is billed
+      // for CPU, and a redeploy doesn't lose it: Cloudflare wakes it when the
+      // event arrives, or when the wait runs out (which throws).
+      let approval: ApprovalPayload;
+      try {
+        approval = (await step.waitForEvent<ApprovalPayload>("wait for approval", { type: APPROVAL_EVENT, timeout: APPROVAL_WAIT })).payload;
+      } catch {
+        await step.do("expire report", DB_STEP, () => expireReport(params.tenant.orgId, params.reportId));
+        log("report_expired");
+        return { reportId: params.reportId, stage: "expired" as const };
+      }
+
+      // Authority NOW, right before the consequential action. The approval
+      // may have been sent minutes or days ago; since then the approver may
+      // have been demoted, or the person who asked removed. Re-read both
+      // from D1 here, never trusting the role they had at the click.
+      const outcome = await step.do("publish", DB_STEP, async () => {
+        const approver = await currentTenant(params.tenant.orgId, approval.approverId, approval.requestId);
+        if (!approver.ok || approver.ctx.role !== "admin") {
+          refuse("the person who approved it is no longer an admin of the company, so it was not published. A current admin can start the report again.");
+        }
+        const route = await starterRoute(params);
+        return publishReport(route, params.reportId, approval.approverId);
+      });
+      log("report_published", { approverId: approval.approverId, outcome });
+      return { reportId: params.reportId, stage: "published" as const };
     } catch (error) {
       // A step that kept failing after its retries, or a refusal. Close the
       // report with a reason (in its own step, so it is retried too), then
