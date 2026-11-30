@@ -1,10 +1,15 @@
 # Step 09 notes
 
-Live `/mcp` URL: https://learn-mcp-step-09.mjunaidca.workers.dev/mcp (not deployed yet)
+Live `/mcp` URL: https://learn-mcp-step-09.mjunaidca.workers.dev/mcp
 
 ## In my words
 
-**Done when:** _(Muhammad writes this)_
+**Done when:** Stockroom MCP users can now get interactive UI and widgets in their managed AI platform usage.
+
+**What I learned:**
+- MCP UI apps.
+- How to design them and their flow.
+- Practical experience.
 
 ## Local setup
 
@@ -39,3 +44,5 @@ Live `/mcp` URL: https://learn-mcp-step-09.mjunaidca.workers.dev/mcp (not deploy
 | Which products didn't sell this quarter? | answer_business_question (unsold_products) | none, text |
 | What's our discount rule for new customers? | search_sales_policy | none, text with citation |
 - After prompt 6, Muhammad's challenge (DISCUSSION.md): `open_order_form` became `prepare_order`, which takes what the model already knows (customer by email or part of name, SKU lines) and opens the form pre-filled for review. `draftOrder` in `src/orders.ts` matches the guesses only against this company's own customers and products; unmatched ones stay empty with a note; repeated SKUs merge. Normal, fully specified orders still go straight to `create_order` (his choice: no human step for every order). Decision on the three overlapping `answer_business_question` questions is deferred to the live routing test. 160 tests pass; pre-filled form checked in the preview host.
+- Prompt 7 (deploy), 2026-11-30: commit 82936fb; deployed version 5093c232 with `BETTER_AUTH_SECRET` uploaded in the same deploy (`wrangler deploy --secrets-file` from a temporary file that was deleted right after; never printed). Upload 1,065 KB gzipped (of 3 MB). No Neon migration in this step (widgets add no schema), so steps 07 and 08 are untouched; both still answer 401 on /mcp. Step 09 /mcp answers 401 with the protected-resource metadata; /sign-in loads.
+- Live test, 2026-11-30: Alpha Distributors (vKGb…, shared tier, main email) in Claude; Indus Retail (X3dn…, dedicated tier on the stockroom-indus Neon project, +indus email) in ChatGPT; both renamed, seeded and embedded. Claude rendered the SalesChart (`claude.png`: top products for March, ranked bars) and Muhammad reported the other prompts "all good". ChatGPT rendered the OrdersTable (a brand-new company with no data showed the widget's empty state: isolation visible) and the pre-filled order form for "New order for Khyber Traders, 10 GHEE-BAN-1, let me check it first" (`chatgpt.png`, ChatGPT dark theme). Pressing Record in ChatGPT recorded SO-1171 in Indus's own database (checked in Postgres, 06:37:43 UTC): the widget-to-server path through the host works in ChatGPT. Sample data ends in mid-November, so "this week" is empty for every company.
