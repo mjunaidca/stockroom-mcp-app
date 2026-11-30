@@ -1,0 +1,165 @@
+{
+  "about": "The retrieval question set (book lesson 19.16). Each question is in a salesperson's own words, not the policy's, with the passage that must come back in the top three, or \"abstain\" when the company's policies don't cover it. Six per company: five answerable, one off-topic. Line numbers are lines in the policy file (policies/<company>/<document>.md). Each company also has extra off-topic questions (ids ending x1 to x4), added after a live off-topic question (employee parking, Indus) scored 0.493, much closer to the threshold than the set's original two; they must abstain too.",
+  "policies": [
+    {
+      "company": "alpha",
+      "questions": [
+        {
+          "id": "alpha-1",
+          "question": "can I give a brand-new client 15% off their first order?",
+          "expect": {
+            "document": "discounts",
+            "line": 4
+          }
+        },
+        {
+          "id": "alpha-2",
+          "question": "a shop opened a box of detergent and now wants their money back, can they?",
+          "expect": {
+            "document": "returns",
+            "line": 5
+          }
+        },
+        {
+          "id": "alpha-3",
+          "question": "how quickly does a customer have to tell us stock arrived broken?",
+          "expect": {
+            "document": "returns",
+            "line": 6
+          }
+        },
+        {
+          "id": "alpha-4",
+          "question": "when can a buyer start paying us a month later instead of cash?",
+          "expect": {
+            "document": "credit-terms",
+            "line": 5
+          }
+        },
+        {
+          "id": "alpha-5",
+          "question": "what happens to a customer whose bill is three weeks late?",
+          "expect": {
+            "document": "credit-terms",
+            "line": 7
+          }
+        },
+        {
+          "id": "alpha-6",
+          "question": "how many days of annual leave do warehouse staff get?",
+          "expect": "abstain"
+        },
+        {
+          "id": "alpha-x1",
+          "question": "what's our policy on employee parking?",
+          "expect": "abstain"
+        },
+        {
+          "id": "alpha-x2",
+          "question": "do we deliver on Sundays?",
+          "expect": "abstain"
+        },
+        {
+          "id": "alpha-x3",
+          "question": "what is the office wifi password?",
+          "expect": "abstain"
+        },
+        {
+          "id": "alpha-x4",
+          "question": "can I claim travel expenses for visiting a customer?",
+          "expect": "abstain"
+        }
+      ]
+    },
+    {
+      "company": "indus",
+      "questions": [
+        {
+          "id": "indus-1",
+          "question": "how much money off can a first-time shopper get?",
+          "expect": {
+            "document": "discounts",
+            "line": 4
+          }
+        },
+        {
+          "id": "indus-2",
+          "question": "can I knock something off the saffron for a regular customer?",
+          "expect": {
+            "document": "discounts",
+            "line": 9
+          }
+        },
+        {
+          "id": "indus-3",
+          "question": "someone lost their receipt and wants a refund, what do I do?",
+          "expect": {
+            "document": "returns",
+            "line": 7
+          }
+        },
+        {
+          "id": "indus-4",
+          "question": "a customer paid in cash, how do we give their money back?",
+          "expect": {
+            "document": "returns",
+            "line": 6
+          }
+        },
+        {
+          "id": "indus-5",
+          "question": "can a company account pay us later, and how long do they get?",
+          "expect": {
+            "document": "credit-terms",
+            "line": 5
+          }
+        },
+        {
+          "id": "indus-6",
+          "question": "do we deliver to Gilgit?",
+          "expect": "abstain"
+        },
+        {
+          "id": "indus-x1",
+          "question": "what's our policy on employee parking?",
+          "expect": "abstain"
+        },
+        {
+          "id": "indus-x2",
+          "question": "what time does the store open on Fridays?",
+          "expect": "abstain"
+        },
+        {
+          "id": "indus-x3",
+          "question": "do we price-match other supermarkets?",
+          "expect": "abstain"
+        },
+        {
+          "id": "indus-x4",
+          "question": "how many sick days do cashiers get?",
+          "expect": "abstain"
+        }
+      ]
+    }
+  ],
+  "productCodes": {
+    "about": "Questions that name a product by its SKU. Used to decide whether search by words is worth adding beside search by meaning (prompt 7); not part of the pass mark.",
+    "questions": [
+      {
+        "id": "code-1",
+        "question": "do we have OIL-CAN-5 in the catalog?",
+        "expect": "OIL-CAN-5"
+      },
+      {
+        "id": "code-2",
+        "question": "what's the price of SPC-HLD-200?",
+        "expect": "SPC-HLD-200"
+      },
+      {
+        "id": "code-3",
+        "question": "tell me about TEA-GRN-25",
+        "expect": "TEA-GRN-25"
+      }
+    ]
+  }
+}
