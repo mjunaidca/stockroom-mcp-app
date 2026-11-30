@@ -1,5 +1,5 @@
 {
-  // The React pages run in the browser, so they get DOM types and JSX,
+  // The React pages and the chat widgets run in the browser, so they get DOM types and JSX,
   // and none of the Worker's types.
   "compilerOptions": {
     "noEmit": true,
@@ -14,5 +14,8 @@
     "types": ["vite/client"],
     "paths": { "@/*": ["./web/*"] }
   },
-  "include": ["web"]
+  // Step 09: the chat widgets run in the browser too (widgets/build.ts runs
+  // in Node, so the Worker config checks it instead).
+  "include": ["web", "widgets"],
+  "exclude": ["widgets/build.ts", "widgets/dist"]
 }

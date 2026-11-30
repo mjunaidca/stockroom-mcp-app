@@ -5,3 +5,22 @@ Muhammad's questions and decisions for this step, in order, with the why.
 ## Q. "What is Done when? Point to each file and its purpose, all tools and components" (2026-11-30)
 
 Answered in the thread with a map: front door (`src/index.ts`, `wrangler.jsonc`), auth and tenancy (`src/auth/*`, `src/tenant.ts`, `src/company.ts`, D1 `migrations/`), data (`src/db.ts` forTenant, `src/sales.ts`, `src/orders.ts`, `src/settings.ts`, `db/`), search (`src/embed.ts`, `src/policies.ts`, `src/search.ts`, `src/thresholds.ts`, `policies/`, `evals/`), the 16 tools, and the existing React sign-in pages in `web/` (not chat widgets). Done when comes from the README checklist: a React widget renders in Claude and ChatGPT on the deployed server, only the signed-in company's data, widget-called tools re-check the company, text fallback for clients without screens. Muhammad writes his own sentence.
+
+## Prompt 2: the widget plan (2026-11-30)
+
+SDK checked: `@modelcontextprotocol/ext-apps` 2.0.4 (latest tag; peers `@modelcontextprotocol/server` ^2, zod ^4.2, React 19). Server: `registerAppTool`, `registerAppResource`, `RESOURCE_MIME_TYPE` (`text/html;profile=mcp-app`), `getUiCapability`. Widget: `useApp`, `ontoolresult`, `callServerTool`, `updateModelContext`, `useHostStyles`, `useAutoResize`. `_meta.ui`: `resourceUri`, `visibility` (model/app), `csp`, `prefersBorder`.
+
+Choices put to Muhammad (my picks in brackets):
+1. Delivery: single-file HTML served by the Worker [A] vs scripts loaded from a public URL with CSP.
+2. One page per widget [A] vs one app for all three.
+3. UI on list_orders/get_sales_summary themselves [A] vs separate render tools (OpenAI's suggestion).
+4. Order form: new read-only `open_order_form` whose widget calls `create_order` [A] vs no form, receipt widget only.
+5. Submit button is the confirmation until step 16 [A] vs elicitation now.
+6. Host styles with our fallback [A] vs fixed own style.
+7. Versioned ui:// address from a content hash [A] vs fixed address + reconnect.
+Teaching point: the widget only shows what a tool returned, so tenant isolation rides on forTenant; never give a widget a back door.
+
+## Prompt 3 questions (2026-11-30)
+
+1. Why does the build fail (not warn) on an outside script? Muhammad: "it needs domain whitelisting first". Half right: yes, it would need `_meta.ui.csp`; the missing half is that we chose to allow nothing (1A), so it would work locally and break silently in the hosts. Failing the build catches it at the cheapest moment.
+2. Why is "same code, same address" a feature? Muhammad: "reuse build". Close: it's the HOST that reuses its cached copy safely; only a real change makes a new address and forces a fresh fetch. The address is a promise: same name, same page.
