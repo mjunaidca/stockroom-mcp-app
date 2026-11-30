@@ -16,7 +16,7 @@
 //      approved and who asked) | expire (nobody approved in time)
 // The `reports` row in Neon (0012) is what people read; each step writes its
 // name there as `progress`.
-import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep, type WorkflowStepConfig } from "cloudflare:workers";
+import { env, WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep, type WorkflowStepConfig } from "cloudflare:workers";
 import { NonRetryableError } from "cloudflare:workflows";
 import { forTenant, type TenantRoute, type TenantTx } from "./db";
 import { salesSummary, type SummaryResult } from "./orders";
@@ -224,6 +224,7 @@ export interface ReportRow {
   approved_by: string | null;
   decided_at: string | null;
   reason: string | null;
+  updated_at: string;
 }
 
 // Who may see a report: the person who asked for it, the company's admins
@@ -236,13 +237,83 @@ export async function findReport(db: TenantTx, viewer: { userId: string; role: "
             to_char(started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS started_at,
             to_char(period_from, 'YYYY-MM-DD') AS period_from, to_char(period_to, 'YYYY-MM-DD') AS period_to,
             stage, progress, summary, approved_by,
-            to_char(decided_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS decided_at, reason
+            to_char(decided_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS decided_at, reason,
+            to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS updated_at
        FROM reports
       WHERE org_id = $1 AND ($2::text IS NULL OR run_id = $2) AND ($3 OR started_by = $4 OR stage = 'published')
       ORDER BY report_id DESC LIMIT 1`,
     [db.orgId, runId ?? null, viewer.role === "admin", viewer.userId],
   );
   return row ?? null;
+}
+
+// ---- Showing a report (get_report_status, and the Tasks result, step 14) ----
+
+// Cloudflare's own view of a run, read only while the report is open.
+export type RunStatus = { status: string; error: string | null } | null;
+
+// What the model gets back about a report: small enough for a chat (the
+// top 5 of each list) unless it asks for the full report (all 20), so a
+// dashboard can be built from the report itself instead of fresh queries
+// that could disagree with what was approved.
+export function reportView(r: ReportRow, run: RunStatus, full: boolean, viewerId: string) {
+  return {
+    run_id: r.run_id,
+    stage: r.stage,
+    progress: r.progress,
+    period: { from: r.period_from, to: r.period_to },
+    started_at: r.started_at,
+    started_by_you: r.started_by === viewerId,
+    reason: r.reason,
+    run_status: run?.status ?? null,
+    summary: r.summary
+      ? {
+          totals: r.summary.totals,
+          months: r.summary.months,
+          top_products: full ? r.summary.top_products : r.summary.top_products.slice(0, 5),
+          top_customers: full ? r.summary.top_customers : r.summary.top_customers.slice(0, 5),
+        }
+      : null,
+  };
+}
+export type ReportView = ReturnType<typeof reportView>;
+
+const NEXT_STEP: Record<ReportStage, string> = {
+  collecting: "It is still being built. Check again in about 20 seconds.",
+  awaiting_approval: `The draft is ready and waits for a company admin to approve it (approve_report) before it is published; it expires unpublished after ${APPROVAL_WAIT}.`,
+  published: "It is approved and published.",
+  refused: "It was stopped; nothing was published.",
+  expired: "Nobody approved it in time; nothing was published. Start it again if it is still needed.",
+  failed: "It did not finish; nothing was published. Start it again.",
+};
+
+// The same report in words, for the text content block.
+export function reportText(r: ReportRow, view: ReportView, run: RunStatus): string {
+  const lines = [`Sales report ${r.run_id} for ${r.period_from} to ${r.period_to}: ${r.stage.replace("_", " ")}${r.progress ? ` (${r.progress})` : ""}.`];
+  if (r.reason) lines.push(r.reason);
+  if (r.stage === "collecting" && run?.status === "errored") lines.push("The background run stopped with an error; start the report again.");
+  else lines.push(NEXT_STEP[r.stage]);
+  if (view.summary) {
+    const t = view.summary.totals;
+    lines.push(`Totals: ${t.orders} orders, revenue ${t.revenue} PKR, average order ${t.average_order_value} PKR.`);
+    lines.push(`Top products: ${view.summary.top_products.map((p) => `${p.name} (${p.revenue})`).join(", ")}.`);
+    lines.push(`Top customers: ${view.summary.top_customers.map((c) => `${c.customer} (${c.revenue})`).join(", ")}.`);
+  }
+  return lines.join("\n");
+}
+
+// Cloudflare's view of the run, only while the report is open (it forgets
+// finished runs after 3 days on the free plan, and the row already says
+// everything about a closed report). Call it only after the row proved the
+// run is this company's.
+export async function runStatus(r: ReportRow): Promise<RunStatus> {
+  if (r.stage !== "collecting" && r.stage !== "awaiting_approval") return null;
+  try {
+    const s = await (await env.SALES_REPORT.get(r.run_id)).status();
+    return { status: s.status, error: s.error?.message ?? null };
+  } catch {
+    return null; // the run can't be found; the row still answers
+  }
 }
 
 export class SalesReportWorkflow extends WorkflowEntrypoint<Env, ReportParams> {

@@ -30,7 +30,8 @@ import { limitWrites } from "./write-limit";
 import { DRAFT_MAX_LINES, DRAFT_MAX_QUANTITY, userState, type Draft, type DraftChange } from "./user-state";
 import { logEvent, requestIdFor, resolveTenant, tenantFrom, toAuthInfo, toEnvelope, type AccessTokenClaims, type TenantContext } from "./tenant";
 import { consumeImports } from "./import-consumer";
-import { APPROVAL_EVENT, APPROVAL_WAIT, closeReport, findReport, reportPeriod, startReport, type ApprovalPayload, type ReportParams, type ReportRow } from "./sales-report";
+import { APPROVAL_EVENT, APPROVAL_WAIT, closeReport, findReport, reportPeriod, reportText, reportView, runStatus, startReport, type ApprovalPayload, type ReportParams, type ReportRow } from "./sales-report";
+import { clientSupportsTasks, registerTasks, taskFor } from "./tasks";
 import { IMPORT_COLUMNS, IMPORT_MAX_BYTES, IMPORT_MAX_ROWS, importStatus, packEnvelopes, parseImport, recordImport, sendEnvelopes, stopImport, type ImportMessage } from "./imports";
 
 // Hints for the client. create_order (and step 11's submit_order_draft) only ADD
@@ -122,6 +123,10 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
   // Step 10: Skills over MCP. Attached before any request is handled (the
   // SDK requires it), and built for THIS caller, like every tool below.
   skillsExtension(tenant).attach(server);
+
+  // Step 14: the Tasks extension (src/tasks.ts): announced in server/discover,
+  // and tasks/get answers for this caller only.
+  registerTasks(server, tenant);
 
   server.registerTool(
     "describe_schema",
@@ -656,8 +661,47 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
   // report and starts the run, then answers at once with the run ID;
   // get_report_status reads the report row (and Cloudflare's run status while
   // it is open); approve_report wakes a run waiting for approval.
+  // One report, as get_report_status shows it and as a finished task's result
+  // carries it (step 14).
+  const cell = z.union([z.string(), z.number(), z.null()]);
+  const reportSchema = z.object({
+    run_id: z.string(),
+    stage: z.enum(["collecting", "awaiting_approval", "published", "refused", "expired", "failed"]),
+    progress: z.string().nullable().describe("The step it is on or last finished."),
+    period: z.object({ from: z.string(), to: z.string() }),
+    started_at: z.string().describe("UTC."),
+    started_by_you: z.boolean(),
+    reason: z.string().nullable().describe("Why it stopped, for refused, expired or failed."),
+    run_status: z.string().nullable().describe("The background run's own status while the report is open (queued, running, waiting, errored...)."),
+    summary: z
+      .object({
+        totals: z.object({ orders: z.number(), revenue: z.number(), average_order_value: z.number(), first_order: z.string().nullable(), last_order: z.string().nullable() }),
+        months: z.array(z.record(z.string(), cell)),
+        top_products: z.array(z.record(z.string(), cell)),
+        top_customers: z.array(z.record(z.string(), cell)),
+      })
+      .nullable()
+      .describe("PKR, frozen when the draft was saved. Null until the draft is ready."),
+  });
   const startsJob = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
   const thisMonth = () => new Date().toISOString().slice(0, 7);
+  // The ticket (CreateTaskResult) for a report this caller may follow, read
+  // back from the row so tasks/get is guaranteed to find it (spec: a task
+  // must exist before its ID is handed out). The SDK insists a tool with an
+  // outputSchema returns structuredContent, so the ticket also carries the
+  // step 13 fields; a Tasks client reads resultType and the task fields.
+  const ticketFor = async (runId: string, period: { from: string; to: string }, alreadyRunning: boolean) => {
+    const row = await forTenant(tenant, "read", (db) => findReport(db, tenant, runId)).catch(() => null);
+    if (!row) return null;
+    const { result: _result, error: _error, ...task } = taskFor(row, null, tenant.userId);
+    // An open report has no result yet; a just-closed one is read with tasks/get.
+    return {
+      resultType: "task" as const,
+      ...task,
+      content: [],
+      structuredContent: { run_id: runId, period, already_running: alreadyRunning },
+    };
+  };
   server.registerTool(
     "start_sales_report",
     {
@@ -678,11 +722,15 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
         run_id: z.string().describe("Pass this to get_report_status."),
         period: z.object({ from: z.string(), to: z.string() }).describe("Both days included."),
         already_running: z.boolean().describe("True if this is a report for the same year that was already being built; nothing new was started."),
+        report: reportSchema.optional().describe("Only in the result of a finished task: the published report, in full."),
       }),
       annotations: startsJob,
     },
-    async ({ year_ending }) => {
+    async ({ year_ending }, ctx) => {
       const period = reportPeriod(year_ending ?? thisMonth())!;
+      // Step 14: a client that declared Tasks on THIS request gets a ticket
+      // instead of a run_id. Everyone else gets the step 13 answer.
+      const wantsTask = clientSupportsTasks(ctx.mcpReq.envelope);
       let started;
       try {
         started = await forTenant(tenant, "write", (db) => startReport(db, tenant.userId, period));
@@ -691,6 +739,12 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
       }
       const periodText = `${period.from} to ${period.to}`;
       if (started.alreadyRunning) {
+        if (wantsTask) {
+          const ticket = await ticketFor(started.runId, period, true);
+          if (ticket) return ticket;
+          // A colleague's open report this caller may not follow: no ticket,
+          // just the plain answer below.
+        }
         const whose = started.startedBy === tenant.userId ? "you started" : "a colleague started";
         return {
           content: [{ type: "text", text: `A report for ${periodText} that ${whose} is already open (run_id ${started.runId}); nothing new was started. Check it with get_report_status.` }],
@@ -707,7 +761,11 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
         await closeReport(tenant.orgId, started.reportId, "failed", "Failed: the report could not be started. Nothing was built; start it again.").catch(() => {});
         return { content: [{ type: "text", text: "The report could not be started just now. Nothing was built. Try the same call again in a moment." }], isError: true };
       }
-      logEvent(tenant, "report_started", { runId: started.runId, reportId: started.reportId, from: period.from, to: period.to });
+      logEvent(tenant, "report_started", { runId: started.runId, reportId: started.reportId, from: period.from, to: period.to, asTask: wantsTask });
+      if (wantsTask) {
+        const ticket = await ticketFor(started.runId, period, false);
+        if (ticket) return ticket;
+      }
       return {
         content: [
           {
@@ -719,37 +777,6 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
       };
     },
   );
-
-  // What the model gets back about a report: small enough for a chat (the
-  // top 5 of each list) unless it asks for the full report (all 20), so a
-  // dashboard can be built from the report itself instead of fresh queries
-  // that could disagree with what was approved.
-  const reportOut = (r: ReportRow, run: { status: string; error: string | null } | null, full: boolean) => ({
-    run_id: r.run_id,
-    stage: r.stage,
-    progress: r.progress,
-    period: { from: r.period_from, to: r.period_to },
-    started_at: r.started_at,
-    started_by_you: r.started_by === tenant.userId,
-    reason: r.reason,
-    run_status: run?.status ?? null,
-    summary: r.summary
-      ? {
-          totals: r.summary.totals,
-          months: r.summary.months,
-          top_products: full ? r.summary.top_products : r.summary.top_products.slice(0, 5),
-          top_customers: full ? r.summary.top_customers : r.summary.top_customers.slice(0, 5),
-        }
-      : null,
-  });
-  const nextStep: Record<ReportRow["stage"], string> = {
-    collecting: "It is still being built. Check again in about 20 seconds.",
-    awaiting_approval: `The draft is ready and waits for a company admin to approve it (approve_report) before it is published; it expires unpublished after ${APPROVAL_WAIT}.`,
-    published: "It is approved and published.",
-    refused: "It was stopped; nothing was published.",
-    expired: "Nobody approved it in time; nothing was published. Start it again if it is still needed.",
-    failed: "It did not finish; nothing was published. Start it again.",
-  };
 
   server.registerTool(
     "get_report_status",
@@ -770,25 +797,7 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
           .default("short")
           .describe("short: top 5 products and customers (for a chat reply). full: all 20, for a document or dashboard."),
       }),
-      outputSchema: z.object({
-        run_id: z.string(),
-        stage: z.enum(["collecting", "awaiting_approval", "published", "refused", "expired", "failed"]),
-        progress: z.string().nullable().describe("The step it is on or last finished."),
-        period: z.object({ from: z.string(), to: z.string() }),
-        started_at: z.string().describe("UTC."),
-        started_by_you: z.boolean(),
-        reason: z.string().nullable().describe("Why it stopped, for refused, expired or failed."),
-        run_status: z.string().nullable().describe("The background run's own status while the report is open (queued, running, waiting, errored...)."),
-        summary: z
-          .object({
-            totals: z.object({ orders: z.number(), revenue: z.number(), average_order_value: z.number(), first_order: z.string().nullable(), last_order: z.string().nullable() }),
-            months: z.array(z.record(z.string(), z.union([z.string(), z.number(), z.null()]))),
-            top_products: z.array(z.record(z.string(), z.union([z.string(), z.number(), z.null()]))),
-            top_customers: z.array(z.record(z.string(), z.union([z.string(), z.number(), z.null()]))),
-          })
-          .nullable()
-          .describe("PKR, frozen when the draft was saved. Null until the draft is ready."),
-      }),
+      outputSchema: reportSchema,
       annotations: readOnly,
     },
     async ({ run_id, detail }) => {
@@ -806,31 +815,9 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
           : "There is no sales report for you in this company yet. start_sales_report starts one.";
         return { content: [{ type: "text", text }], isError: true };
       }
-      // Cloudflare's view of the run, only while the report is open (it
-      // forgets finished runs after 3 days on the free plan, and the row
-      // already says everything about a closed report). Looked up only
-      // after the row proved the run is this company's.
-      let run: { status: string; error: string | null } | null = null;
-      if (report.stage === "collecting" || report.stage === "awaiting_approval") {
-        try {
-          const s = await (await env.SALES_REPORT.get(report.run_id)).status();
-          run = { status: s.status, error: s.error?.message ?? null };
-        } catch {
-          run = null; // the run can't be found; the row still answers
-        }
-      }
-      const out = reportOut(report, run, detail === "full");
-      const lines = [`Sales report ${report.run_id} for ${report.period_from} to ${report.period_to}: ${report.stage.replace("_", " ")}${report.progress ? ` (${report.progress})` : ""}.`];
-      if (report.reason) lines.push(report.reason);
-      if (report.stage === "collecting" && run?.status === "errored") lines.push("The background run stopped with an error; start the report again.");
-      else lines.push(nextStep[report.stage]);
-      if (out.summary) {
-        const t = out.summary.totals;
-        lines.push(`Totals: ${t.orders} orders, revenue ${t.revenue} PKR, average order ${t.average_order_value} PKR.`);
-        lines.push(`Top products: ${out.summary.top_products.map((p) => `${p.name} (${p.revenue})`).join(", ")}.`);
-        lines.push(`Top customers: ${out.summary.top_customers.map((c) => `${c.customer} (${c.revenue})`).join(", ")}.`);
-      }
-      return { content: [{ type: "text", text: lines.join("\n") }], structuredContent: out };
+      const run = await runStatus(report);
+      const out = reportView(report, run, detail === "full", tenant.userId);
+      return { content: [{ type: "text", text: reportText(report, out, run) }], structuredContent: out };
     },
   );
 

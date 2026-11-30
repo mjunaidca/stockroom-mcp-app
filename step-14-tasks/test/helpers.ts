@@ -66,6 +66,9 @@ export async function modernRpc<T = Record<string, unknown>>(
   method: string,
   params: Record<string, unknown> = {},
   as?: TestUser,
+  // Step 14: what the client says it supports on this request, e.g.
+  // { extensions: { "io.modelcontextprotocol/tasks": {} } }.
+  clientCapabilities: Record<string, unknown> = {},
 ): Promise<RpcReply<T>> {
   const user = as ?? (await me());
   const response = await exports.default.fetch(
@@ -77,6 +80,9 @@ export async function modernRpc<T = Record<string, unknown>>(
         authorization: `Bearer ${user.token}`,
         "MCP-Protocol-Version": "2026-07-28",
         "Mcp-Method": method,
+        // Streamable HTTP routing header: the tool name, or the task ID for
+        // tasks/* (the Tasks spec requires it).
+        ...(typeof params.name === "string" ? { "Mcp-Name": params.name } : typeof params.taskId === "string" ? { "Mcp-Name": params.taskId } : {}),
       },
       body: JSON.stringify({
         jsonrpc: "2.0",
@@ -87,13 +93,16 @@ export async function modernRpc<T = Record<string, unknown>>(
           _meta: {
             "io.modelcontextprotocol/protocolVersion": "2026-07-28",
             "io.modelcontextprotocol/clientInfo": { name: "stockroom-tests", version: "1.0.0" },
-            "io.modelcontextprotocol/clientCapabilities": {},
+            "io.modelcontextprotocol/clientCapabilities": clientCapabilities,
           },
         },
       }),
     }),
   );
-  expect(response.status).toBe(200);
+  // 200, or 400 for a request the SDK refuses before any handler runs (for
+  // example -32021, a capability the client didn't declare): both carry a
+  // JSON-RPC reply.
+  expect([200, 400]).toContain(response.status);
   const body = await response.text();
   const json = response.headers.get("content-type")?.includes("text/event-stream")
     ? (body.split("\n").find((line) => line.startsWith("data: ")) ?? "").slice("data: ".length)
