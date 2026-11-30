@@ -36,7 +36,16 @@ const READABLE = ["public.categories", "public.products", "public.customers", "p
 // Step 08: the policy documents and passages are readable too, and empty
 // until a company loads its policies.
 // Step 10: company_playbook too, empty until an admin writes one.
-const READABLE_ANY = [...READABLE, "public.company_settings", "public.policy_documents", "public.policy_passages", "public.company_playbook"];
+// Step 12: imports and import_outcomes, empty until an admin imports orders.
+const READABLE_ANY = [
+  ...READABLE,
+  "public.company_settings",
+  "public.policy_documents",
+  "public.policy_passages",
+  "public.company_playbook",
+  "public.import_outcomes",
+  "public.imports",
+];
 
 // The connector role's own connection, the same address the Worker's
 // HYPERDRIVE binding uses in tests.
@@ -111,9 +120,10 @@ beforeAll(async () => {
 });
 
 describe("1. tables", () => {
-  it("finds the fourteen company tables", () => {
-    // Step 10: company_playbook is the fourteenth.
-    expect(companyTables).toHaveLength(14);
+  it("finds the sixteen company tables", () => {
+    // Step 10: company_playbook is the fourteenth. Step 12: imports and
+    // import_outcomes are the fifteenth and sixteenth.
+    expect(companyTables).toHaveLength(16);
     for (const t of READABLE_ANY) expect(companyTables).toContain(t);
   });
 
@@ -298,6 +308,13 @@ describe("4. roles", () => {
         "public.company_settings SELECT",
         "public.company_settings UPDATE",
         "public.customers SELECT",
+        // Step 12: an import's history is kept: outcomes are written once
+        // and never changed; an import only gets its stop reason updated.
+        "public.import_outcomes INSERT",
+        "public.import_outcomes SELECT",
+        "public.imports INSERT",
+        "public.imports SELECT",
+        "public.imports UPDATE",
         "public.order_items INSERT",
         "public.order_items SELECT",
         "public.orders INSERT",
@@ -387,7 +404,7 @@ describe("5. through the tools", () => {
   });
 
   it("every statement that touches a company table names the caller's company as $1 (the query check)", () => {
-    const business = /\b(company_playbook|company_settings|policy_documents|policy_passages|categories|products|customers|orders|order_items|flat_sales|order_lines_1nf|orders_2nf|products_2nf|order_items_2nf)\b/;
+    const business = /\b(imports|import_outcomes|company_playbook|company_settings|policy_documents|policy_passages|categories|products|customers|orders|order_items|flat_sales|order_lines_1nf|orders_2nf|products_2nf|order_items_2nf)\b/;
     const touching = statements.filter((s) => business.test(s.sql));
     expect(touching.length).toBeGreaterThan(20);
     for (const { sql, params } of touching) {

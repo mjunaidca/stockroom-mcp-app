@@ -90,3 +90,68 @@ The DLQ has its own small consumer that only marks those rows failed, so every i
 - **Acknowledge each envelope once it is saved.** `msg.ack()` per message. A crash later in the batch then replays only the unsaved envelopes, not the whole batch.
 - **create_order's 10-minute duplicate check is not the import's guard.** It compares customer, date and lines inside a short window. An import needs a permanent key (the client's order reference, pick 2) that holds a week later too.
 - **The DLQ gets its own consumer.** Unread DLQ messages are deleted after 4 days (already in the config).
+
+## Round 2 (2026-11-30, after Muhammad said "I am lost")
+
+Restarted with one picture: the tool is a waiter pinning tickets on a rail (the queue), the background consumer is the cook.
+
+**Q: If a ticket can arrive twice, how does the cook know it was already cooked?**
+Muhammad: "the cook will point to that order already served."
+Right. Two refinements: (1) the ticket must carry a number (the order reference) or two identical-looking orders can't be told apart; (2) check and serve must be one move, done by the database (a UNIQUE key, insert does nothing on conflict), or two cooks both look, both see "not served" and both cook.
+
+**Q (Muhammad): Is the queue a separate worker running 24/7?**
+No. The queue is storage run by Cloudflare (like D1 or KV). The consumer is our same Worker, entered through a second door, `queue()`, next to `/mcp`. Cloudflare wakes it only when messages wait, hands it a batch, and it sleeps again. Empty queue: nothing runs, nothing billed. Same idea as step 11's alarm.
+
+Baseline committed 60c3cde (his "commit").
+
+**Pick 2 (duplicate key): the client order reference, UNIQUE (org_id, source_ref).** Muhammad: "your pick makes sense" (reason asked). Next: pick 1, row shape.
+
+**Pick 1 (row shape): one row per order line, grouped by order_ref; an order is never split across envelopes.** Muhammad: "it is illogical to force one item per order, that would kill the purpose of importing for convenience." (First explanation was too dense; re-explained with the oil/tea split example.) Next: pick 3, price.
+
+**Pick 3 (price): the price in the file, the one agreed at the time.** Muhammad: "past price that was agreed on."
+
+**Q (Muhammad): why can the tool answer straight away if nothing is in the database yet?**
+Because it promises something else: "your order is in", not "your food is served". Before answering it (1) checks the file (header, size; a bad file is refused there), (2) saves one `imports` row in Neon (in progress), (3) puts the envelopes on the queue; once Cloudflare accepts them they are delivered, retried or set aside in the DLQ, never silently lost. The reply says "accepted, nothing written yet, ask for status". `get_import_status` reports what actually happened. Pattern: **accept, then report**.
+
+Next: pick 4, unknown customer or SKU.
+
+**Pick 4 (unknown customer or SKU): fail that order with its reason, import the rest; never create customers or products.** Muhammad: "first one". Next: pick 5, who may import.
+
+**Pick 5 (who may import): company admins only.** Muhammad: "admin". Makes the demotion-mid-import test meaningful. Next: picks 6 (size) and 7 (names).
+
+**Pick 6 (size): 1,000 rows or 100 KB, whichever comes first.** Muhammad picked it.
+
+**Q (Muhammad): why files, when we were just taking orders before?**
+Two moments in a customer's life. Every day: one new order at a time (create_order, the draft). Day one: years of history from their old system, which arrives as an export file, because that's what every old system can produce. Without history, summaries, the monthly review and playbook targets are empty for a new customer. Our own Alpha and Indus history came from `db:seed`, a script on our machine; a real customer can't run it, so `import_orders` is the self-serve version. After import, they are ordinary orders.
+
+**Pick 7 (names): keep the README's `bulk_import_orders` and `get_import_status`.** Muhammad: "match readme" (my lean was `import_orders` for consistency; his reason: frictionless grading, and "bulk" separates it from create_order for the model).
+
+### Decisions (prompt 2 closed)
+
+| # | Decision | Pick |
+|---|---|---|
+| 1 | Row shape | One row per order line, grouped by order_ref; an order is never split across envelopes |
+| 2 | Duplicate key | Client order reference, `UNIQUE (org_id, source_ref)`, insert does nothing on conflict |
+| 3 | Price | The price in the file |
+| 4 | Unknown customer or SKU | That order fails with its reason; the rest import; nothing is created |
+| 5 | Who may import | Company admins only, re-checked before every envelope |
+| 6 | Size | 1,000 rows or 100 KB per call |
+| 7 | Names | `bulk_import_orders`, `get_import_status` |
+
+### The build, in order
+
+- **Prompt 3 (queues):** done mechanically; settings table above.
+- **Neon migration 0011 (additive):** `orders.source_ref` (nullable, unique per company), `imports` (id, org, started_by, status, totals, reason), `import_failures` (import, order_ref, row numbers, reason), all with org_id and row-level security like every business table.
+- **Prompt 4, `bulk_import_orders`:** admin check, parse and check the CSV, group rows by order_ref, save the `imports` row, send envelopes of up to 50 rows (whole orders only) with the tenant envelope, reply with the import ID. Counted by the step 11 write limit.
+- **Prompt 5, the consumer `queue()`:** per envelope: re-check membership and admin role in D1 (refused = mark the import refused, stop); insert each order in its own transaction through the tenant router with `ON CONFLICT (org_id, source_ref) DO NOTHING`; record failed orders; `msg.ack()` once saved; a database error retries with a growing delay. DLQ consumer marks leftovers failed.
+- **Prompt 6, `get_import_status`:** counts recomputed from rows, failures summarised (top reasons, first few examples), finished yes or no; only this company's imports.
+- **Tests:** retry delivers the same envelope twice = no duplicate; same file imported twice = no duplicate; removed and demoted admin mid-import = remaining envelopes refused; another company's import ID = not found; split-order guard.
+
+### Teach-back (prompt 2)
+
+**Q1: an admin is demoted while envelope 8 of 20 is cooking. What happens to 9 to 20?**
+Muhammad: "process as he was admin when allowed, or else pause them."
+Correction: "admin when he started" is a fact from the past; the company may have demoted him precisely to stop him. Pause has nothing to wait for (free-plan retention is 24 hours) and leaves work in limbo. Rule: **stop**. 9 to 20 refused, nothing written; 1 to 8 stay (each order whole); status names the reason; a current admin re-runs the same file and the order-number key skips what is already saved.
+
+**Q (Muhammad): who is the cook, and is it responsible?**
+The cook is `queue()` in our own Worker. It is responsible because it acts later and alone: the tool's check describes the moment of the click. Warehouse picture: a PO signed Monday by a manager fired Tuesday must not ship Wednesday. General rule for all background work: check authority right before each consequential action.
