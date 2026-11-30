@@ -1,0 +1,8 @@
+# Copy to .dev.vars (git ignores it) for `npm run dev`. These are the Worker's
+# own settings; the deployed Worker gets them with `npx wrangler secret put`.
+# Generate a secret with: npx auth secret   (or: openssl rand -base64 32)
+BETTER_AUTH_SECRET=replace-with-a-long-random-string
+BETTER_AUTH_URL=http://localhost:8787
+# No database address here: the Worker reaches Postgres only through the
+# HYPERDRIVE binding (wrangler.jsonc), as the stockroom_app role. The owner's
+# address lives in .env, for the db scripts, and never reaches the Worker.
