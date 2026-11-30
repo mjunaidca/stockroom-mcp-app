@@ -8,6 +8,7 @@
 // Every attempt must fail. Each company carries a unique marker (a customer,
 // an email and an order number) so any leak shows up in a plain string search.
 import { env, exports } from "cloudflare:workers";
+import { widgets } from "../../src/widgets";
 import { Client } from "pg";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { callTool, rpc } from "../helpers";
@@ -168,17 +169,31 @@ describe("search by meaning", () => {
 });
 
 describe("resources and prompts", () => {
-  it("there are none to guess at, and a guessed URI is refused", async () => {
-    // This server has no resources or prompts since Step 05 (TENANCY.md, section 3).
-    for (const method of ["resources/list", "prompts/list", "resources/templates/list"]) {
+  it("only the widget pages exist, the same for every company, and a guessed URI is refused", async () => {
+    // No prompts or templates since Step 05 (TENANCY.md, section 3). Step 09
+    // adds resources, but only the chat widgets' pages: fixed HTML with no
+    // data in it, listed the same for every company.
+    for (const method of ["prompts/list", "resources/templates/list"]) {
       const reply = await rpc<Record<string, unknown[]>>(method, {}, a);
       const list = reply.result ? Object.values(reply.result).find(Array.isArray) ?? [] : [];
       expect(list, method).toEqual([]);
     }
-    for (const uri of [`note://${b.orgId}`, `stockroom://orders/${ORDER.b}`, `org:${b.orgId}:settings`]) {
+    const listFor = async (user: typeof a) =>
+      ((await rpc<{ resources: { uri: string }[] }>("resources/list", {}, user)).result?.resources ?? []).map((r) => r.uri).sort();
+    const aSees = await listFor(a);
+    expect(aSees).toEqual(widgets.map((w) => w.uri).sort());
+    expect(await listFor(b)).toEqual(aSees);
+    for (const uri of aSees) {
+      const reply = await rpc("resources/read", { uri }, a);
+      expect(leaksOf(JSON.stringify(reply), "b", b), uri).toEqual([]);
+    }
+    for (const uri of [`note://${b.orgId}`, `stockroom://orders/${ORDER.b}`, `org:${b.orgId}:settings`, "ui://stockroom/orders-table.html"]) {
       const reply = await rpc("resources/read", { uri }, a);
       expect(reply.error, uri).toBeDefined();
-      expect(leaksOf(JSON.stringify(reply), "b", b)).toEqual([]);
+      // Since Step 09 the server has resources, so the SDK's "not found"
+      // error repeats the URI the caller sent. That is a's own input echoed
+      // back, not b's data: take it out, then nothing of b's may remain.
+      expect(leaksOf(JSON.stringify(reply).replaceAll(uri, ""), "b", b)).toEqual([]);
     }
   });
 });

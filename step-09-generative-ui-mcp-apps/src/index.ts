@@ -21,6 +21,8 @@ import { findProducts, searchPolicies } from "./search";
 import { MAX_DOCUMENT_CHARS, PolicyFormatError, prepareDocument, removeDocument, storeDocument } from "./policies";
 import { forTenant } from "./db";
 import { requireMcpAuth } from "@better-auth/mcp";
+import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
+import { widget, widgets } from "./widgets";
 import { auth } from "./auth/auth";
 import { logEvent, requestIdFor, resolveTenant, tenantFrom, toAuthInfo, type AccessTokenClaims, type TenantContext } from "./tenant";
 
@@ -232,7 +234,22 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
     },
   );
 
-  server.registerTool(
+  // Step 09: the chat widgets (MCP Apps). Each one is a ui:// resource the
+  // host reads and draws in a sandboxed frame; a tool names the widget it
+  // wants in _meta.ui.resourceUri (registerAppTool below). The page is the
+  // same for every company: it holds no data. The data arrives later, from
+  // the tool's result, which ran under this caller's company.
+  for (const w of widgets) {
+    registerAppResource(server, `Stockroom ${w.name}`, w.uri, { description: `Stockroom's ${w.name} screen for the chat.` }, async () => ({
+      contents: [{ uri: w.uri, mimeType: RESOURCE_MIME_TYPE, text: w.html }],
+    }));
+  }
+
+  // Step 09: list_orders shows its page as the OrdersTable widget. The text
+  // and structuredContent are unchanged, so the model reads the same answer
+  // and a client that draws no widgets still gets a complete reply.
+  registerAppTool(
+    server,
     "list_orders",
     {
       title: "List orders",
@@ -265,6 +282,7 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
         next_cursor: z.string().nullable().describe("Pass as cursor to get the next page; null on the last page."),
       }),
       annotations: readOnly,
+      _meta: { ui: { resourceUri: widget("orders-table").uri } },
     },
     async ({ from, to, customer, product, limit, cursor }) => {
       if (from && to && from > to) {

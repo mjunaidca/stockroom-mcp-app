@@ -24,3 +24,14 @@ Teaching point: the widget only shows what a tool returned, so tenant isolation 
 
 1. Why does the build fail (not warn) on an outside script? Muhammad: "it needs domain whitelisting first". Half right: yes, it would need `_meta.ui.csp`; the missing half is that we chose to allow nothing (1A), so it would work locally and break silently in the hosts. Failing the build catches it at the cheapest moment.
 2. Why is "same code, same address" a feature? Muhammad: "reuse build". Close: it's the HOST that reuses its cached copy safely; only a real change makes a new address and forces a fresh fetch. The address is a promise: same name, same page.
+
+## Prompt 4: the cross-tenant suite caught the new surface (2026-11-30)
+
+Saw: one failure, `cross-tenant.test.ts` "there are none to guess at": resources/list was no longer empty. Guess: the widget pages. Checked: the list held exactly the widget URIs. Cause: a rule from step 05 ("this server has no resources") stopped being true the moment we added widgets, and the suite noticed. Fix: restate the rule for step 09 (only widget pages, the same for every company, no data in them). A second failure: the leak check found company b's id in the reply to a guessed `note://<b's id>`. Cause: with resources now on, the SDK's "not found" error repeats the URI the caller sent, so it was a's own input echoed back, not b's data. The check now strips the echoed URI and still demands nothing of b's remains.
+
+## Prompt 4 questions (2026-11-30)
+
+1. Why does "Load more" go through the host? Muhammad: "it's a new tool call the agent has to make". Not quite: the model is not involved; the widget asks the host, which forwards over its own signed-in connection. The reason is the token: only the host holds the sign-in, so only it can call our server as the user, and the server re-checks the company.
+2. Why was the failing cross-tenant test good? Muhammad: a future addition (mistake or deliberate) breaks it and forces removal or stronger measures. Right.
+
+Q. "Will the agent first get the tool response and then call the resource, so 2 tool calls?" One model tool call (list_orders) plus one host fetch: the host sees `_meta.ui.resourceUri` in tools/list at connect time, the model calls the tool, the HOST does resources/read on the ui:// address (possibly in advance, cached; hence versioned addresses), then draws the page and hands it the result. The model never reads the page; it costs no context.
