@@ -12,8 +12,8 @@ type Resource = { uri: string; mimeType?: string };
 type Contents = { uri: string; mimeType?: string; text?: string };
 
 describe("built widgets", () => {
-  it("has the orders table, the sales chart and the order form", () => {
-    expect(widgets.map((w) => w.name).sort()).toEqual(["order-form", "orders-table", "sales-chart"]);
+  it("has the orders table, the sales chart, the order form and the report status", () => {
+    expect(widgets.map((w) => w.name).sort()).toEqual(["order-form", "orders-table", "sales-chart", "task-status"]);
   });
 
   for (const w of widgets) {
@@ -57,6 +57,15 @@ describe("MCP Apps wiring", () => {
     expect(form.annotations?.readOnlyHint).toBe(true);
     // create_order has no screen of its own; it is what the form calls.
     expect(tools.find((t) => t.name === "create_order")!._meta?.ui).toBeUndefined();
+  });
+
+  it("start_sales_report and get_report_status name the TaskStatus widget (step 14)", async () => {
+    const tools = (await rpc<{ tools: Tool[] }>("tools/list", {}, alpha)).result!.tools;
+    for (const name of ["start_sales_report", "get_report_status"]) {
+      expect(tools.find((t) => t.name === name)!._meta?.ui?.resourceUri).toBe(widget("task-status").uri);
+    }
+    // Approving has no screen: publishing stays a deliberate step.
+    expect(tools.find((t) => t.name === "approve_report")!._meta?.ui).toBeUndefined();
   });
 
   it("lists every widget as an MCP App resource", async () => {

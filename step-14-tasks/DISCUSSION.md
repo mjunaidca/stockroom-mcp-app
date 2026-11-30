@@ -57,3 +57,11 @@ Decisions (my picks first):
 - **Q: Why mark the row cancelled before stopping the run?** His answer: not sure. Explained: record the decision first, then act. If stopping fails, the row still says cancelled and every later step only touches an open report, so nothing is published; the other order leaves a stopped run with a row stuck at "collecting". Same pattern as steps 12 and 13 (row first, then the job).
 - **Q: Should closing the form count as No?** His answer: don't know. I changed my pick: A (close = no, cancel; what was built) vs B (close = "not now": the question goes away, the ticket says waiting for an admin, approve_report still works; an explicit no still cancels; one marker in the existing progress field, no migration). Pick B: a stray click shouldn't throw away a finished draft. Waiting for his pick.
 - **His pick: B** (2026-11-30). Built on top of prompt 4: `action: "cancel"` (form closed) marks the report's progress "approval question dismissed"; tasks/get then stops asking and shows `working` "waits for a company admin to approve it (approve_report)"; an explicit no still cancels. Test added.
+
+## Prompt 5: the TaskStatus widget, plan (2026-11-30)
+
+The widget can't call `tasks/get` (an MCP Apps widget may only call tools through the host), so it reads the report through `get_report_status`, the fallback tool, which also makes it work in ChatGPT and Claude Desktop. Decisions (my picks first):
+1. **Which tools show it:** `start_sales_report` and `get_report_status` vs only `get_report_status`. Pick both: the ticket's final result is `start_sales_report`'s result, so the finished report appears in the same widget on Claude web.
+2. **Live or snapshot:** the widget asks every 5 s while the report is being built, and stops when it waits for approval, is done, or after 10 minutes, vs a picture that only changes when the model calls again. Pick live.
+3. **Approve button in the widget:** no vs yes. Pick no: approval stays with the task's form (Claude web) or `approve_report` after the model shows the totals, so publishing is always a deliberate, checked step.
+- **His answer: "make best assumptions and complete it"** (2026-11-30): my three picks (both tools, live while building, no button). Seen in the local preview: the "running" mark ◌ didn't render in the host font, replaced with →.

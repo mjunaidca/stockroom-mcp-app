@@ -725,6 +725,8 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
         report: reportSchema.optional().describe("Only in the result of a finished task: the published report, in full."),
       }),
       annotations: startsJob,
+      // Step 14: the TaskStatus widget follows the report as it is built.
+      _meta: { ui: { resourceUri: widget("task-status").uri } },
     },
     async ({ year_ending }, ctx) => {
       const period = reportPeriod(year_ending ?? thisMonth())!;
@@ -785,7 +787,8 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
       description:
         "Shows where a report started with start_sales_report is: its stage (collecting, awaiting_approval, published, refused, expired, failed or cancelled), the step it is on, the reason if it stopped, and once the draft is ready the totals, revenue by month and the top 5 products and customers. " +
         "Set detail to full for all 20 products and customers: use that, not get_sales_summary, when building a document or dashboard from the report, so it shows exactly the numbers that were approved. " +
-        "Members see the reports they started and every published report; company admins see all of the company's reports. Leave out run_id for the latest one. While it says collecting, wait about 20 seconds before checking again.",
+        "Members see the reports they started and every published report; company admins see all of the company's reports. Leave out run_id for the latest one. While it says collecting, wait about 20 seconds before checking again. " +
+        "Where the chat can draw screens, the report appears as a status card that updates itself while the report is built, then shows the totals and charts, so summarize rather than repeat every number.",
       inputSchema: z.object({
         run_id: z
           .string()
@@ -799,6 +802,7 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
       }),
       outputSchema: reportSchema,
       annotations: readOnly,
+      _meta: { ui: { resourceUri: widget("task-status").uri } },
     },
     async ({ run_id, detail }) => {
       let report: ReportRow | null;

@@ -12,6 +12,7 @@ import manifest from "../widgets/dist/manifest.json";
 import orderFormHtml from "../widgets/dist/order-form.html?raw";
 import ordersTableHtml from "../widgets/dist/orders-table.html?raw";
 import salesChartHtml from "../widgets/dist/sales-chart.html?raw";
+import taskStatusHtml from "../widgets/dist/task-status.html?raw";
 
 export type WidgetName = keyof typeof manifest;
 
@@ -19,6 +20,7 @@ const pages: Record<WidgetName, string> = {
   "order-form": orderFormHtml,
   "orders-table": ordersTableHtml,
   "sales-chart": salesChartHtml,
+  "task-status": taskStatusHtml,
 };
 
 // What each screen is, in the words a host (and a person reading
@@ -32,6 +34,10 @@ const about: Record<WidgetName, { title: string; description: string }> = {
   "sales-chart": {
     title: "Sales chart",
     description: "Sales totals (orders, revenue, average order) and a chart of revenue by month, product or customer. Shown by get_sales_summary.",
+  },
+  "task-status": {
+    title: "Sales report status",
+    description: "A year-end sales report as it is built (step by step), then its totals, revenue by month and top products and customers. Shown by start_sales_report and get_report_status.",
   },
   "order-form": {
     title: "Order form",
