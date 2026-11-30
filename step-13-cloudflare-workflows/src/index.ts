@@ -30,6 +30,7 @@ import { limitWrites } from "./write-limit";
 import { DRAFT_MAX_LINES, DRAFT_MAX_QUANTITY, userState, type Draft, type DraftChange } from "./user-state";
 import { logEvent, requestIdFor, resolveTenant, tenantFrom, toAuthInfo, toEnvelope, type AccessTokenClaims, type TenantContext } from "./tenant";
 import { consumeImports } from "./import-consumer";
+import { closeReport, findReport, reportPeriod, startReport, type ReportParams, type ReportRow } from "./sales-report";
 import { IMPORT_COLUMNS, IMPORT_MAX_BYTES, IMPORT_MAX_ROWS, importStatus, packEnvelopes, parseImport, recordImport, sendEnvelopes, stopImport, type ImportMessage } from "./imports";
 
 // Hints for the client. create_order (and step 11's submit_order_draft) only ADD
@@ -647,6 +648,182 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
         ? `\n${s.failed > s.failed_examples.length ? `First ${s.failed_examples.length} of ${s.failed} failed orders` : "Failed orders"}:\n${s.failed_examples.map((f) => `- ${f.order_ref} (row${f.rows.length > 1 ? "s" : ""} ${f.rows.join(", ")}): ${f.reason}`).join("\n")}`
         : "";
       return { content: [{ type: "text", text: `${head}\n${counts}${kinds}${examples}` }], structuredContent: { ...s } };
+    },
+  );
+
+  // Step 13: the year-end sales report, built in the background by the
+  // SalesReportWorkflow (src/sales-report.ts). start_sales_report records the
+  // report and starts the run, then answers at once with the run ID;
+  // get_report_status reads the report row (and Cloudflare's run status while
+  // it is open). Prompt 5 adds approve_report.
+  const startsJob = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
+  const thisMonth = () => new Date().toISOString().slice(0, 7);
+  server.registerTool(
+    "start_sales_report",
+    {
+      title: "Start a year-end sales report",
+      description:
+        "Starts building the company's sales report for a year: totals, revenue by month, top 20 products and top 20 customers. It takes a minute or so and runs in the background, then waits for a company admin to approve it before it is published. " +
+        "It answers at once with a run_id; nothing is ready yet when it returns. Follow it with get_report_status. " +
+        "If a report for the same year is already being built or waiting for approval, it returns that one instead of starting another. " +
+        "For quick numbers in the chat, use get_sales_summary instead.",
+      inputSchema: z.object({
+        year_ending: z
+          .string()
+          .regex(/^\d{4}-(0[1-9]|1[0-2])$/, "A month as YYYY-MM, such as 2026-11.")
+          .optional()
+          .describe("The last month of the year to report on, as YYYY-MM: 2026-11 covers December 2025 to November 2026. Leave out for the 12 months ending this month."),
+      }),
+      outputSchema: z.object({
+        run_id: z.string().describe("Pass this to get_report_status."),
+        period: z.object({ from: z.string(), to: z.string() }).describe("Both days included."),
+        already_running: z.boolean().describe("True if this is a report for the same year that was already being built; nothing new was started."),
+      }),
+      annotations: startsJob,
+    },
+    async ({ year_ending }) => {
+      const period = reportPeriod(year_ending ?? thisMonth())!;
+      let started;
+      try {
+        started = await forTenant(tenant, "write", (db) => startReport(db, tenant.userId, period));
+      } catch (error) {
+        return databaseUnavailable("start_sales_report", tenant, error);
+      }
+      const periodText = `${period.from} to ${period.to}`;
+      if (started.alreadyRunning) {
+        const whose = started.startedBy === tenant.userId ? "you started" : "a colleague started";
+        return {
+          content: [{ type: "text", text: `A report for ${periodText} that ${whose} is already open (run_id ${started.runId}); nothing new was started. Check it with get_report_status.` }],
+          structuredContent: { run_id: started.runId, period, already_running: true },
+        };
+      }
+      // Recorded first, started second. The params carry the tenant
+      // envelope from the verified token; the run re-checks it every step.
+      const params: ReportParams = { tenant: toEnvelope(tenant), reportId: started.reportId, from: period.from, to: period.to };
+      try {
+        await env.SALES_REPORT.create({ id: started.runId, params });
+      } catch (error) {
+        logEvent(tenant, "report_start_failed", { runId: started.runId, kind: error instanceof Error ? error.name : "unknown" });
+        await closeReport(tenant.orgId, started.reportId, "failed", "Failed: the report could not be started. Nothing was built; start it again.").catch(() => {});
+        return { content: [{ type: "text", text: "The report could not be started just now. Nothing was built. Try the same call again in a moment." }], isError: true };
+      }
+      logEvent(tenant, "report_started", { runId: started.runId, reportId: started.reportId, from: period.from, to: period.to });
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Report started for ${periodText} (run_id ${started.runId}). It is being built in the background, which usually takes under a minute; nothing is ready yet. Check with get_report_status in about 20 seconds.`,
+          },
+        ],
+        structuredContent: { run_id: started.runId, period, already_running: false },
+      };
+    },
+  );
+
+  // What the model gets back about a report: small enough for a chat (the
+  // top 5 of each list), with the stage and what to do next.
+  const reportOut = (r: ReportRow, run: { status: string; error: string | null } | null) => ({
+    run_id: r.run_id,
+    stage: r.stage,
+    progress: r.progress,
+    period: { from: r.period_from, to: r.period_to },
+    started_at: r.started_at,
+    started_by_you: r.started_by === tenant.userId,
+    reason: r.reason,
+    run_status: run?.status ?? null,
+    summary: r.summary
+      ? {
+          totals: r.summary.totals,
+          months: r.summary.months,
+          top_products: r.summary.top_products.slice(0, 5),
+          top_customers: r.summary.top_customers.slice(0, 5),
+        }
+      : null,
+  });
+  const nextStep: Record<ReportRow["stage"], string> = {
+    collecting: "It is still being built. Check again in about 20 seconds.",
+    awaiting_approval: "The draft is ready and waits for a company admin to approve it before it is published.",
+    published: "It is approved and published.",
+    refused: "It was stopped; nothing was published.",
+    expired: "Nobody approved it in time; nothing was published. Start it again if it is still needed.",
+    failed: "It did not finish; nothing was published. Start it again.",
+  };
+
+  server.registerTool(
+    "get_report_status",
+    {
+      title: "Check a year-end sales report",
+      description:
+        "Shows where a report started with start_sales_report is: its stage (collecting, awaiting_approval, published, refused, expired or failed), the step it is on, the reason if it stopped, and once the draft is ready the totals, revenue by month and the top 5 products and customers. " +
+        "Members see the reports they started; company admins see all of the company's reports. Leave out run_id for the latest one. While it says collecting, wait about 20 seconds before checking again.",
+      inputSchema: z.object({
+        run_id: z
+          .string()
+          .regex(/^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,99}$/, "A run_id as start_sales_report returned it, such as rpt-1a2b...")
+          .optional()
+          .describe("The run_id start_sales_report returned. Leave out for the latest report."),
+      }),
+      outputSchema: z.object({
+        run_id: z.string(),
+        stage: z.enum(["collecting", "awaiting_approval", "published", "refused", "expired", "failed"]),
+        progress: z.string().nullable().describe("The step it is on or last finished."),
+        period: z.object({ from: z.string(), to: z.string() }),
+        started_at: z.string().describe("UTC."),
+        started_by_you: z.boolean(),
+        reason: z.string().nullable().describe("Why it stopped, for refused, expired or failed."),
+        run_status: z.string().nullable().describe("The background run's own status while the report is open (queued, running, waiting, errored...)."),
+        summary: z
+          .object({
+            totals: z.object({ orders: z.number(), revenue: z.number(), average_order_value: z.number(), first_order: z.string().nullable(), last_order: z.string().nullable() }),
+            months: z.array(z.record(z.string(), z.union([z.string(), z.number(), z.null()]))),
+            top_products: z.array(z.record(z.string(), z.union([z.string(), z.number(), z.null()]))),
+            top_customers: z.array(z.record(z.string(), z.union([z.string(), z.number(), z.null()]))),
+          })
+          .nullable()
+          .describe("PKR. Null until the draft is ready."),
+      }),
+      annotations: readOnly,
+    },
+    async ({ run_id }) => {
+      let report: ReportRow | null;
+      try {
+        report = await forTenant(tenant, "read", (db) => findReport(db, tenant, run_id));
+      } catch (error) {
+        return databaseUnavailable("get_report_status", tenant, error);
+      }
+      if (!report) {
+        // The same words for "doesn't exist", "another company's" and
+        // "a colleague's you may not see": never confirm someone else's run.
+        const text = run_id
+          ? `You have no report ${run_id} in this company. Leave out run_id to see your latest report.`
+          : "There is no sales report for you in this company yet. start_sales_report starts one.";
+        return { content: [{ type: "text", text }], isError: true };
+      }
+      // Cloudflare's view of the run, only while the report is open (it
+      // forgets finished runs after 3 days on the free plan, and the row
+      // already says everything about a closed report). Looked up only
+      // after the row proved the run is this company's.
+      let run: { status: string; error: string | null } | null = null;
+      if (report.stage === "collecting" || report.stage === "awaiting_approval") {
+        try {
+          const s = await (await env.SALES_REPORT.get(report.run_id)).status();
+          run = { status: s.status, error: s.error?.message ?? null };
+        } catch {
+          run = null; // the run can't be found; the row still answers
+        }
+      }
+      const out = reportOut(report, run);
+      const lines = [`Sales report ${report.run_id} for ${report.period_from} to ${report.period_to}: ${report.stage.replace("_", " ")}${report.progress ? ` (${report.progress})` : ""}.`];
+      if (report.reason) lines.push(report.reason);
+      if (report.stage === "collecting" && run?.status === "errored") lines.push("The background run stopped with an error; start the report again.");
+      else lines.push(nextStep[report.stage]);
+      if (out.summary) {
+        const t = out.summary.totals;
+        lines.push(`Totals: ${t.orders} orders, revenue ${t.revenue} PKR, average order ${t.average_order_value} PKR.`);
+        lines.push(`Top products: ${out.summary.top_products.map((p) => `${p.name} (${p.revenue})`).join(", ")}.`);
+        lines.push(`Top customers: ${out.summary.top_customers.map((c) => `${c.customer} (${c.revenue})`).join(", ")}.`);
+      }
+      return { content: [{ type: "text", text: lines.join("\n") }], structuredContent: out };
     },
   );
 

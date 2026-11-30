@@ -108,3 +108,10 @@ The plan had step 1 "record start" inserting the `reports` row inside the Workfl
 ### What Cloudflare stores, and the 1 MiB rule
 
 Each step's result is saved by Cloudflare (at most 1 MiB). Ours are small: 12 months, 20 products, 20 customers. Paging a year of raw orders through steps would have been the costly version (and on the free plan each step gets only 10 ms of CPU).
+
+## Prompt 4: the tools (2026-11-30)
+
+- **Record first, run second.** `start_sales_report` saves the report row, then creates the run. If creating the run fails, the row is closed as failed, so nothing waits forever (the same order as step 12: save the import, then queue).
+- **The duplicate guard is the database's.** Two "start" calls at the same moment both try one INSERT; the partial unique index lets one through, and the other gets the winner's run ID back. Checking "is there one already?" in code first would let both see "no" and both start.
+- **Who sees a report (my default, open to change):** the person who started it, and the company's admins, because admins approve it. A plain member does not see a colleague's report. Row-level security already keeps other companies out; this adds the person.
+- **Run ID only after the row.** `get_report_status` asks Cloudflare about a run only after our row proved the run belongs to this company, so a guessed run ID from another company gets the same "no report" words as a made-up one.

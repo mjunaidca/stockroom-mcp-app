@@ -17,7 +17,7 @@
 // name there as `progress`.
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep, type WorkflowStepConfig } from "cloudflare:workers";
 import { NonRetryableError } from "cloudflare:workflows";
-import { forTenant, type TenantRoute } from "./db";
+import { forTenant, type TenantRoute, type TenantTx } from "./db";
 import { salesSummary, type SummaryResult } from "./orders";
 import type { Row } from "./sales";
 import { currentTenant, logEvent, tenantRoute, type TenantEnvelope } from "./tenant";
@@ -118,6 +118,92 @@ export async function closeReport(orgId: string, reportId: number, stage: "refus
       [db.orgId, reportId, stage, reason.slice(0, 300)],
     ),
   );
+}
+
+// ---- Starting and reading reports (the tools, prompt 4) ---------------------
+
+// "The year ending November 2026" = 2025-12-01 to 2026-11-30, both included.
+// yearEnding is YYYY-MM; null if the month doesn't exist.
+export function reportPeriod(yearEnding: string): { from: string; to: string } | null {
+  const m = /^(\d{4})-(\d{2})$/.exec(yearEnding);
+  if (!m) return null;
+  const year = Number(m[1]);
+  const month = Number(m[2]); // 1..12
+  if (month < 1 || month > 12) return null;
+  const iso = (d: Date) => d.toISOString().slice(0, 10);
+  // Date.UTC rolls months over, so "month 0" of a year is December before it.
+  const from = new Date(Date.UTC(year, month - 12, 1));
+  const to = new Date(Date.UTC(year, month, 0)); // day 0 = last day of the month before
+  return { from: iso(from), to: iso(to) };
+}
+
+export interface StartedReport {
+  reportId: number;
+  runId: string;
+  // true when this company already had an unfinished report for the same
+  // year: nothing new was started, this is the one already going.
+  alreadyRunning: boolean;
+  startedBy: string;
+}
+
+// The report row comes first, the run second (as step 12 saved the import
+// before queueing), so the run always finds its row and the status tool
+// works from the first second. The "one open report per company and year"
+// guard is the database's (0012): two clicks at the same moment both try the
+// INSERT, one wins, the other gets the winner's run back.
+export async function startReport(db: TenantTx, userId: string, period: { from: string; to: string }): Promise<StartedReport> {
+  const runId = `rpt-${crypto.randomUUID()}`;
+  const [created] = await db.query<{ report_id: number }>(
+    `INSERT INTO reports (org_id, run_id, started_by, period_from, period_to) VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (org_id, period_from, period_to) WHERE stage IN ('collecting', 'awaiting_approval') DO NOTHING
+     RETURNING report_id`,
+    [db.orgId, runId, userId, period.from, period.to],
+  );
+  if (created) return { reportId: created.report_id, runId, alreadyRunning: false, startedBy: userId };
+  const [open] = await db.query<{ report_id: number; run_id: string; started_by: string }>(
+    `SELECT report_id, run_id, started_by FROM reports
+      WHERE org_id = $1 AND period_from = $2 AND period_to = $3 AND stage IN ('collecting', 'awaiting_approval')`,
+    [db.orgId, period.from, period.to],
+  );
+  // The other report finished between our INSERT and this SELECT: rare; the
+  // caller asks the user to try again.
+  if (!open) throw new Error("report_race");
+  return { reportId: open.report_id, runId: open.run_id, alreadyRunning: true, startedBy: open.started_by };
+}
+
+export type ReportStage = "collecting" | "awaiting_approval" | "published" | "refused" | "expired" | "failed";
+
+export interface ReportRow {
+  report_id: number;
+  run_id: string;
+  started_by: string;
+  started_at: string;
+  period_from: string;
+  period_to: string;
+  stage: ReportStage;
+  progress: string | null;
+  summary: ReportSummary | null;
+  approved_by: string | null;
+  decided_at: string | null;
+  reason: string | null;
+}
+
+// Who may see a report: the person who asked for it, and the company's
+// admins (they approve it). Row-level security already limits it to this
+// company; this adds the person. Leave runId out for the latest visible one.
+export async function findReport(db: TenantTx, viewer: { userId: string; role: "admin" | "member" }, runId?: string): Promise<ReportRow | null> {
+  const [row] = await db.query<ReportRow>(
+    `SELECT report_id, run_id, started_by,
+            to_char(started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS started_at,
+            to_char(period_from, 'YYYY-MM-DD') AS period_from, to_char(period_to, 'YYYY-MM-DD') AS period_to,
+            stage, progress, summary, approved_by,
+            to_char(decided_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS decided_at, reason
+       FROM reports
+      WHERE org_id = $1 AND ($2::text IS NULL OR run_id = $2) AND ($3 OR started_by = $4)
+      ORDER BY report_id DESC LIMIT 1`,
+    [db.orgId, runId ?? null, viewer.role === "admin", viewer.userId],
+  );
+  return row ?? null;
 }
 
 export class SalesReportWorkflow extends WorkflowEntrypoint<Env, ReportParams> {
