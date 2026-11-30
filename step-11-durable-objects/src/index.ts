@@ -1044,6 +1044,10 @@ const protectedMcp = requireMcpAuth(
   { resource: `${env.BETTER_AUTH_URL}/mcp` },
 );
 
+// Step 11: the Durable Object class must be exported from the Worker's main
+// module, so Cloudflare can find it by the class_name in wrangler.jsonc.
+export { UserState } from "./user-state";
+
 export default {
   fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> | Response {
     const { pathname } = new URL(request.url);

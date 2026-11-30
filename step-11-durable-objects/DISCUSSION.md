@@ -76,3 +76,88 @@ Fixed, not choices: one draft per user; up to 25 lines (same as `create_order`);
 ### No Neon migration this step
 
 Drafts and counters live in the object, so step 11 adds nothing to Neon and cannot affect steps 07 to 10 that share it.
+
+## Prompt 2, round 2: Muhammad's questions (2026-11-30)
+
+Baseline committed as 8d7999f. His "Done when": *StockRoom MCP is now stateful for each user using Durable Objects. It will make the work resumable and apply limits.* Suggested additions: resumable across chats and clients; an exact per-user write limit that says when to retry; drafts cleaned up after 24 hours; never shared across users or companies; works in Claude and ChatGPT.
+
+### Label clash fixed
+
+My first plan named the choices A to E with options "1" and "2", so "D1" read like Cloudflare's D1 database. It was not: it meant "option 1 of choice D". E1/E2 were also my labels (the README leaves pricing open). From here the choices have names, not letters.
+
+### What a draft is
+
+An order that is not recorded yet: a customer plus lines (SKU, quantity), owned by one rep, editable, invisible to reports, and recorded as one real order only when the rep says submit. Paper version: the order pad a rep fills in during a visit, before handing it to the office.
+
+### Where the app is today
+
+- 20 tools. Orders are written only by `create_order` (one transaction, today's list price, a 10-minute duplicate guard).
+- Step 09's `prepare_order` shows a form, pre-filled, that lives only in that one chat screen. Nothing is saved; close the chat and it's gone.
+- No limit on any tool. Each call is checked for who you are (token, membership, role), never for how often.
+- Nothing is kept between calls except in Neon (business data), KV (settings cache) and D1 (auth).
+
+### Is the per-user name safe if two users share a username?
+
+The name uses the user's ID, not the username or email. Better Auth gives every account a random 32-character ID that is unique across the whole system (Alpha's admin is a different ID from every other "Muhammad"). We add the company ID too: `org:<orgId>:user:<userId>`. The test with the same user ID in two companies is belt and braces: if a future sign-in source (enterprise SSO, step 4's plugin) ever produced the same ID in two companies, they still get different objects.
+
+### Agents are not humans: the counting design, revisited
+
+His point: "per clock minute" fits people; agents call differently. Right. A model can fire five `add_to_draft` calls in one second, then nothing for a minute. So the design must allow a short burst, keep the minute's total at 20, and tell the agent a short, exact wait.
+
+| Design | Burst allowed | Worst case in any 60 s | Wait after a burst | Stored |
+| --- | --- | --- | --- | --- |
+| Fixed clock minute | 20 | 40 (across the boundary) | Until the next minute | 2 numbers |
+| Sliding log, 20 per 60 s | 20 | 20 | Up to 60 s | Up to 20 times |
+| Token bucket, 20, refill 1 per 3 s | 20 | 40 | 3 s | 2 numbers |
+| **Token bucket, 10, refill 1 per 6 s** | **10** | **20** | **6 s** | **2 numbers** |
+| Cloudflare rate-limit binding | n/a | Above 20 (approximate, per location) | n/a | Nothing |
+
+The last bucket keeps "at most 20 in any minute" exactly (10 saved up + 10 refilled in 60 s), allows a burst of 10, and the longest wait is 6 seconds, which a model can honour by simply retrying. New pick: that bucket. Sliding log stays the honest runner-up (also exact, but a burst can earn a 60-second wait).
+
+### What Durable Objects can do, and the trade-off of each
+
+| Feature | What it gives | Cost or limit | Used here |
+| --- | --- | --- | --- |
+| Named objects (`getByName`) | Same name, same object, anywhere | The name design is your security boundary | Yes, `org:<orgId>:user:<userId>` |
+| Random objects (`newUniqueId`) | A fresh object nobody can guess | You must store the ID somewhere to find it again | No |
+| One request at a time (input/output gates) | Read, check, write without locks | One object handles roughly 1,000 simple requests a second; a "hot" object queues | Yes, the counter |
+| Key-value storage API | `get`/`put` of small values | No queries | Yes, two keys |
+| SQL storage API | Tables, indexes, queries inside the object | More to write and migrate | No (one draft, two numbers) |
+| Alarms | Wake me at time T, even with no traffic | One alarm per object; each `setAlarm` replaces the last | Yes, 24 h clean-up |
+| RPC methods | Call `stub.addLine(...)` like a function, typed | Arguments must be serialisable | Yes |
+| WebSockets with hibernation | Live push to a browser, no cost while idle | Not for MCP over HTTP | No (step 15 events may) |
+| Location hints, jurisdiction (EU) | Put the object near users or inside the EU | Fixed at creation | No |
+| Point-in-time recovery | Restore an object's storage to any time in 30 days | SQLite-backed only | Free, unused |
+
+Granularity, the real business decision:
+
+| One object per | Good for | Problem |
+| --- | --- | --- |
+| **User (pick)** | A rep's own draft and own limit | A manager can't see a rep's draft |
+| Company | Shared cart, a company-wide quota (step 20 billing) | Every rep queues behind one object; one rep's script blocks the whole company |
+| Draft | Several drafts per rep at once | Must list and find drafts; no single place for the user's limit |
+| One for everyone | Nothing | One queue for the planet |
+
+Per user now; a per-company object is the natural home for step 20's plan quota.
+
+### The KV, D1 and Redis comparison he brought (kept, with two corrections)
+
+The comparison he pasted is right on the main point: KV isn't slow to read, it is slow to agree with itself (up to about 60 s), and has no atomic increment, so two calls can both read 19 and both pass. D1 is consistent but one shared primary for every user, needs careful SQL to avoid the same race, and has no timer. Durable Objects give one owner per name, one request at a time, storage next to the code, and alarms. Off Cloudflare: Redis/Valkey (Upstash for serverless), Postgres with an atomic `INSERT ... ON CONFLICT DO UPDATE ... RETURNING`, DynamoDB conditional updates with TTL, or an actor framework (Orleans, Dapr Actors, Akka/Pekko, Rivet, Azure Durable Entities).
+
+Corrections: (1) `INCR` + `EXPIRE` in Redis is the fixed clock-minute design, with the same 40-across-the-boundary flaw; use a sliding window or token bucket script. (2) Today the docs use `getByName(name)`; `idFromName` + `get` still works and is the older two-step form.
+
+### Picks (2026-11-30, Muhammad)
+
+1. Granularity: per user ("per user is logical, company is weird").
+2. Counting: token bucket, 10 burst, refill 1 per 6 s ("ok").
+3. Form vs draft: explained again with an example; waiting.
+4. What counts: every tool that changes something, failed attempts included ("yes").
+Done when: updated in NOTES.md with the suggested additions, at his request.
+
+## Prompt 3 questions (2026-11-30)
+
+**His question: is the token the name?** No. The name is built from the company and user IDs read out of the verified token, after `resolveTenant` re-checks membership in D1. The token string itself expires within an hour and is replaced; using it as the name would give a new, empty object every hour. The IDs are stable for that person, which is what makes the draft resumable.
+
+**Q1: an optional `user_id` input "so admins can see a rep's draft".** His answer: never take a user ID from a tool, it can be wrongly invented. Right, and also: it can be planted on purpose (prompt injection), and even a correct one is unverified. Instead: a separate admin-only tool (role from ctx) that takes the rep's email, looks them up inside the caller's own company (company from ctx), then builds the name.
+
+**Q2: why `userState(ctx)` and not `(orgId, userId)` strings.** His answer: "ctx context". Correct but thin: a ctx exists only after verification, so the type system refuses unverified data; strings could come from anywhere and look the same. Pattern: make the wrong thing impossible to write rather than checking for it later.

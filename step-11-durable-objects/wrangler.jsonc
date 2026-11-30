@@ -85,6 +85,19 @@
 			"id": "18d43cc85e734c2ba06ab2536ca83a1e"
 		}
 	],
+	// Step 11: per-user state (draft order, write limit), one Durable Object
+	// per signed-in person in one company, named org:<orgId>:user:<userId>
+	// (src/user-state.ts). The class is defined and exported by this same
+	// Worker (src/index.ts), so it runs right next to /mcp.
+	"durable_objects": {
+		"bindings": [{ "name": "USER_STATE", "class_name": "UserState" }]
+	},
+	// A Durable Object class is created through a migration, like a table.
+	// new_sqlite_classes = the SQLite-backed kind: each object gets its own
+	// private SQLite database (the only kind on the free plan, and the one
+	// Cloudflare recommends for every new class). Tags are applied once, in
+	// order; never edit or remove a tag that has been deployed.
+	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserState"] }],
 	// DB is the name the code uses (env.DB). D1 holds ONLY auth data here:
 	// users, sessions, companies, members, OAuth clients, tokens and consents.
 	// Business data goes to Neon from step 5. The id is not a secret.
