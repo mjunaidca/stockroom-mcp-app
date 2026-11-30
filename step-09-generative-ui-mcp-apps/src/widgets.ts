@@ -21,10 +21,28 @@ const pages: Record<WidgetName, string> = {
   "sales-chart": salesChartHtml,
 };
 
-export type Widget = { name: WidgetName; uri: string; html: string };
+// What each screen is, in the words a host (and a person reading
+// resources/list) sees. The tool descriptions decide WHEN a screen appears;
+// these only say what it is.
+const about: Record<WidgetName, { title: string; description: string }> = {
+  "orders-table": {
+    title: "Orders table",
+    description: "A sortable table of the company's sales orders, one page at a time, with Load more. Shown by list_orders.",
+  },
+  "sales-chart": {
+    title: "Sales chart",
+    description: "Sales totals (orders, revenue, average order) and a chart of revenue by month, product or customer. Shown by get_sales_summary.",
+  },
+  "order-form": {
+    title: "Order form",
+    description: "An order form with the company's customers and products, pre-filled with what is already known; Record saves it with create_order. Shown by prepare_order.",
+  },
+};
+
+export type Widget = { name: WidgetName; uri: string; html: string; title: string; description: string };
 
 export function widget(name: WidgetName): Widget {
-  return { name, uri: `ui://stockroom/${name}-${manifest[name].version}.html`, html: pages[name] };
+  return { name, uri: `ui://stockroom/${name}-${manifest[name].version}.html`, html: pages[name], ...about[name] };
 }
 
 export const widgets: Widget[] = (Object.keys(pages) as WidgetName[]).map(widget);

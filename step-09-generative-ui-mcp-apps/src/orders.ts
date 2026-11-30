@@ -180,7 +180,7 @@ export async function salesSummary(
   });
 }
 
-// ---------------------------------------------------------- open_order_form --
+// ------------------------------------------------------------ prepare_order --
 
 // What the order form (Step 09) needs to fill its two dropdowns: the caller's
 // company's customers and products. Read-only, under forTenant like every
@@ -193,6 +193,47 @@ export interface OrderFormOptions {
   customers: { email: string; name: string; city: string }[];
   products: { sku: string; name: string; list_price: number }[];
   truncated: boolean;
+}
+
+// The form, pre-filled with what the model already knows (Muhammad's idea,
+// DISCUSSION.md): the person reviews it, fixes anything, and presses Record.
+// The model's guesses are matched ONLY against this company's own lists
+// (options), so a pre-filled form can't name another company's customer or
+// product; anything that doesn't match is left empty with a note saying why.
+export interface OrderDraft {
+  customer_email: string | null;
+  items: { sku: string; quantity: number }[];
+  notes: string[];
+}
+
+export function draftOrder(
+  options: Pick<OrderFormOptions, "customers" | "products">,
+  input: { customer?: string; items?: { sku: string; quantity: number }[] },
+): OrderDraft {
+  const notes: string[] = [];
+  let customer_email: string | null = null;
+  if (input.customer) {
+    const wanted = input.customer.trim().toLowerCase();
+    const byEmail = options.customers.find((c) => c.email === wanted);
+    const byName = options.customers.filter((c) => c.name.toLowerCase().includes(wanted));
+    if (byEmail) customer_email = byEmail.email;
+    else if (byName.length === 1) customer_email = byName[0]!.email;
+    else if (byName.length > 1) notes.push(`Several customers match "${input.customer}"; pick one.`);
+    else notes.push(`No customer matches "${input.customer}"; pick one from the list.`);
+  }
+  const known = new Set(options.products.map((p) => p.sku));
+  const quantities = new Map<string, number>();
+  for (const item of input.items ?? []) {
+    const sku = item.sku.trim().toUpperCase();
+    if (!known.has(sku)) {
+      notes.push(`${sku} is not in your catalog; pick the product from the list.`);
+      continue;
+    }
+    // The same SKU twice becomes one line, as create_order requires.
+    quantities.set(sku, (quantities.get(sku) ?? 0) + item.quantity);
+  }
+  const items = [...quantities].map(([sku, quantity]) => ({ sku, quantity }));
+  return { customer_email, items, notes };
 }
 
 export async function orderFormOptions(tenant: TenantRoute): Promise<OrderFormOptions> {

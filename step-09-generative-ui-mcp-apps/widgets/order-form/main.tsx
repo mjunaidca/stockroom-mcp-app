@@ -1,7 +1,8 @@
-// OrderForm: the screen open_order_form shows in the chat (Step 09, prompt 5).
+// OrderForm: the screen prepare_order shows in the chat (Step 09, prompt 5).
 //
-// open_order_form only READ the company's customers and products to fill the
-// dropdowns. The write happens here, when the person presses Submit: the form
+// prepare_order only READ the company's customers and products to fill the
+// dropdowns, and pre-filled what the model already knew (draft), matched on
+// the server against this company's own lists. The write happens here, when the person presses Submit: the form
 // calls create_order THROUGH THE HOST (app.callServerTool). The host sends it
 // over the user's own signed-in connection, so our server checks the token,
 // the company and the role exactly as for a call from the model, and
@@ -22,7 +23,8 @@ import { pkr, textOf } from "../shared/format";
 
 type Customer = { email: string; name: string; city: string };
 type Product = { sku: string; name: string; list_price: number };
-type Options = { customers: Customer[]; products: Product[]; truncated: boolean };
+type Draft = { customer_email: string | null; items: { sku: string; quantity: number }[]; notes: string[] };
+type Options = { customers: Customer[]; products: Product[]; truncated: boolean; draft?: Draft };
 type Line = { sku: string; quantity: number };
 type Created = {
   order_number: string;
@@ -57,10 +59,11 @@ function OrderForm() {
   const [problem, setProblem] = useState<string | null>(null);
   const [created, setCreated] = useState<Created | null>(null);
 
-  // A fresh form whenever the model opens it again.
+  // A fresh form, pre-filled from the draft, whenever the model opens it.
   useEffect(() => {
-    setCustomer("");
-    setLines([{ sku: "", quantity: 1 }]);
+    const draft = result ? optionsFrom(result)?.draft : undefined;
+    setCustomer(draft?.customer_email ?? "");
+    setLines(draft?.items.length ? draft.items.map((i) => ({ ...i })) : [{ sku: "", quantity: 1 }]);
     setCreated(null);
     setProblem(null);
   }, [result]);
@@ -141,6 +144,13 @@ function OrderForm() {
 
   return (
     <form className="space-y-3 p-3" onSubmit={submit}>
+      {options.draft && options.draft.notes.length > 0 && (
+        <ul className="m-0 list-none space-y-0.5 rounded-md border p-2 text-muted-foreground">
+          {options.draft.notes.map((n) => (
+            <li key={n}>{n}</li>
+          ))}
+        </ul>
+      )}
       <label className="block space-y-1">
         <span className="font-medium">Customer</span>
         <select className={`${field} w-full`} value={customer} onChange={(e) => setCustomer(e.target.value)} required>

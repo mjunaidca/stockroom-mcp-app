@@ -14,7 +14,7 @@ import {
   type Comparison,
   type Question,
 } from "./sales";
-import { createOrder, FORM_OPTION_LIMIT, listOrders, orderFormOptions, salesSummary, SUMMARY_GROUPS, type SummaryGroup } from "./orders";
+import { createOrder, draftOrder, FORM_OPTION_LIMIT, listOrders, orderFormOptions, salesSummary, SUMMARY_GROUPS, type SummaryGroup } from "./orders";
 import { describeDbError } from "./db";
 import { embedderFor, EmbeddingError } from "./embed";
 import { findProducts, searchPolicies } from "./search";
@@ -161,7 +161,11 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
         questionList +
         "\nAmounts are in Pakistani rupees (PKR) and revenue uses the price actually charged on each order. " +
         "Use from and to (YYYY-MM-DD, both inclusive) to limit the period, and limit for how many rows to return. " +
-        "If the user's question isn't one of these, say so instead of guessing; this tool never runs other queries.",
+        "If the user's question isn't one of these, say so instead of guessing; this tool never runs other queries. " +
+        // Step 09: three of the ten questions are also get_sales_summary's
+        // groupings, which come with a chart. Point the model there, so the
+        // user gets the screen; this tool stays for the other seven.
+        "For revenue by month, best-selling products or biggest customers, prefer get_sales_summary: it gives the same numbers plus totals, and shows a chart where the chat can draw one.",
       inputSchema: z.object({
         question: z.enum(QUESTIONS).describe("Which question to answer. See the list in the tool description."),
         from: isoDate.optional().describe("First day to include, YYYY-MM-DD. Leave out for no lower bound."),
@@ -240,7 +244,7 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
   // same for every company: it holds no data. The data arrives later, from
   // the tool's result, which ran under this caller's company.
   for (const w of widgets) {
-    registerAppResource(server, `Stockroom ${w.name}`, w.uri, { description: `Stockroom's ${w.name} screen for the chat.` }, async () => ({
+    registerAppResource(server, w.title, w.uri, { description: w.description }, async () => ({
       contents: [{ uri: w.uri, mimeType: RESOURCE_MIME_TYPE, text: w.html }],
     }));
   }
@@ -257,7 +261,10 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
         "Lists the user's company's sales orders, newest first, one page at a time: order number, date, customer, city, number of lines, units and total (PKR). " +
         "Filter by period (from, to: YYYY-MM-DD, inclusive), by customer (part of the name, or the exact email) and by product (part of the name, or the exact SKU). " +
         "total_matching says how many orders match in all. If next_cursor is not null, more orders exist: call again with the SAME filters and cursor set to next_cursor for the next page. " +
-        "Show the user a page and ask before fetching many more. For totals, use get_sales_summary instead of paging through everything.",
+        "Show the user a page and ask before fetching many more. For totals, use get_sales_summary instead of paging through everything. " +
+        // Step 09: what the user sees, and when this is the right screen.
+        "Use it when the user wants to SEE individual orders ('show me this week's orders', 'orders from Khyber Traders', 'which orders had OIL-CAN-5'). " +
+        "Where the chat can draw screens, the page appears as a sortable orders table the user can page through themselves, so don't repeat every row in your reply; summarize what stands out.",
       inputSchema: z.object({
         from: isoDate.optional().describe("First order date to include, YYYY-MM-DD."),
         to: isoDate.optional().describe("Last order date to include, YYYY-MM-DD."),
@@ -312,7 +319,10 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
       description:
         "Totals for the user's company's sales over a period: number of orders, revenue and average order value, plus revenue broken down by month, by product or by customer (group_by). " +
         "Use it for questions like 'how did we do this quarter', 'what sold best in March' or 'who are our biggest customers'. " +
-        "Amounts are in PKR at the prices actually charged. from and to are YYYY-MM-DD, inclusive; leave them out for all time.",
+        "Amounts are in PKR at the prices actually charged. from and to are YYYY-MM-DD, inclusive; leave them out for all time. " +
+        // Step 09: the chart.
+        "Use it when the user wants totals, trends or rankings rather than individual orders ('chart our sales by month', 'how is revenue trending', 'top 5 products this year'). " +
+        "Where the chat can draw screens, the result appears as a chart (monthly columns, or ranked bars for products and customers) with the totals above it, so give the headline and what stands out rather than reading every number.",
       inputSchema: z.object({
         group_by: z.enum(SUMMARY_GROUPS).default("month").describe("month (calendar months, oldest first), product (best sellers first) or customer (biggest first)."),
         from: isoDate.optional().describe("First day to include, YYYY-MM-DD."),
@@ -355,39 +365,64 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
     },
   );
 
-  // Step 09: the order form. A widget appears AFTER a tool runs, so an empty
-  // form needs a tool of its own (Muhammad's pick 4A): this one only reads
-  // the company's customers and products for the form's dropdowns. The write
-  // happens later, when the person presses Submit and the form calls
-  // create_order through the host, which checks the company and role again.
+  // Step 09: the order form. A widget appears AFTER a tool runs, so a
+  // review-before-writing step needs two tools: this one PROPOSES (read-only:
+  // it reads the company's customers and products and pre-fills what the
+  // model already knows), and create_order WRITES, called by the form when
+  // the person presses Record, through the host, which checks the company
+  // and role again. Normal, fully specified orders skip the form and go
+  // straight to create_order (Muhammad's choice: no human step for every
+  // order; DISCUSSION.md).
   registerAppTool(
     server,
-    "open_order_form",
+    "prepare_order",
     {
-      title: "Open the order form",
+      title: "Prepare an order for review",
       description:
-        "Shows an order-entry form in the chat, where the user picks a customer and products from their company's own lists, sets quantities and submits. " +
-        "Use it when the user wants to enter or record an order themselves, or asks for the order form. It records nothing by itself: the user's Submit in the form calls create_order. " +
-        "If the user has already given the customer and every product and quantity, call create_order directly instead.",
-      inputSchema: z.object({}),
+        "Shows an order form in the chat, pre-filled with whatever is already known (customer, products, quantities), for the user to complete or check and then record with one click. " +
+        "Use it when the user wants to enter an order but some details are missing ('I want to place an order', 'new order for Khyber Traders'), or asks to review or see the order before it is recorded. " +
+        "Pass what you know: customer (their email or part of their name) and items (SKU and quantity); leave out what you don't. It records nothing itself: the form's Record button calls create_order. " +
+        "If the user has given the customer and every product and quantity and hasn't asked to review, call create_order directly instead. " +
+        "If the user says no form appeared (some chats can't draw screens), ask for the missing details in chat and call create_order.",
+      inputSchema: z.object({
+        customer: z.string().trim().min(2).max(120).optional().describe("The customer's exact email, or part of their name, if the user said."),
+        items: z
+          .array(
+            z.object({
+              sku: z.string().trim().toUpperCase().regex(/^[A-Z0-9][A-Z0-9-]{1,39}$/, "A SKU is letters, digits and dashes, such as OIL-CAN-5.").describe("The product's SKU."),
+              quantity: z.number().int().min(1).max(100000).describe("Units, 1 to 100000."),
+            }),
+          )
+          .max(25)
+          .optional()
+          .describe("Products and quantities the user already gave, up to 25."),
+      }),
       outputSchema: z.object({
         customers: z.array(z.object({ email: z.string(), name: z.string(), city: z.string() })),
         products: z.array(z.object({ sku: z.string(), name: z.string(), list_price: z.number().describe("Today's price, PKR.") })),
         truncated: z.boolean().describe(`True if the company has more than ${FORM_OPTION_LIMIT} customers or products; the form shows the first ones by name.`),
+        draft: z.object({
+          customer_email: z.string().nullable().describe("The pre-selected customer, or null."),
+          items: z.array(z.object({ sku: z.string(), quantity: z.number() })).describe("The pre-filled lines."),
+          notes: z.array(z.string()).describe("What could not be pre-filled, and why."),
+        }),
       }),
       annotations: readOnly,
       _meta: { ui: { resourceUri: widget("order-form").uri } },
     },
-    async () => {
+    async ({ customer, items }) => {
       try {
         const options = await orderFormOptions(tenant);
+        const draft = draftOrder(options, { customer, items });
+        const filled = [draft.customer_email ? "the customer" : null, draft.items.length ? `${draft.items.length} product line(s)` : null].filter(Boolean);
         const text =
-          `The order form is open, with ${options.customers.length} customers and ${options.products.length} products to choose from. ` +
-          "Nothing is recorded until the user presses Submit in the form." +
+          `The order form is open${filled.length ? `, pre-filled with ${filled.join(" and ")}` : ""}, with ${options.customers.length} customers and ${options.products.length} products to choose from. ` +
+          "Nothing is recorded until the user presses Record in the form." +
+          (draft.notes.length ? `\nNot pre-filled: ${draft.notes.join(" ")}` : "") +
           (options.truncated ? ` Only the first ${FORM_OPTION_LIMIT} by name are listed; for others, take the order in chat and call create_order.` : "");
-        return { content: [{ type: "text", text }], structuredContent: { ...options } };
+        return { content: [{ type: "text", text }], structuredContent: { ...options, draft } };
       } catch (error) {
-        return databaseUnavailable("open_order_form", tenant, error);
+        return databaseUnavailable("prepare_order", tenant, error);
       }
     },
   );
@@ -400,6 +435,7 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
         "Records a new sales order for the user's company: one existing customer (by email) and one or more lines of existing products (by SKU) with quantities. " +
         "Each line is charged today's list price, and the whole order is saved or nothing is. Returns the new order number, lines and total (PKR). " +
         "Confirm the customer, products and quantities with the user before calling. It cannot create customers or products. " +
+        "Use it directly for a normal order the user has fully specified. If details are missing, or the user asks to review the order first, call prepare_order instead: it shows the order in a form, pre-filled, for one-click recording. " +
         "If the same order (customer, date and lines) was recorded in the last 10 minutes, it returns that order with duplicate: true instead of adding a second one; set allow_duplicate only if the user really wants two identical orders.",
       inputSchema: z.object({
         customer_email: z.string().trim().toLowerCase().email().max(254).describe("The existing customer's email, such as orders@alnoor-mart.pk."),

@@ -37,7 +37,7 @@ describe("tools/list", () => {
       "list_company_members",
       "list_my_companies",
       "list_orders",
-      "open_order_form",
+      "prepare_order",
       "remove_member",
       "remove_policy_document",
       "search_sales_policy",

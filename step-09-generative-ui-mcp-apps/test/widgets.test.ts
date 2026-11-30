@@ -48,10 +48,10 @@ describe("MCP Apps wiring", () => {
     expect(listOrders._meta?.ui?.resourceUri).toBe(widget("orders-table").uri);
   });
 
-  it("get_sales_summary names the SalesChart and open_order_form the OrderForm", async () => {
+  it("get_sales_summary names the SalesChart and prepare_order the OrderForm", async () => {
     const tools = (await rpc<{ tools: (Tool & { annotations?: { readOnlyHint?: boolean } })[] }>("tools/list", {}, alpha)).result!.tools;
     expect(tools.find((t) => t.name === "get_sales_summary")!._meta?.ui?.resourceUri).toBe(widget("sales-chart").uri);
-    const form = tools.find((t) => t.name === "open_order_form")!;
+    const form = tools.find((t) => t.name === "prepare_order")!;
     expect(form._meta?.ui?.resourceUri).toBe(widget("order-form").uri);
     // Opening the form must be harmless: the write is create_order, on Submit.
     expect(form.annotations?.readOnlyHint).toBe(true);
@@ -95,20 +95,20 @@ describe("MCP Apps wiring", () => {
   });
 
   it("fills the order form with the caller's own customers and products only", async () => {
-    const mine = (await callTool("open_order_form", {}, alpha)).result!;
+    const mine = (await callTool("prepare_order", {}, alpha)).result!;
     const opts = mine.structuredContent as { customers: { email: string }[]; products: { sku: string }[]; truncated: boolean };
     expect(opts.customers.length).toBeGreaterThan(0);
     expect(opts.products.length).toBeGreaterThan(0);
     expect(opts.truncated).toBe(false);
-    const theirs = (await callTool("open_order_form", {}, beta)).result!;
-    expect(theirs.structuredContent).toEqual({ customers: [], products: [], truncated: false });
+    const theirs = (await callTool("prepare_order", {}, beta)).result!;
+    expect(theirs.structuredContent).toMatchObject({ customers: [], products: [], truncated: false });
   });
 
   // What the form's Submit sends is an ordinary create_order call, checked
   // under the caller's company: alpha's customer and SKU work for alpha, and
   // the same arguments from beta are refused without saying they exist.
   it("records what the form submits, and only for the caller's company", async () => {
-    const opts = (await callTool("open_order_form", {}, alpha)).result!.structuredContent as {
+    const opts = (await callTool("prepare_order", {}, alpha)).result!.structuredContent as {
       customers: { email: string }[];
       products: { sku: string }[];
     };
@@ -119,5 +119,33 @@ describe("MCP Apps wiring", () => {
     const refused = (await callTool("create_order", args, beta)).result!;
     expect(refused.isError).toBe(true);
     expect(refused.content[0]!.text).toContain("No customer with the email");
+  });
+
+  // The pre-fill: what the model knows is matched only against the caller's
+  // own lists. Alpha's customer and SKU pre-fill for alpha; the very same
+  // words from beta pre-fill nothing, and the notes don't reveal that they
+  // exist elsewhere.
+  it("pre-fills only from the caller's own customers and products", async () => {
+    const opts = (await callTool("prepare_order", {}, alpha)).result!.structuredContent as {
+      customers: { email: string; name: string }[];
+      products: { sku: string }[];
+    };
+    const ask = {
+      customer: opts.customers[0]!.name,
+      items: [
+        { sku: opts.products[0]!.sku, quantity: 3 },
+        { sku: opts.products[0]!.sku, quantity: 2 },
+        { sku: "NOPE-1", quantity: 1 },
+      ],
+    };
+    const mine = (await callTool("prepare_order", ask, alpha)).result!.structuredContent as { draft: { customer_email: string | null; items: unknown[]; notes: string[] } };
+    expect(mine.draft.customer_email).toBe(opts.customers[0]!.email);
+    expect(mine.draft.items).toEqual([{ sku: opts.products[0]!.sku, quantity: 5 }]);
+    expect(mine.draft.notes).toEqual(["NOPE-1 is not in your catalog; pick the product from the list."]);
+    const theirs = (await callTool("prepare_order", ask, beta)).result!.structuredContent as { draft: { customer_email: string | null; items: unknown[]; notes: string[] } };
+    expect(theirs.draft.customer_email).toBeNull();
+    expect(theirs.draft.items).toEqual([]);
+    expect(theirs.draft.notes[0]).toContain("No customer matches");
+    expect(JSON.stringify(theirs)).not.toContain(opts.customers[0]!.email);
   });
 });
