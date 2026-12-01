@@ -1,0 +1,224 @@
+# Step 19 (same pipeline as step 18). One trunk (main), the same commit promoted:
+#
+#   every push        test            380+ tests (cross-tenant suite included), retrieval set
+#   push to main      deploy-staging  only if test passed; then a live check of staging
+#   push to main      eval            if a tool's wording changed since it was last measured:
+#                                     runs the eval in CI when EVAL_IN_CI=true, otherwise
+#                                     fails until a laptop report for that wording is committed
+#   push to main      deploy-production  waits for Muhammad's Approve (GitHub environment
+#                                        "production"), only if staging is green and the eval
+#                                        passed or was not needed; then a live check
+#
+# Decisions and reasons: step-18-deploy-and-test/DISCUSSION.md (prompt 4).
+# Runs only in this fork (learner-owned file).
+name: step-19
+
+on:
+  push:
+    paths: ["step-19-generative-ui-dashboard/**", ".github/workflows/step-19.yml"]
+  pull_request:
+    paths: ["step-19-generative-ui-dashboard/**", ".github/workflows/step-19.yml"]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: step-19-generative-ui-dashboard
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      # Postgres 17 with pgvector, the same major versions as the laptop.
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          # Like the laptop: connections are trusted, so the connector role
+          # needs no password (the tests never use a real one).
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TEST_OWNER_URL: postgres://postgres@localhost:5432/stockroom_step19_test
+      TEST_OWNER_URL_INDUS: postgres://postgres@localhost:5432/stockroom_step19_indus_test
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-19-generative-ui-dashboard/package-lock.json
+      - run: npm ci
+      - name: Create the two test databases
+        run: |
+          psql postgres://postgres@localhost:5432/postgres -c "CREATE DATABASE stockroom_step19_test"
+          psql postgres://postgres@localhost:5432/postgres -c "CREATE DATABASE stockroom_step19_indus_test"
+      - name: Tests (includes the cross-tenant suite and the tool contract)
+        run: npm test
+      - name: Retrieval question set (recorded bge-m3 vectors)
+        run: npm run eval:retrieval
+
+  # Staging always runs the latest green main. No approval: staging holds
+  # only demo companies, and its own D1, Neon project, queues and secrets.
+  deploy-staging:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+      url: https://stockroom-mcp-staging.mjunaidca.workers.dev/mcp
+    # One deploy at a time per environment; a newer push waits, never cancels
+    # a deploy halfway.
+    concurrency: { group: deploy-staging, cancel-in-progress: false }
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-19-generative-ui-dashboard/package-lock.json
+      - run: npm ci
+      # Secrets are NOT sent: they were set once and stay with the Worker
+      # (a deploy never deletes them). The message names the commit, so the
+      # Cloudflare dashboard's version list says what each version is.
+      - name: Deploy staging
+        run: CLOUDFLARE_ENV=staging npm run build && npx wrangler deploy --message "ci ${GITHUB_SHA::7}"
+      - name: Live check (staging)
+        run: node scripts/smoke.ts https://stockroom-mcp-staging.mjunaidca.workers.dev
+
+  # The behavioural eval, only when the tool wording changed (the contract
+  # fingerprint, evals/needs-eval.ts). It runs against a throwaway LOCAL
+  # server in this job, on the same migrations and demo data, signed in
+  # through the real OAuth flow without a browser (evals/ci-signin.ts), with
+  # Claude Code on Muhammad's subscription (CLAUDE_CODE_OAUTH_TOKEN, made with
+  # `claude setup-token`). Not against staging: its data must not drift, and
+  # its writes must be harmless.
+  eval:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: eval
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      # The local server's AI binding is remote (bge-m3 on Workers AI), so
+      # wrangler needs an account and token here too; embed.ts uses the same.
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      WORKERS_AI_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      WORKERS_AI_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Was this wording already measured?
+        id: check
+        run: node evals/needs-eval.ts
+      # CI remembers its own passing runs by fingerprint.
+      - name: Passed in CI before?
+        id: cache
+        if: steps.check.outputs.needed == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: step-19-generative-ui-dashboard/evals/results
+          key: eval-pass-${{ steps.check.outputs.contract }}
+          lookup-only: true
+      # The CI run is behind a switch: repository variable EVAL_IN_CI=true
+      # (Settings > Secrets and variables > Actions > Variables). Off by
+      # default since 2026-12-01 (Muhammad: the CI Claude Code token could not
+      # be set up yet). Off, the job is an EVIDENCE gate: unmeasured wording
+      # fails here, and the fix is to run `npm run evals` on the laptop and
+      # commit the report (it carries the fingerprint).
+      - id: run
+        run: |
+          pending=${{ steps.check.outputs.needed == 'true' && steps.cache.outputs.cache-hit != 'true' }}
+          if [ "$pending" = "true" ] && [ "${{ vars.EVAL_IN_CI }}" != "true" ]; then
+            echo "::error::Tool wording ${{ steps.check.outputs.contract }} has not been measured. Run 'npm run evals' on the laptop and commit the report in evals/results/ (or set EVAL_IN_CI=true)."
+            exit 1
+          fi
+          echo "eval=$pending" >> "$GITHUB_OUTPUT"
+      - if: steps.run.outputs.eval == 'true'
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-19-generative-ui-dashboard/package-lock.json
+      - name: Set up the local server (databases, auth, demo data)
+        if: steps.run.outputs.eval == 'true'
+        run: |
+          npm ci
+          npm install -g @anthropic-ai/claude-code
+          psql postgres://postgres@localhost:5432/postgres -c "CREATE DATABASE stockroom_step19_dev"
+          psql postgres://postgres@localhost:5432/postgres -c "CREATE DATABASE stockroom_step19_indus_dev"
+          printf 'OWNER_DATABASE_URL=postgres://postgres@localhost:5432/stockroom_step19_dev\nOWNER_DATABASE_URL_INDUS=postgres://postgres@localhost:5432/stockroom_step19_indus_dev\n' > .env
+          # Throwaway keys for this job's server only; it dies with the job.
+          printf 'BETTER_AUTH_URL=http://localhost:8787\nBETTER_AUTH_SECRET=%s\nCONFIRM_KEY=%s\nWEBHOOK_SEAL_KEY=%s\n' \
+            "$(openssl rand -base64 32)" "$(openssl rand -base64 48)" "$(openssl rand -base64 48)" > .dev.vars
+          npm run db:migrate:all && npm run db:app-role && npm run db:migrate:local
+          (npm run dev > dev.log 2>&1 &)
+          for i in $(seq 1 60); do curl -sf -o /dev/null http://localhost:8787/.well-known/oauth-protected-resource/mcp && break; sleep 2; done
+          OUT=$(node evals/ci-signin.ts)
+          ORG=$(node -e 'console.log(JSON.parse(process.argv[1]).orgId)' "$OUT")
+          echo "MCP_CONFIG=$(node -e 'console.log(JSON.parse(process.argv[1]).config)' "$OUT")" >> "$GITHUB_ENV"
+          npm run db:seed -- "$ORG"
+          npm run embed -- "$ORG" --policies alpha
+      - name: Behavioural eval (30 cases, 3 runs each, must all pass)
+        if: steps.run.outputs.eval == 'true'
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: node evals/run.ts --mcp-config "$MCP_CONFIG"
+      - name: Keep the report
+        if: always() && steps.run.outputs.eval == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-report
+          path: |
+            step-19-generative-ui-dashboard/evals/results/
+            step-19-generative-ui-dashboard/dev.log
+      - name: Remember this wording passed
+        if: success() && steps.run.outputs.eval == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: step-19-generative-ui-dashboard/evals/results
+          key: eval-pass-${{ steps.check.outputs.contract }}
+
+  deploy-production:
+    needs: [deploy-staging, eval]
+    runs-on: ubuntu-latest
+    # The "production" environment requires Muhammad's approval in GitHub
+    # before this job starts. That button is the release decision.
+    environment:
+      name: production
+      url: https://stockroom-mcp.mjunaidca.workers.dev/mcp
+    concurrency: { group: deploy-production, cancel-in-progress: false }
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-19-generative-ui-dashboard/package-lock.json
+      - run: npm ci
+      - name: Deploy production
+        run: npm run build && npx wrangler deploy --message "ci ${GITHUB_SHA::7}"
+      - name: Live check (production)
+        run: node scripts/smoke.ts https://stockroom-mcp.mjunaidca.workers.dev

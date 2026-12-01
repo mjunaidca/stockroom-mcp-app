@@ -1,0 +1,15 @@
+# Copy to .dev.vars (git ignores it) for `npm run dev`. These are the Worker's
+# own settings; the deployed Worker gets them with `npx wrangler secret put`.
+# Generate a secret with: npx auth secret   (or: openssl rand -base64 32)
+BETTER_AUTH_SECRET=replace-with-a-long-random-string
+BETTER_AUTH_URL=http://localhost:8787
+# No database address here: the Worker reaches Postgres only through the
+# HYPERDRIVE binding (wrangler.jsonc), as the stockroom_app role. The owner's
+# address lives in .env, for the db scripts, and never reaches the Worker.
+# Step 16: seals the confirmation a destructive tool asks for (src/confirm.ts).
+# At least 32 bytes. Its own secret, used for nothing else, so rotating it only
+# cancels confirmations from the last 5 minutes. Generate: openssl rand -base64 48
+CONFIRM_KEY=replace-with-48-random-bytes-in-base64
+# Step 16: seals the webhook secrets clients give us (src/webhooks.ts). Its own
+# secret, used for nothing else. Generate: openssl rand -base64 48
+WEBHOOK_SEAL_KEY=replace-with-48-random-bytes-in-base64

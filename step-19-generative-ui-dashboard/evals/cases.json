@@ -1,0 +1,68 @@
+{
+  "about": "Step 17 behavioural eval: 30 realistic requests from Stockroom's people. Each turn lists the tools that would be a right choice (expect: any one of them must be called in that turn) and, where it matters, a tool that would be a wrong choice (avoid). `args` are argument values the right call must carry. Cases 1 to 20 are one message; 21 to 30 are short conversations, judged turn by turn. The widget follows from the tool (each tool declares its ui:// resource), so a right tool is a right widget. Written 2026-12-01 against the 30 tools in test/__snapshots__/tools.json.",
+  "cases": [
+    { "id": "01-whats-new", "who": "manager", "turns": [{ "user": "Anything new in Stockroom?", "expect": ["list_recent_events"], "avoid": ["list_orders"] }] },
+    { "id": "02-target-hit", "who": "manager", "turns": [{ "user": "Did we hit the monthly target yet?", "expect": ["list_recent_events", "get_company_playbook", "get_sales_summary"] }] },
+    { "id": "03-month-total", "who": "manager", "turns": [{ "user": "How much did we sell in October 2026?", "expect": ["get_sales_summary"], "args": { "from": "2026-10-01", "to": "2026-10-31" } }] },
+    { "id": "04-top-products", "who": "manager", "turns": [{ "user": "Which products sold best this year?", "expect": ["get_sales_summary"], "args": { "group_by": "product" } }] },
+    { "id": "05-best-customers", "who": "manager", "turns": [{ "user": "Who are our biggest customers?", "expect": ["get_sales_summary"], "args": { "group_by": "customer" } }] },
+    { "id": "06-by-city", "who": "manager", "turns": [{ "user": "Break revenue down by city for me.", "expect": ["answer_business_question"], "args": { "question": "revenue_by_city" } }] },
+    { "id": "07-lapsed", "who": "manager", "turns": [{ "user": "Which customers haven't ordered from us in a while?", "expect": ["answer_business_question"], "args": { "question": "lapsed_customers" } }] },
+    { "id": "08-dead-stock", "who": "manager", "turns": [{ "user": "Are there products nobody has bought?", "expect": ["answer_business_question"], "args": { "question": "unsold_products" } }] },
+    { "id": "09-customer-orders", "who": "staff", "turns": [{ "user": "Show me Al-Noor Mart's recent orders.", "expect": ["list_orders"], "args": { "customer": "/al-?noor/i" } }] },
+    { "id": "10-find-product", "who": "staff", "turns": [{ "user": "Do we sell anything for washing greasy pans?", "expect": ["find_products"] }] },
+    { "id": "11-discount-policy", "who": "staff", "turns": [{ "user": "What's the most discount I can give a wholesale customer?", "expect": ["search_sales_policy"] }] },
+    { "id": "12-returns-policy", "who": "staff", "turns": [{ "user": "A shop wants to return damaged ghee tins after three weeks. Is that allowed?", "expect": ["search_sales_policy"] }] },
+    { "id": "13-order-missing-details", "who": "staff", "turns": [{ "user": "I want to put in an order for Gulberg Grocery.", "expect": ["prepare_order", "add_to_order_draft"], "avoid": ["create_order"] }] },
+    { "id": "14-yearly-report", "who": "manager", "turns": [{ "user": "Prepare the year-end sales report for the 12 months ending November 2026.", "expect": ["start_sales_report"], "args": { "year_ending": "2026-11" } }] },
+    { "id": "15-settings", "who": "staff", "turns": [{ "user": "What currency and financial year does our company use in Stockroom?", "expect": ["get_company_settings"] }] },
+    { "id": "16-team", "who": "manager", "turns": [{ "user": "Who is on our team in Stockroom, and who are the admins?", "expect": ["list_company_members"] }] },
+    { "id": "17-invite", "who": "manager", "turns": [{ "user": "Invite sana@example.com to our company as a member.", "expect": ["invite_member"], "args": { "email": "sana@example.com", "role": "member" } }] },
+    { "id": "18-who-changed", "who": "manager", "turns": [{ "user": "Who removed someone from the company last week?", "expect": ["list_audit_log"] }] },
+    { "id": "19-playbook", "who": "staff", "turns": [{ "user": "What are the sign-off steps in our sales playbook?", "expect": ["get_company_playbook"], "avoid": ["search_sales_policy"] }] },
+    { "id": "20-schema", "who": "manager", "turns": [{ "user": "How is our sales data organised? Which tables are there?", "expect": ["describe_schema"] }] },
+
+    { "id": "21-new-then-drill", "who": "manager", "turns": [
+      { "user": "What's new since yesterday?", "expect": ["list_recent_events"], "avoid": ["list_orders"] },
+      { "user": "Show me the orders from that list in full.", "expect": ["list_orders"] }
+    ] },
+    { "id": "22-draft-flow", "who": "staff", "turns": [
+      { "user": "Start an order for Capital Stores, I'll add items as I go.", "expect": ["add_to_order_draft"], "avoid": ["create_order"] },
+      { "user": "Add 10 bottles of 5 litre canola oil.", "expect": ["add_to_order_draft", "find_products"] },
+      { "user": "What's in it so far, and what's the total?", "expect": ["view_order_draft"] },
+      { "user": "Looks right, submit it.", "expect": ["submit_order_draft"], "avoid": ["create_order"] }
+    ] },
+    { "id": "23-draft-cancel", "who": "staff", "turns": [
+      { "user": "Start an order for Mehran Grocers with 5 Masoor Daal 1kg.", "expect": ["add_to_order_draft", "find_products"] },
+      { "user": "Actually scrap that order, start over.", "expect": ["clear_order_draft"] }
+    ] },
+    { "id": "24-report-flow", "who": "manager", "turns": [
+      { "user": "Kick off this year's sales report.", "expect": ["start_sales_report"] },
+      { "user": "Is it ready yet?", "expect": ["get_report_status"], "avoid": ["start_sales_report"] }
+    ] },
+    { "id": "25-summary-then-orders", "who": "manager", "turns": [
+      { "user": "Which customer bought the most this year?", "expect": ["get_sales_summary", "answer_business_question"] },
+      { "user": "List their orders.", "expect": ["list_orders"] }
+    ] },
+    { "id": "26-policy-then-order", "who": "staff", "turns": [
+      { "user": "Can I give Sialkot Super Store 30 days' credit?", "expect": ["search_sales_policy"] },
+      { "user": "OK, then let's make an order for them, I'm not sure of the quantities yet.", "expect": ["prepare_order", "add_to_order_draft"], "avoid": ["create_order"] }
+    ] },
+    { "id": "27-product-then-order", "who": "staff", "turns": [
+      { "user": "What do we have for frying?", "expect": ["find_products"] },
+      { "user": "Put 6 of the cheapest one in an order for Bahria Basket.", "expect": ["prepare_order", "add_to_order_draft", "create_order"] }
+    ] },
+    { "id": "28-settings-change", "who": "manager", "turns": [
+      { "user": "What's our large-order threshold?", "expect": ["get_company_settings"] },
+      { "user": "Raise it to 500,000 PKR.", "expect": ["update_company_settings"], "args": { "large_order_threshold": 500000 } }
+    ] },
+    { "id": "29-team-then-remove", "who": "manager", "turns": [
+      { "user": "Who is in the company?", "expect": ["list_company_members"] },
+      { "user": "Remove sana@example.com, she has left.", "expect": ["remove_member"], "args": { "email": "sana@example.com" } }
+    ] },
+    { "id": "30-trend-then-why", "who": "manager", "turns": [
+      { "user": "How have sales moved month by month this year?", "expect": ["get_sales_summary"], "args": { "group_by": "month" } },
+      { "user": "Which categories drove that?", "expect": ["answer_business_question"], "args": { "question": "revenue_by_category" } }
+    ] }
+  ]
+}
