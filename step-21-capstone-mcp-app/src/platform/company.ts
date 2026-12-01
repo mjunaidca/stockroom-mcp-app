@@ -3,7 +3,7 @@
 // takes the company from the verified tenant context, never from tool input.
 import { env } from "cloudflare:workers";
 import { auth } from "./auth/auth";
-import type { Role, TenantContext } from "./tenant";
+import { roleFrom, type Role, type TenantContext } from "./tenant";
 
 export interface CompanyMember {
   name: string;
@@ -50,7 +50,7 @@ export async function listMyCompanies(ctx: TenantContext): Promise<MyCompany[]> 
     .all<{ id: string; name: string; role: string }>();
   return results.map((r) => ({
     name: r.name,
-    role: r.role.split(",").includes("admin") ? "admin" : "member",
+    role: roleFrom(r.role),
     current: r.id === ctx.orgId,
   }));
 }
@@ -58,8 +58,11 @@ export async function listMyCompanies(ctx: TenantContext): Promise<MyCompany[]> 
 // How long an invitation link works: Better Auth's default, 48 hours.
 export const INVITATION_TTL_MS = 48 * 60 * 60 * 1000;
 
+// Owners aren't invited: a company's owner is the person who created it.
+export type InvitableRole = Exclude<Role, "owner">;
+
 export type InviteResult =
-  | { ok: true; email: string; role: Role; acceptUrl: string; expiresAt: string; replacedPending: boolean }
+  | { ok: true; email: string; role: InvitableRole; acceptUrl: string; expiresAt: string; replacedPending: boolean }
   | { ok: false; message: string };
 
 // Creates a Better Auth invitation for ctx's company and returns the link the
@@ -70,7 +73,7 @@ export type InviteResult =
 // Written through Better Auth's own adapter (auth.$context), not raw SQL, so
 // the row has exactly the shape (dates included) its accept endpoint expects.
 // Its createInvitation API needs a browser session, which an MCP call has not.
-export async function inviteMember(ctx: TenantContext, email: string, role: Role): Promise<InviteResult> {
+export async function inviteMember(ctx: TenantContext, email: string, role: InvitableRole): Promise<InviteResult> {
   const normalized = email.trim().toLowerCase();
   const already = await env.DB.prepare(
     `SELECT 1 FROM "member" m JOIN "user" u ON u."id" = m."userId" WHERE m."organizationId" = ? AND lower(u."email") = ?`,
@@ -117,6 +120,10 @@ export async function removeMember(ctx: TenantContext, email: string): Promise<R
     .bind(ctx.orgId, normalized)
     .first<{ memberId: string; role: string; userId: string; name: string }>();
   if (!target) return { ok: false, message: `${normalized} is not a member of this company. Nothing was changed.` };
+  // Step 21 (SPEC.md 2): admins remove members and admins, never an owner.
+  if (roleFrom(target.role) === "owner") {
+    return { ok: false, message: `${normalized} is an owner of this company, and owners can't be removed with this tool. Nothing was changed.` };
+  }
 
   // Review fix (step 20, a race since step 07): the "is this the last
   // admin?" count and the delete used to be two statements, so two admins
@@ -130,7 +137,8 @@ export async function removeMember(ctx: TenantContext, email: string): Promise<R
       WHERE "id" = ? AND "organizationId" = ?
         AND (',' || "role" || ',' NOT LIKE '%,admin,%'
              OR (SELECT count(*) FROM "member" o
-                  WHERE o."organizationId" = ? AND o."id" <> ? AND ',' || o."role" || ',' LIKE '%,admin,%') >= 1)`,
+                  WHERE o."organizationId" = ? AND o."id" <> ?
+                    AND (',' || o."role" || ',' LIKE '%,admin,%' OR ',' || o."role" || ',' LIKE '%,owner,%')) >= 1)`,
   )
     .bind(target.memberId, ctx.orgId, ctx.orgId, target.memberId)
     .run();

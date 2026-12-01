@@ -10,7 +10,21 @@ import type { AuthInfo } from "@modelcontextprotocol/server";
 import { env } from "cloudflare:workers";
 import { ORG_CLAIM } from "./auth/options";
 
-export type Role = "admin" | "member";
+// Step 21: three roles (SPEC.md 2). owner: everything, plus the approval
+// limit, the plan and billing; admin: approvals, settings, suppliers,
+// imports, people; member: day-to-day stock and purchase orders.
+export type Role = "owner" | "admin" | "member";
+const RANK: Record<Role, number> = { member: 1, admin: 2, owner: 3 };
+
+// Is this role at least that one? (An owner is also an admin.)
+export const atLeast = (role: Role, needed: Role): boolean => RANK[role] >= RANK[needed];
+
+// Better Auth stores roles as text (a member can hold several,
+// comma-separated). The highest one counts; anything unknown is a member.
+export function roleFrom(raw: string): Role {
+  const roles = raw.split(",").map((r) => r.trim());
+  return roles.includes("owner") ? "owner" : roles.includes("admin") ? "admin" : "member";
+}
 export type Tier = "shared" | "dedicated";
 
 export interface TenantContext {
@@ -71,9 +85,7 @@ export async function currentTenant(orgId: string, userId: string, requestId: st
   // treated as shared, or an enterprise company with a lost row would have
   // its queries sent to the shared database.
   if (!row.tier) return { ok: false, reason: "no_tenant_record" };
-  // Better Auth stores roles as text (a member can hold several,
-  // comma-separated). Anything other than admin counts as a plain member.
-  const role: Role = row.role.split(",").includes("admin") ? "admin" : "member";
+  const role = roleFrom(row.role);
   return { ok: true, ctx: { orgId, userId, role, tier: row.tier, requestId } };
 }
 

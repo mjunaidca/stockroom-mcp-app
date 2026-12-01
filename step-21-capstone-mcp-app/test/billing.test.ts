@@ -40,7 +40,7 @@ describe("the billing page's API", () => {
     const view = (await res.json()) as { user: { email: string }; companies: { id: string; role: string; account: { plan: string } }[] };
     expect(view.user.email).toBe(admin.email);
     expect(view.companies.map((c) => c.id)).toEqual([admin.orgId]);
-    expect(view.companies[0]).toMatchObject({ role: "admin", account: { plan: "free" } });
+    expect(view.companies[0]).toMatchObject({ role: "owner", account: { plan: "free" } });
   });
 
   it("refuses a POST from another site, even with your cookie", async () => {

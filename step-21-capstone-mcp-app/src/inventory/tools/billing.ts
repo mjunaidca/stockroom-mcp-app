@@ -14,7 +14,7 @@ import { PAID_PLANS, PLANS } from "../../platform/plans";
 import { readAccount } from "../../platform/billing/billing";
 import { billingPageUrl, clientCanOpenUrl, upsellOn } from "../../platform/billing/links";
 import { logEvent, type TenantContext } from "../../platform/tenant";
-import { readOnly, databaseUnavailable } from "../../platform/server";
+import { readOnly, databaseUnavailable, needsRole } from "../../platform/server";
 import { widget } from "../widgets";
 
 export function registerBillingTools(server: McpServer, tenant: TenantContext): void {
@@ -31,7 +31,7 @@ export function registerBillingTools(server: McpServer, tenant: TenantContext): 
         plan_name: z.string(),
         price: z.string(),
         status: z.string().describe("Stripe's subscription status (active, past_due, canceled...), or none for a company that never paid."),
-        billing_url: z.string().nullable().describe("Our billing page, for admins; payment happens on Stripe's page, never in the chat."),
+        billing_url: z.string().nullable().describe("Our billing page, for the owner; payment happens on Stripe's page, never in the chat."),
         can_manage: z.boolean(),
       }),
       annotations: readOnly,
@@ -41,20 +41,20 @@ export function registerBillingTools(server: McpServer, tenant: TenantContext): 
       try {
         const account = await readAccount(tenant.orgId);
         const terms = PLANS[account.plan];
-        const canManage = tenant.role === "admin";
+        const canManage = tenant.role === "owner";
         const view = {
           plan: account.plan,
           plan_name: terms.name,
           price: terms.price,
           status: account.status,
           // Only where upsells are allowed (the listing profile), and only for
-          // an admin, who is the only one the billing page lets act.
+          // the owner, the only one the billing page lets act (SPEC.md 2).
           billing_url: upsellOn() && canManage ? billingPageUrl(tenant.orgId) : null,
           can_manage: canManage,
         };
         const text =
           `${view.plan_name} plan (${view.price})${account.status === "past_due" ? "; the last payment failed and Stripe is retrying" : ""}.` +
-          (view.billing_url ? ` Plans and billing: ${view.billing_url}` : canManage ? "" : " Only a company admin can change the plan.");
+          (view.billing_url ? ` Plans and billing: ${view.billing_url}` : canManage ? "" : " Only the company's owner can change the plan.");
         return { content: [{ type: "text", text }], structuredContent: view };
       } catch (error) {
         return databaseUnavailable("get_my_plan", tenant, error);
@@ -72,7 +72,7 @@ export function registerBillingTools(server: McpServer, tenant: TenantContext): 
       title: "Upgrade the company's plan",
       description:
         "Upgrade plan: gives the user the link to upgrade their company's plan (or to manage or cancel a paid plan). Use it when the user asks to upgrade, subscribe or change their plan. " +
-        "It changes nothing itself: the user pays on Stripe's page in their browser, and the plan changes once Stripe confirms. Only a company admin can complete it. Never ask the user for card details.",
+        "It changes nothing itself: the user pays on Stripe's page in their browser, and the plan changes once Stripe confirms. Only the company's owner can complete it. Never ask the user for card details.",
       inputSchema: z.object({
         plan: z.enum(PAID_PLANS).default("pro").describe("Which plan to open. Default pro."),
       }),
@@ -84,12 +84,7 @@ export function registerBillingTools(server: McpServer, tenant: TenantContext): 
       annotations: readOnly,
     },
     async ({ plan }, ctx) => {
-      if (tenant.role !== "admin") {
-        return {
-          content: [{ type: "text", text: "Only an admin of this company can change its plan. Ask an admin; they can use upgrade_plan or the billing page." }],
-          isError: true,
-        };
-      }
+      if (tenant.role !== "owner") return needsRole("owner", "change the company's plan", tenant.role);
       const url = billingPageUrl(tenant.orgId, plan);
       const message = `Upgrade to ${PLANS[plan].name} (${PLANS[plan].price}). The billing page opens in your browser; you pay on Stripe's page, and the plan changes as soon as Stripe confirms.`;
       // Round 2 (the client calls again after the person opened, declined

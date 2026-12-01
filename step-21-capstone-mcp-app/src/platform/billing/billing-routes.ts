@@ -20,7 +20,7 @@ import { env } from "cloudflare:workers";
 import { auth, membershipsOf } from "../auth/auth";
 import { BillingError, FREE_ACCOUNT, handleStripeWebhook, openPortal, readAccount, startCheckout, type BillingAccount } from "./billing";
 import { PAID_PLANS, PLANS } from "../plans";
-import { requestIdFor } from "../tenant";
+import { requestIdFor, roleFrom, type Role } from "../tenant";
 
 const CheckoutBody = z.object({ company: z.string().min(1).max(100), plan: z.enum(PAID_PLANS) });
 const PortalBody = z.object({ company: z.string().min(1).max(100) });
@@ -72,7 +72,7 @@ function sameOrigin(request: Request): boolean {
 export interface CompanyView {
   id: string;
   name: string;
-  role: "admin" | "member";
+  role: Role;
   account: BillingAccount;
   limits: (typeof PLANS)[keyof typeof PLANS];
 }
@@ -91,7 +91,7 @@ async function accountView(userId: string, email: string, name: string) {
   const companies: CompanyView[] = await Promise.all(
     memberships.map(async (m) => {
       const account = await readAccount(m.organizationId).catch(() => FREE_ACCOUNT);
-      const role: "admin" | "member" = m.role.split(",").includes("admin") ? "admin" : "member";
+      const role = roleFrom(m.role);
       return {
         id: m.organizationId,
         name: names.get(m.organizationId) ?? "Company",

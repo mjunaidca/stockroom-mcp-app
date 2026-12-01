@@ -8,9 +8,9 @@ import { z } from "zod";
 import { inviteMember, listCompanyMembers, MEMBER_LIST_LIMIT, removeMember } from "../../platform/company";
 import { updateSettings, type CompanySettings } from "../../platform/settings";
 import { confirmFirst, confirmFields, type Sealed } from "../../platform/confirm";
-import { readOnly, databaseUnavailable, adminOnly } from "../../platform/server";
+import { readOnly, databaseUnavailable, adminOnly, needsRole } from "../../platform/server";
 import { fence } from "../../platform/untrusted";
-import { logEvent, type TenantContext } from "../../platform/tenant";
+import { atLeast, logEvent, type TenantContext } from "../../platform/tenant";
 
 export function registerCompanyTools(server: McpServer, tenant: TenantContext, confirmations: RequestStateCodec<Sealed>): void {
   // Admin only. The role comes from the member table on this very request
@@ -20,7 +20,7 @@ export function registerCompanyTools(server: McpServer, tenant: TenantContext, c
     {
       title: "List company members",
       description:
-        "Lists the people in the user's company (the one they connected with), with each person's name, email, role (admin or member) and when they joined. " +
+        "Lists the people in the user's company (the one they connected with), with each person's name, email, role (owner, admin or member) and when they joined. " +
         `Only company admins may use it; for anyone else it returns a permission error. Shows at most ${MEMBER_LIST_LIMIT} people.`,
       inputSchema: z.object({}),
       outputSchema: z.object({
@@ -28,7 +28,7 @@ export function registerCompanyTools(server: McpServer, tenant: TenantContext, c
           z.object({
             name: z.string().describe("The person's name."),
             email: z.string().describe("The person's email address."),
-            role: z.string().describe("Their role in the company: admin or member."),
+            role: z.string().describe("Their role in the company: owner, admin or member."),
             joinedAt: z.string().describe("When they joined the company, in ISO 8601 (UTC)."),
           }),
         ),
@@ -36,19 +36,7 @@ export function registerCompanyTools(server: McpServer, tenant: TenantContext, c
       annotations: readOnly,
     },
     async () => {
-      if (tenant.role !== "admin") {
-        // The MCP version of HTTP 403: the caller is known, but not allowed.
-        // A tool error (not a protocol error) so the model can explain it.
-        return {
-          content: [
-            {
-              type: "text",
-              text: "Permission denied (403): only company admins can list members, and your role in this company is member. Ask an admin of your company.",
-            },
-          ],
-          isError: true,
-        };
-      }
+      if (!atLeast(tenant.role, "admin")) return adminOnly("list members", tenant.role);
       let members: Awaited<ReturnType<typeof listCompanyMembers>>;
       try {
         members = await listCompanyMembers(tenant.orgId);
@@ -91,7 +79,7 @@ export function registerCompanyTools(server: McpServer, tenant: TenantContext, c
       title: "Change company settings",
       description:
         "Company settings: changes the approval limit for purchase orders, the limits on stock adjustments staff may make alone, the currency or the first month of the financial year. " +
-        "Admins only; a member gets a permission error. Give only the fields to change. " +
+        "Only the company's owner may change them; anyone else gets a permission error. Give only the fields to change. " +
         "The server asks the user for a yes before saving; pass confirmation_code only if a previous answer gave you one. Returns all the settings after the change.",
       inputSchema: z.object({
         currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/, "Use a three-letter ISO 4217 code, such as USD.").optional().describe("New currency code, such as USD."),
@@ -108,7 +96,7 @@ export function registerCompanyTools(server: McpServer, tenant: TenantContext, c
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
     async ({ confirmation_code, confirm_text, ...change }, ctx) => {
-      if (tenant.role !== "admin") return adminOnly("change company settings");
+      if (tenant.role !== "owner") return needsRole("owner", "change company settings", tenant.role);
       const given = Object.entries(change).filter(([, v]) => v !== undefined);
       if (!given.length) {
         return {
@@ -152,7 +140,7 @@ export function registerCompanyTools(server: McpServer, tenant: TenantContext, c
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     async ({ email, role }) => {
-      if (tenant.role !== "admin") return adminOnly("invite people");
+      if (!atLeast(tenant.role, "admin")) return adminOnly("invite people", tenant.role);
       try {
         const result = await inviteMember(tenant, email, role);
         if (!result.ok) return { content: [{ type: "text", text: result.message }], isError: true };
@@ -189,7 +177,7 @@ export function registerCompanyTools(server: McpServer, tenant: TenantContext, c
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
     async ({ email, confirmation_code, confirm_text }, ctx) => {
-      if (tenant.role !== "admin") return adminOnly("remove people");
+      if (!atLeast(tenant.role, "admin")) return adminOnly("remove people", tenant.role);
       // The email only, never the person's display name: anyone can choose
       // that name, so it has no place in a question about removing them.
       const decision = await confirmFirst(ctx, tenant, confirmations, "remove_member", { email }, { confirmation_code, confirm_text }, {

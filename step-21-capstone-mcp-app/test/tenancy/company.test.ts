@@ -122,10 +122,27 @@ describe("invite, accept, remove", () => {
     expect(reply.result?.content[0]?.text).toContain("already a member");
   });
 
-  it("an admin can't remove the company's only admin", async () => {
+  it("nobody removes the company's owner with the tool (SPEC.md 2: admins remove members, not owners)", async () => {
     const reply = await callConfirmed("remove_member", { email: admin.email }, admin);
     expect(reply.result?.isError).toBe(true);
-    expect(reply.result?.content[0]?.text).toContain("only admin");
+    expect(reply.result?.content[0]?.text).toContain("is an owner of this company");
+    const second = await joinCompany(await newUser("co-second-admin"), admin.orgId, "admin");
+    const byAdmin = await callConfirmed("remove_member", { email: admin.email }, second);
+    expect(byAdmin.result?.content[0]?.text).toContain("is an owner of this company");
+    expect(await status(admin)).toBe(200);
+  });
+
+  it("the creator of a company is its owner; only the owner changes settings, an admin is refused", async () => {
+    const second = await joinCompany(await newUser("co-settings-admin"), admin.orgId, "admin");
+    const refused = await callConfirmed("update_company_settings", { approval_limit: 1 }, second);
+    expect(refused.result?.content[0]?.text).toBe("Permission denied (403): only the company's owner can change company settings, and your role in this company is admin. Ask the owner of your company.");
+    const members = (await callTool("list_company_members", {}, admin)).result?.structuredContent?.members as { email: string; role: string }[];
+    expect(members.find((m) => m.email === admin.email)?.role).toBe("owner");
+  });
+
+  it("the last admin besides the owner can still be removed: the owner remains", async () => {
+    const lastAdmin = await joinCompany(await newUser("co-last-admin"), other.orgId, "admin");
+    expect((await callConfirmed("remove_member", { email: lastAdmin.email }, other)).result?.isError).toBeFalsy();
   });
 
   it("a removed member loses access on their very next call, with the same token", async () => {

@@ -22,7 +22,7 @@ interface Limits {
 interface Company {
   id: string;
   name: string;
-  role: "admin" | "member";
+  role: "owner" | "admin" | "member";
   account: { plan: string; status: string; currentPeriodEnd: string | null; cancelAtPeriodEnd: boolean; hasStripeCustomer: boolean };
   limits: Limits;
 }
@@ -139,14 +139,14 @@ export function Account() {
       )}
 
       {companies.map((c) => {
-        const isAdmin = c.role === "admin";
+        const isOwner = c.role === "owner";
         const paying = c.account.plan !== "free" && c.account.status !== "none" && c.account.status !== "canceled";
         return (
           <Card key={c.id} className={c.id === focus ? "ring-2 ring-primary" : undefined}>
             <CardHeader>
               <CardTitle>{c.name}</CardTitle>
               <CardDescription>
-                {c.limits.name} plan · you are {isAdmin ? "an admin" : "a member"}
+                {c.limits.name} plan · you are {isOwner ? "the owner" : c.role === "admin" ? "an admin" : "a member"}
                 {c.account.cancelAtPeriodEnd && c.account.currentPeriodEnd
                   ? ` · ends ${new Date(c.account.currentPeriodEnd).toLocaleDateString()}`
                   : ""}
@@ -154,7 +154,7 @@ export function Account() {
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
-              {isAdmin && !paying && view.upsell && (
+              {isOwner && !paying && view.upsell && (
                 <div className="grid gap-2">
                   {view.plans.map((p) => (
                     <Button
@@ -168,12 +168,12 @@ export function Account() {
                   ))}
                 </div>
               )}
-              {isAdmin && c.account.hasStripeCustomer && (
+              {isOwner && c.account.hasStripeCustomer && (
                 <Button variant="outline" disabled={busy !== null} onClick={() => go("portal", c.id)}>
                   {busy === `portal:${c.id}:` ? "Opening Stripe…" : "Manage billing (change plan, cancel, invoices)"}
                 </Button>
               )}
-              {!isAdmin && <p className="text-sm text-muted-foreground">Only an admin of {c.name} can change its plan.</p>}
+              {!isOwner && <p className="text-sm text-muted-foreground">Only the owner of {c.name} can change its plan.</p>}
             </CardContent>
           </Card>
         );

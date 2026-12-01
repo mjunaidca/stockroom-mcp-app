@@ -2,7 +2,7 @@
 // reads, and the small schemas several tools share.
 import { z } from "zod";
 import { describeDbError } from "./db";
-import { logEvent, type TenantContext } from "./tenant";
+import { logEvent, type Role, type TenantContext } from "./tenant";
 
 // Hints for the client. A tool that only ADDS a record (never overwrites or
 // deletes) is not destructive; calling it twice could add two records, so it
@@ -40,17 +40,21 @@ export function databaseUnavailable(tool: string, tenant: TenantContext, error: 
 
 // The MCP version of HTTP 403: the caller is known, but not allowed. A tool
 // error (not a protocol error) so the model can explain it to the user.
-export function adminOnly(what: string) {
+// Every refusal starts "Permission denied (403)" (the audit log reads it).
+export function needsRole(needed: Exclude<Role, "member">, what: string, actual: Role = "member") {
+  const who = needed === "owner" ? "the company's owner" : "company admins";
   return {
     content: [
       {
         type: "text" as const,
-        text: `Permission denied (403): only company admins can ${what}, and your role in this company is member. Ask an admin of your company.`,
+        text: `Permission denied (403): only ${who} can ${what}, and your role in this company is ${actual}. Ask ${needed === "owner" ? "the owner" : "an admin"} of your company.`,
       },
     ],
     isError: true,
   };
 }
+
+export const adminOnly = (what: string, actual: Role = "member") => needsRole("admin", what, actual);
 
 // A table cell as the tools return it.
 export const cell = z.union([z.string(), z.number(), z.null()]);

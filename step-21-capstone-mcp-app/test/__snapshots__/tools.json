@@ -2,7 +2,7 @@
   {
     "name": "list_company_members",
     "title": "List company members",
-    "description": "Lists the people in the user's company (the one they connected with), with each person's name, email, role (admin or member) and when they joined. Only company admins may use it; for anyone else it returns a permission error. Shows at most 100 people.",
+    "description": "Lists the people in the user's company (the one they connected with), with each person's name, email, role (owner, admin or member) and when they joined. Only company admins may use it; for anyone else it returns a permission error. Shows at most 100 people.",
     "annotations": {
       "readOnlyHint": true,
       "destructiveHint": false,
@@ -18,7 +18,7 @@
   {
     "name": "update_company_settings",
     "title": "Change company settings",
-    "description": "Company settings: changes the approval limit for purchase orders, the limits on stock adjustments staff may make alone, the currency or the first month of the financial year. Admins only; a member gets a permission error. Give only the fields to change. The server asks the user for a yes before saving; pass confirmation_code only if a previous answer gave you one. Returns all the settings after the change.",
+    "description": "Company settings: changes the approval limit for purchase orders, the limits on stock adjustments staff may make alone, the currency or the first month of the financial year. Only the company's owner may change them; anyone else gets a permission error. Give only the fields to change. The server asks the user for a yes before saving; pass confirmation_code only if a previous answer gave you one. Returns all the settings after the change.",
     "annotations": {
       "readOnlyHint": false,
       "destructiveHint": true,
@@ -170,7 +170,7 @@
   {
     "name": "upgrade_plan",
     "title": "Upgrade the company's plan",
-    "description": "Upgrade plan: gives the user the link to upgrade their company's plan (or to manage or cancel a paid plan). Use it when the user asks to upgrade, subscribe or change their plan. It changes nothing itself: the user pays on Stripe's page in their browser, and the plan changes once Stripe confirms. Only a company admin can complete it. Never ask the user for card details.",
+    "description": "Upgrade plan: gives the user the link to upgrade their company's plan (or to manage or cancel a paid plan). Use it when the user asks to upgrade, subscribe or change their plan. It changes nothing itself: the user pays on Stripe's page in their browser, and the plan changes once Stripe confirms. Only the company's owner can complete it. Never ask the user for card details.",
     "annotations": {
       "readOnlyHint": true,
       "destructiveHint": false,

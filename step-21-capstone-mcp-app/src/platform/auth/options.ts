@@ -107,7 +107,7 @@ export function authOptions({ baseURL, membershipsOf, registerTenant }: AuthSett
             return { data: { ...user, name: user.name.trim() } };
           },
           // Every user belongs to a company: a first sign-up creates a
-          // personal one and makes the user its admin.
+          // personal one and makes the user its owner.
           after: async (user, ctx) => {
             if (!ctx) return;
             const now = new Date();
@@ -121,7 +121,7 @@ export function authOptions({ baseURL, membershipsOf, registerTenant }: AuthSett
             });
             await ctx.context.adapter.create({
               model: "member",
-              data: { organizationId: org.id, userId: user.id, role: "admin", createdAt: now },
+              data: { organizationId: org.id, userId: user.id, role: "owner", createdAt: now },
             });
             // Written straight through the adapter, so the organization
             // plugin's hooks don't run: register the company here too.
@@ -147,10 +147,11 @@ export function authOptions({ baseURL, membershipsOf, registerTenant }: AuthSett
       // route and its session-JWT header are switched off.
       jwt({ disableSettingJwtHeader: true }),
 
-      // Companies (tenants), members and roles. Roles here: "admin" and
-      // "member". The creator of a company is its admin.
+      // Companies (tenants), members and roles. Step 21: Better Auth's three
+      // default roles, "owner", "admin" and "member" (SPEC.md 2). The
+      // creator of a company is its owner.
       organization({
-        creatorRole: "admin",
+        creatorRole: "owner",
         allowUserToCreateOrganization: true,
         // Every company joins the tenant registry on the shared tier the
         // moment it exists. Without a row, /mcp refuses the company.

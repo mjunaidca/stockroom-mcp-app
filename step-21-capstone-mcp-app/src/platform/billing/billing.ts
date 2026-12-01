@@ -111,18 +111,19 @@ async function readAccountIn(tx: Pick<TenantTx, "query" | "orgId">): Promise<Bil
 
 // ---- Starting a payment (only from our /billing page) -----------------------
 
-// Who is asking, fresh from D1: a member of this company, and an admin.
-// Throws a BillingError the page shows as it is.
-async function requireAdmin(orgId: string, userId: string, requestId: string): Promise<void> {
+// Who is asking, fresh from D1: a member of this company, and its owner
+// (Step 21, SPEC.md 2: the plan and billing are the owner's). Throws a
+// BillingError the page shows as it is.
+async function requireOwner(orgId: string, userId: string, requestId: string): Promise<void> {
   const resolved = await currentTenant(orgId, userId, requestId);
   if (!resolved.ok) throw new BillingError("not_a_member", "You are not a member of this company.");
-  if (resolved.ctx.role !== "admin") {
-    throw new BillingError("not_admin", "Only an admin of this company can change its plan. Ask an admin to do it.");
+  if (resolved.ctx.role !== "owner") {
+    throw new BillingError("not_admin", "Only the owner of this company can change its plan. Ask the owner to do it.");
   }
 }
 
 export async function startCheckout(input: { orgId: string; userId: string; plan: PaidPlan; requestId: string }): Promise<{ url: string }> {
-  await requireAdmin(input.orgId, input.userId, input.requestId);
+  await requireOwner(input.orgId, input.userId, input.requestId);
   const route = billingRoute(input.orgId);
   const account = await readAccount(input.orgId);
   // Review fix: a plan set by contract (Enterprise, db:plan) is never bought
@@ -201,7 +202,7 @@ async function customerFor(orgId: string): Promise<string> {
 
 // Stripe's own "manage my plan" page: change plan, cancel, card, invoices.
 export async function openPortal(input: { orgId: string; userId: string; requestId: string }): Promise<{ url: string }> {
-  await requireAdmin(input.orgId, input.userId, input.requestId);
+  await requireOwner(input.orgId, input.userId, input.requestId);
   const rows = await forTenant(billingRoute(input.orgId), "read", (tx) =>
     tx.query<{ stripe_customer_id: string | null }>(`SELECT stripe_customer_id FROM billing_accounts WHERE org_id = $1`, [tx.orgId]),
   );
