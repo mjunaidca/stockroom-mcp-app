@@ -14,6 +14,8 @@ import { registerBillingTools } from "./tools/billing";
 import { registerCompanyTools } from "./tools/company";
 import { registerStockTools } from "./stock/tools";
 import { registerSupplierTools } from "./suppliers/tools";
+import { registerPurchasingTools } from "./purchasing/tools";
+import { registerDashboardTools } from "./dashboard/tools";
 import { widgets } from "./widgets";
 
 // Tools that act for the whole company: they need the stockroom:admin scope
@@ -22,6 +24,8 @@ import { widgets } from "./widgets";
 export const ADMIN_TOOLS: ReadonlySet<string> = new Set([
   "save_product",
   "save_supplier",
+  "approve_purchase_order",
+  "cancel_purchase_order",
   "list_company_members",
   "invite_member",
   "remove_member",
@@ -41,6 +45,8 @@ export function registerInventoryTools(server: McpServer, tenant: TenantContext,
 
   registerStockTools(server, tenant, confirmations);
   registerSupplierTools(server, tenant);
+  registerPurchasingTools(server, tenant, confirmations);
+  registerDashboardTools(server, tenant);
   registerCompanyTools(server, tenant, confirmations);
   registerBillingTools(server, tenant);
 }

@@ -187,7 +187,8 @@ export async function seedInventory(db: Client, orgId: string, company: DemoComp
     await db.query("SELECT set_config('app.tenant_id', $1, true)", [orgId]);
 
     await db.query(
-      `INSERT INTO company_settings (org_id, updated_by) VALUES ($1, $2)`,
+      // A company that already saved its settings keeps them.
+      `INSERT INTO company_settings (org_id, updated_by) VALUES ($1, $2) ON CONFLICT (org_id) DO NOTHING`,
       [orgId, DEMO_USER],
     );
 

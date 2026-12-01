@@ -51,10 +51,10 @@
 	// The React pages (web/, built by Vite into static assets). Paths the
 	// Worker owns run the Worker first; everything else is a page, and an
 	// unknown path gets index.html so /sign-in, /select-company and /consent
-	// all load the same small app.
+	// all load the same small app. /po/* is the printable purchase order (Step 21).
 	"assets": {
 		"not_found_handling": "single-page-application",
-		"run_worker_first": ["/mcp", "/api/*", "/.well-known/*"]
+		"run_worker_first": ["/mcp", "/api/*", "/.well-known/*", "/po/*"]
 	},
 	// Step 17: Workers Logs (every console line, JSON lines indexed by key)
 	// and traces (each request's path, with our custom spans, src/platform/spans.ts),

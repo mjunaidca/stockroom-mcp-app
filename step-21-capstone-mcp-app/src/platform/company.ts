@@ -147,3 +147,17 @@ export async function removeMember(ctx: TenantContext, email: string): Promise<R
   }
   return { ok: true, email: normalized, name: target.name };
 }
+
+// Step 21: how many OTHER people in the company are admins or owners (the
+// "approve your own PO" exception, SPEC.md 2, needs to know if anyone else
+// could approve). Read fresh from D1, like every role.
+export async function countOtherAdmins(orgId: string, userId: string): Promise<number> {
+  const row = await env.DB.prepare(
+    `SELECT count(*) AS n FROM "member"
+      WHERE "organizationId" = ? AND "userId" <> ?
+        AND (',' || "role" || ',' LIKE '%,admin,%' OR ',' || "role" || ',' LIKE '%,owner,%')`,
+  )
+    .bind(orgId, userId)
+    .first<{ n: number }>();
+  return row?.n ?? 0;
+}

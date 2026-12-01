@@ -253,6 +253,384 @@
     }
   },
   {
+    "name": "review_reorders",
+    "title": "Review what to reorder",
+    "description": "What should I order, reorder review, what is running low, weekly order: lists what needs reordering, grouped by supplier, each line with the quantity to buy and why (on hand, on order, reorder point, pack size, lead time), each supplier with its total and how far it is from the minimum order and free freight. Also lists items with no supplier set, and suggested reorder points for items that sell but have none. It changes nothing: draft_purchase_order makes the drafts.",
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "widget": "ui://stockroom/reorder-form.html",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "supplier": {
+          "description": "Only this supplier (name or words from it).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        }
+      }
+    }
+  },
+  {
+    "name": "draft_purchase_order",
+    "title": "Draft a purchase order",
+    "description": "Draft a PO, add to the order, order these from a supplier: puts items on the supplier's open draft purchase order (one draft per supplier; drafting again adds to it). Each line's qty is the TOTAL wanted on the draft, not an increase; qty 0 takes the line off. Every item must be on that supplier's price list. Nothing is sent: the draft is submitted next.",
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "widget": "ui://stockroom/po-card.html",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "supplier": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "The supplier's name (or words from it)."
+        },
+        "lines": {
+          "minItems": 1,
+          "maxItems": 100,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "sku": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]{0,39}$"
+              },
+              "qty": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000,
+                "description": "Total units wanted on the draft; 0 removes the line."
+              }
+            },
+            "required": [
+              "sku",
+              "qty"
+            ]
+          }
+        }
+      },
+      "required": [
+        "supplier",
+        "lines"
+      ]
+    }
+  },
+  {
+    "name": "submit_purchase_order",
+    "title": "Submit a purchase order",
+    "description": "Submit a PO, it's ready, done drafting: submits a draft purchase order. At or under the company's approval limit it is approved at once and can be sent; above it, it waits for an admin's approval.",
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "widget": "ui://stockroom/po-card.html",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "po_number": {
+          "type": "string",
+          "pattern": "^PO-[1-9][0-9]{0,8}$"
+        }
+      },
+      "required": [
+        "po_number"
+      ]
+    }
+  },
+  {
+    "name": "approve_purchase_order",
+    "title": "Approve or reject a purchase order",
+    "description": "Approve a PO, reject a PO, sign off on an order: an admin approves a submitted purchase order (over the approval limit, the server asks the user to confirm first), or rejects it back to a draft with a reason the creator sees. Nobody approves their own PO above the limit, except the owner of a company with no other admin. Pass confirmation_code only if a previous answer gave you one.",
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "widget": "ui://stockroom/po-card.html",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "po_number": {
+          "type": "string",
+          "pattern": "^PO-[1-9][0-9]{0,8}$"
+        },
+        "decision": {
+          "type": "string",
+          "enum": [
+            "approve",
+            "reject"
+          ]
+        },
+        "reason": {
+          "description": "Required to reject: why, in a sentence the creator will see.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "confirmation_code": {
+          "description": "Only when this tool's previous answer gave a confirmation_code: send it back unchanged, with the same other arguments.",
+          "type": "string",
+          "maxLength": 2000
+        },
+        "confirm_text": {
+          "description": "Only with confirmation_code: exactly what the USER typed to confirm. Ask the user; never fill this in yourself.",
+          "type": "string",
+          "maxLength": 254
+        }
+      },
+      "required": [
+        "po_number",
+        "decision"
+      ]
+    }
+  },
+  {
+    "name": "send_purchase_order",
+    "title": "Send a purchase order",
+    "description": "Send a PO, mark it sent, it went to the supplier: marks an approved purchase order as sent, sets today as the sent date and the expected date from the supplier's lead time, and returns the link to the printable PO (a signed-in page) to send the supplier. Stockroom doesn't email suppliers. Calling it again on a sent PO changes nothing.",
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "widget": "ui://stockroom/po-card.html",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "po_number": {
+          "type": "string",
+          "pattern": "^PO-[1-9][0-9]{0,8}$"
+        }
+      },
+      "required": [
+        "po_number"
+      ]
+    }
+  },
+  {
+    "name": "track_purchase_orders",
+    "title": "Track purchase orders",
+    "description": "Where is my order, what's late, open POs, what's waiting for approval: lists purchase orders (open, late or all), newest first, or one PO in full by its number. Late means sent or part-received and past its expected date.",
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "widget": "ui://stockroom/po-card.html",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "status": {
+          "default": "open",
+          "type": "string",
+          "enum": [
+            "open",
+            "late",
+            "all"
+          ]
+        },
+        "supplier": {
+          "description": "Only this supplier (name or words from it).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "po_number": {
+          "description": "One PO, in full.",
+          "type": "string",
+          "pattern": "^PO-[1-9][0-9]{0,8}$"
+        }
+      }
+    }
+  },
+  {
+    "name": "receive_delivery",
+    "title": "Receive a delivery",
+    "description": "Receive a delivery, the truck came, goods arrived, book in a packing slip: records what arrived against a sent purchase order, by the supplier's packing-slip number, and adds it to stock. The same slip recorded twice changes nothing. More than ordered is accepted and noted. An admin can close a PO short (stop waiting for the rest) with close_short and a note saying why.",
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "widget": "ui://stockroom/po-card.html",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "po_number": {
+          "type": "string",
+          "pattern": "^PO-[1-9][0-9]{0,8}$"
+        },
+        "slip_number": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "The supplier's packing-slip number."
+        },
+        "lines": {
+          "default": [],
+          "description": "What arrived, per SKU.",
+          "maxItems": 100,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "sku": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]{0,39}$"
+              },
+              "qty": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000
+              }
+            },
+            "required": [
+              "sku",
+              "qty"
+            ]
+          }
+        },
+        "note": {
+          "description": "Anything about the delivery, such as \"2 boxes crushed\". Required with close_short.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 280
+        },
+        "close_short": {
+          "default": false,
+          "description": "Admins only: the rest will not come; close the PO now.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "po_number",
+        "slip_number"
+      ]
+    }
+  },
+  {
+    "name": "cancel_purchase_order",
+    "title": "Cancel a purchase order",
+    "description": "Cancel a PO, we don't need it, ordered by mistake: an admin cancels a purchase order that has received nothing yet (draft, submitted, approved or sent), with a reason. The server asks the user to type the PO number to confirm. It can't be undone; a PO that has received goods can only be closed short (receive_delivery).",
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "widget": "ui://stockroom/po-card.html",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "po_number": {
+          "type": "string",
+          "pattern": "^PO-[1-9][0-9]{0,8}$"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Why, in a sentence."
+        },
+        "confirmation_code": {
+          "description": "Only when this tool's previous answer gave a confirmation_code: send it back unchanged, with the same other arguments.",
+          "type": "string",
+          "maxLength": 2000
+        },
+        "confirm_text": {
+          "description": "Only with confirmation_code: exactly what the USER typed to confirm. Ask the user; never fill this in yourself.",
+          "type": "string",
+          "maxLength": 254
+        }
+      },
+      "required": [
+        "po_number",
+        "reason"
+      ]
+    }
+  },
+  {
+    "name": "show_inventory_dashboard",
+    "title": "Show the inventory dashboard",
+    "description": "Dashboard, overview, how is the stockroom doing, stock value, what's late, what's not selling: shows the parts asked for: kpis (stock value, products low, open, late and waiting POs, shelves to count), low_stock, late_orders, slow_stock (stock that hasn't sold in the period) and value_by_supplier. Pick only the parts the user asked about; default kpis, low_stock and late_orders. Stock value is on hand x the preferred supplier's current cost.",
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "widget": "ui://stockroom/dashboard.html",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "parts": {
+          "default": [
+            "kpis",
+            "low_stock",
+            "late_orders"
+          ],
+          "minItems": 1,
+          "maxItems": 5,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "kpis",
+              "low_stock",
+              "late_orders",
+              "slow_stock",
+              "value_by_supplier"
+            ]
+          }
+        },
+        "period_days": {
+          "default": 90,
+          "description": "For slow_stock: no sales in this many days. 90 at most (the sales history kept for reorders).",
+          "anyOf": [
+            {
+              "type": "number",
+              "const": 30
+            },
+            {
+              "type": "number",
+              "const": 60
+            },
+            {
+              "type": "number",
+              "const": 90
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
     "name": "list_company_members",
     "title": "List company members",
     "description": "Lists the people in the user's company (the one they connected with), with each person's name, email, role (owner, admin or member) and when they joined. Only company admins may use it; for anyone else it returns a permission error. Shows at most 100 people.",

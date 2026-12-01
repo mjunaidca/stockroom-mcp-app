@@ -12,6 +12,7 @@ import { traceTools } from "./platform/telemetry";
 import { logEvent, requestIdFor, resolveTenant, tenantFrom, tenantKey, toAuthInfo, type AccessTokenClaims, type TenantContext } from "./platform/tenant";
 import { billingRoutes } from "./platform/billing/billing-routes";
 import { ADMIN_TOOLS, registerInventoryTools } from "./inventory/register";
+import { printPurchaseOrder } from "./inventory/purchasing/print";
 
 // The composition root: the ONLY file that imports both the platform
 // (src/platform/) and the product (src/inventory/) and wires them together.
@@ -137,6 +138,8 @@ export default {
       return auth.handler(withDefaultScopes(request));
     }
     if (pathname === "/mcp") return originValidationResponse(request, allowedOrigins()) ?? protectedMcp(request);
+    // Step 21: the printable purchase order, a signed-in page (send_purchase_order links to it).
+    if (pathname.startsWith("/po/") && request.method === "GET") return printPurchaseOrder(request);
     return new Response("Not Found", { status: 404 });
   },
 } satisfies ExportedHandler<Env>;

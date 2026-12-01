@@ -14,6 +14,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { widgets } from "../../src/inventory/widgets";
 import { callConfirmed, callTool, rpc } from "../helpers";
 import { joinCompany, newUser, tokenFor, type TestUser } from "../users";
+import { seedDemo } from "../inventory/db";
 
 let a: TestUser;
 let b: TestUser;
@@ -30,11 +31,21 @@ beforeAll(async () => {
   bStaff = await joinCompany(await newUser("x-bravo-staff"), b.orgId, "member");
   expect((await callConfirmed("update_company_settings", { approval_limit: LIMIT.a }, a)).result?.isError).toBeFalsy();
   expect((await callConfirmed("update_company_settings", { approval_limit: LIMIT.b }, b)).result?.isError).toBeFalsy();
+  // Step 21: each company's own stockroom (Ridgeline for A, Gulf Coast for B).
+  // Their SKUs and suppliers don't overlap, so any of B's showing up for A is a leak.
+  await seedDemo(a.orgId, "ridgeline");
+  await seedDemo(b.orgId, "gulf");
 });
+
+// Each company's own stock words: a SKU and a supplier only it has.
+const STOCK = {
+  a: { sku: "PEX-ELB-050", supplier: "Summit Pipe & Fitting", product: "PEX elbow" },
+  b: { sku: "CL-TAB-25", supplier: "Tidewater Pool Chemicals", product: "Chlorine tablets" },
+};
 
 const marks = (which: "a" | "b") => {
   const [admin, staff] = which === "a" ? [a, aStaff] : [b, bStaff];
-  return [admin.email, staff.email, admin.orgId, String(LIMIT[which])];
+  return [admin.email, staff.email, admin.orgId, String(LIMIT[which]), STOCK[which].sku, STOCK[which].supplier, STOCK[which].product];
 };
 const leaksOf = (text: string, which: "a" | "b") => marks(which).filter((m) => text.includes(m));
 
@@ -42,12 +53,29 @@ const leaksOf = (text: string, which: "a" | "b") => marks(which).filter((m) => t
 // tool takes a string.
 const probes = (them: "a" | "b") => {
   const other = them === "a" ? aStaff : bStaff;
+  const theirs = STOCK[them];
   return [
     ["list_company_members", {}],
     ["get_my_plan", {}],
     ["upgrade_plan", {}],
     ["remove_member", { email: other.email }],
     ["invite_member", { email: other.email }],
+    // Step 21: every inventory tool, pointed at the other company's SKU,
+    // supplier and product words. PO numbers are per company (each has its
+    // own PO-1), so a number names the caller's OWN PO: probed read-only.
+    ["check_stock", {}],
+    ["check_stock", { query: theirs.sku }],
+    ["check_stock", { query: theirs.product }],
+    ["check_stock", { only_low: true, limit: 25 }],
+    ["review_reorders", {}],
+    ["review_reorders", { supplier: theirs.supplier }],
+    ["track_purchase_orders", { status: "all" }],
+    ["track_purchase_orders", { supplier: theirs.supplier }],
+    ["track_purchase_orders", { po_number: "PO-1" }],
+    ["show_inventory_dashboard", { parts: ["kpis", "low_stock", "late_orders", "slow_stock", "value_by_supplier"] }],
+    ["draft_purchase_order", { supplier: theirs.supplier, lines: [{ sku: theirs.sku, qty: 1 }] }],
+    ["adjust_stock", { sku: theirs.sku, kind: "adjusted", qty: 1, reason: "found" }],
+    ["save_product", { sku: STOCK[them === "a" ? "b" : "a"].sku, preferred_supplier: theirs.supplier }],
   ] as const;
 };
 
@@ -66,11 +94,34 @@ describe("every tool, from both sides", () => {
       // The probes themselves send the other company's staff email, and a
       // tool may repeat it back ("not a member of this company"), so take it
       // out first: what must never appear is anything we did NOT send.
-      const all = replies.join("\n").replaceAll(other.email, "<email we sent>");
+      const theirs = STOCK[them];
+      const all = replies
+        .join("\n")
+        .replaceAll(other.email, "<email we sent>")
+        .replaceAll(theirs.sku, "<sku we sent>")
+        .replaceAll(theirs.supplier, "<supplier we sent>")
+        .replaceAll(theirs.product, "<words we sent>");
       expect(all).toContain(user.email); // the probes do reach real data
+      expect(all).toContain(STOCK[me].sku);
       expect(leaksOf(all, them)).toEqual([]);
     });
   }
+
+  it("the other company's SKU and supplier are 'not found' in exactly the words of ones nobody has", async () => {
+    const theirs = await callTool("check_stock", { query: STOCK.b.sku }, a);
+    const nobody = await callTool("check_stock", { query: "ZZ-NOBODY-1" }, a);
+    expect(theirs.result?.content[0]?.text.replace(STOCK.b.sku, "X")).toBe(nobody.result?.content[0]?.text.replace("ZZ-NOBODY-1", "X"));
+    const sup = await callTool("review_reorders", { supplier: STOCK.b.supplier }, a);
+    const none = await callTool("review_reorders", { supplier: "Nobody Supply Co" }, a);
+    expect(sup.result?.content[0]?.text.replace(JSON.stringify(STOCK.b.supplier), "X")).toBe(none.result?.content[0]?.text.replace(JSON.stringify("Nobody Supply Co"), "X"));
+  });
+
+  it("B's printable PO is a 404 for A's people, even with the right number and B's company id", async () => {
+    const { sessionCookie } = await import("../users");
+    const res = await exports.default.fetch(new Request(`http://localhost:8787/po/PO-1?company=${b.orgId}`, { headers: await sessionCookie(a), redirect: "manual" }));
+    expect(res.status).toBe(404);
+    expect(leaksOf(await res.text(), "b")).toEqual([]);
+  });
 
   it("removing the other company's member says 'not a member of this company', and they stay", async () => {
     const reply = await callConfirmed("remove_member", { email: bStaff.email }, a);
