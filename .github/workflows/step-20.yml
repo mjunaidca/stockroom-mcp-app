@@ -1,13 +1,16 @@
 # Step 20 (same pipeline as step 18). One trunk (main), the same commit promoted:
 #
 #   every push        test            380+ tests (cross-tenant suite included), retrieval set
-#   push to main      deploy-staging  only if test passed; then a live check of staging
+#   push to main      deploy-staging  only if test passed: Neon + D1 migrations, deploy, then a
+#                                     live check and a signed-in check (get_my_plan) of staging
 #   push to main      eval            if a tool's wording changed since it was last measured:
 #                                     runs the eval in CI when EVAL_IN_CI=true, otherwise
 #                                     fails until a laptop report for that wording is committed
 #   push to main      deploy-production  waits for Muhammad's Approve (GitHub environment
 #                                        "production"), only if staging is green and the eval
-#                                        passed or was not needed; then a live check
+#                                        passed or was not needed: migrations, deploy, then a
+#                                        live check and a signed-in check
+# Only this (the newest step's) workflow deploys; step 18's and 19's now only test.
 #
 # Decisions and reasons: step-18-deploy-and-test/DISCUSSION.md (prompt 4).
 # Runs only in this fork (learner-owned file).
@@ -86,6 +89,20 @@ jobs:
           cache: npm
           cache-dependency-path: step-20-billing-and-distribution/package-lock.json
       - run: npm ci
+      # Review fix (step 20): migrations BEFORE the code that needs them, so
+      # a release can never reach a database without its new tables or
+      # columns. Both are additive by rule (AGENTS.md), so the code still
+      # running until the deploy finishes is unaffected. The owner addresses
+      # are this environment's secrets (direct, not pooled, addresses).
+      - name: Migrate Neon (every staging database)
+        env:
+          OWNER_DATABASE_URL: ${{ secrets.OWNER_DATABASE_URL }}
+          OWNER_DATABASE_URL_INDUS: ${{ secrets.OWNER_DATABASE_URL_INDUS }}
+        run: |
+          [ -n "$OWNER_DATABASE_URL" ] || { echo "::error::Set OWNER_DATABASE_URL (and OWNER_DATABASE_URL_INDUS) in the staging environment's secrets"; exit 1; }
+          STOCKROOM_ENV=staging node db/migrate.ts
+      - name: Migrate D1 (auth database)
+        run: npx wrangler d1 migrations apply stockroom-mcp-staging-auth --remote --env staging
       # Secrets are NOT sent: they were set once and stay with the Worker
       # (a deploy never deletes them). The message names the commit, so the
       # Cloudflare dashboard's version list says what each version is.
@@ -93,6 +110,13 @@ jobs:
         run: CLOUDFLARE_ENV=staging npm run build && npx wrangler deploy --message "ci ${GITHUB_SHA::7}"
       - name: Live check (staging)
         run: node scripts/smoke.ts https://stockroom-mcp-staging.mjunaidca.workers.dev
+      # Review fix (step 20): one signed-in call (get_my_plan: reads D1, the
+      # meter and Neon; costs no units; changes nothing).
+      - name: Signed-in check (staging)
+        env:
+          SMOKE_EMAIL: ${{ secrets.SMOKE_EMAIL }}
+          SMOKE_PASSWORD: ${{ secrets.SMOKE_PASSWORD }}
+        run: node scripts/smoke-signed-in.ts https://stockroom-mcp-staging.mjunaidca.workers.dev
 
   # The behavioural eval, only when the tool wording changed (the contract
   # fingerprint, evals/needs-eval.ts). It runs against a throwaway LOCAL
@@ -221,7 +245,21 @@ jobs:
           cache: npm
           cache-dependency-path: step-20-billing-and-distribution/package-lock.json
       - run: npm ci
+      - name: Migrate Neon (every production database)
+        env:
+          OWNER_DATABASE_URL: ${{ secrets.OWNER_DATABASE_URL }}
+          OWNER_DATABASE_URL_INDUS: ${{ secrets.OWNER_DATABASE_URL_INDUS }}
+        run: |
+          [ -n "$OWNER_DATABASE_URL" ] || { echo "::error::Set OWNER_DATABASE_URL (and OWNER_DATABASE_URL_INDUS) in the production environment's secrets"; exit 1; }
+          node db/migrate.ts
+      - name: Migrate D1 (auth database)
+        run: npx wrangler d1 migrations apply stockroom-mcp-auth --remote
       - name: Deploy production
         run: npm run build && npx wrangler deploy --message "ci ${GITHUB_SHA::7}"
       - name: Live check (production)
         run: node scripts/smoke.ts https://stockroom-mcp.mjunaidca.workers.dev
+      - name: Signed-in check (production)
+        env:
+          SMOKE_EMAIL: ${{ secrets.SMOKE_EMAIL }}
+          SMOKE_PASSWORD: ${{ secrets.SMOKE_PASSWORD }}
+        run: node scripts/smoke-signed-in.ts https://stockroom-mcp.mjunaidca.workers.dev
