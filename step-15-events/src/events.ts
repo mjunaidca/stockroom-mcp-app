@@ -276,16 +276,39 @@ export async function recentEvents(tenant: TenantRoute, input: { name?: EventNam
   });
 }
 
-// What to do next with an event, for the fallback tool's text. This is how
-// an event leads somewhere (prompt 5): an order to its table (the
-// orders-table widget), a reached target to a report task.
-export function nextStep(e: EventOccurrence): string {
+// ------------------------------------------- from an event to an action ---
+// Prompt 5: an event is only useful if it leads somewhere. Each event
+// suggests ONE next call, as a tool name and exact arguments the model can
+// use as they are:
+//
+//   order.created           -> list_orders for that customer and day
+//                              (the OrdersTable widget shows the order)
+//   sales.threshold_reached -> start_sales_report for the year ending that
+//                              month (a Workflow, a task in clients that
+//                              speak Tasks, the TaskStatus widget, and an
+//                              admin's approval before anything is published)
+//
+// The suggestion is written by OUR code from the payload's own fields, never
+// copied from text a person typed (book lesson 17.7), and it is only a
+// suggestion: the tool it names checks the caller's rights again when it is
+// called. An event authorizes nothing.
+export interface NextAction {
+  tool: "list_orders" | "start_sales_report";
+  arguments: Record<string, string>;
+  why: string;
+}
+
+export function nextAction(e: Pick<EventOccurrence, "name" | "data">): NextAction {
   if (e.name === "order.created") {
     const d = e.data as OrderCreatedData;
-    return `to see it: list_orders with customer "${d.customer}", from and to "${d.order_date}" (shows the orders table)`;
+    return { tool: "list_orders", arguments: { customer: d.customer, from: d.order_date, to: d.order_date }, why: `See ${d.order_number} with its lines in the orders table.` };
   }
   const d = e.data as ThresholdReachedData;
-  return `to report on it: start_sales_report with year_ending "${d.month}" (runs as a task; needs an admin's approval to publish)`;
+  return {
+    tool: "start_sales_report",
+    arguments: { year_ending: d.month },
+    why: `${d.month} reached the monthly target: build the sales report for the year ending ${d.month} (an admin approves it before it is published).`,
+  };
 }
 
 export function describeEvent(e: EventOccurrence): string {

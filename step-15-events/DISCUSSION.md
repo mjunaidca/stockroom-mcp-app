@@ -57,3 +57,28 @@ Small on purpose: IDs and numbers the model can act on ("open SO-1180", "start t
 - How a webhook secret is stored (plain in the row vs encrypted with a Worker secret), in prompt 4.
 - How long events are kept (30 days is the working number) and who cleans them up.
 - How to test webhooks live (a small receiver), in prompt 6.
+
+## Prompts 3 and 4: what was built, and the choices made on the way (2026-12-01, my calls)
+
+- **Event IDs and cursors.** `eventId` is `evt_<uuid>`, fixed when the row is written; every delivery of the event carries it. The cursor is the company's event sequence number, wrapped as `c1.<seq>` so clients treat it as opaque. A cursor we never issued resets to "now" with `truncated: true`, which is the spec's way of saying "you may have missed something", never an error.
+- **One writer at a time per company.** Two orders could otherwise take seq 41 and 42 and commit 42 first; a poll in between would move past 41 and never see it. A per-company transaction lock makes seq order equal commit order.
+- **The threshold once a month** is enforced by the database: `once_key = 'threshold:2026-11'` is unique per company, so two orders crossing at the same moment still make one event.
+- **Webhook secret storage** (the open question from the plan): encrypted with AES-GCM under a key derived (HKDF, its own label) from the Worker's existing secret. A copy of the table alone can't forge letters to the client, and there is no new secret to manage. The other options were storing it as sent (simplest, but a database leak lets anyone sign "Stockroom" letters) or a new Worker secret (cleanest separation, one more thing to rotate).
+- **Webhook safety:** https only, a public host name (no IP, localhost or internal names, no user:password), no redirects followed, 10-second timeout; the URL must answer a signed one-time challenge before it is stored; each delivery is signed (Standard Webhooks) with the event ID as `webhook-id`.
+- **Fan-out through the queue.** The tool sends ONE message after its commit. The consumer turns it into one message per subscriber, so a receiver that is down is retried on its own (60, 120, 180, 240 s, then the dead-letter queue) without delaying the others. `410 Gone` removes the subscription; `413` is not retried.
+- **Authority at delivery time.** Each delivery re-checks that the subscriber is still a member of the company (D1, fresh). If not, the subscription is deleted and nothing is sent.
+- **Push** (`events/stream`) answers with the spec's Unsupported error (-32026), naming push, instead of "method not found", so a client knows it is a choice, not a bug.
+- **What is not covered:** if the queue itself is down at the moment of an order, the order and its events are still saved (poll and `list_recent_events` see them) but the webhook letters for those events are never sent. A small scheduled sweep of "events with no fan-out" would close this gap; it is noted for step 17 (observability).
+
+## Prompt 5: from an event to an action (2026-12-01)
+
+An event is only useful if it leads somewhere. Each event now suggests one next call, built by our code from the payload's own fields (`nextAction` in `src/events.ts`):
+
+| Event | Suggested call | What the user sees |
+|---|---|---|
+| `order.created` | `list_orders` with that customer and day | the OrdersTable widget with the new order |
+| `sales.threshold_reached` | `start_sales_report` with `year_ending` = the month | a report run: a task in clients that speak Tasks, the TaskStatus widget, then an admin's approval before anything is published |
+
+**Example flow.** Ayesha records an order that takes November past Alpha's target. Two events are written with the order. Later the model checks `list_recent_events` (or a webhook receiver gets the letters), sees "November reached the target", and offers: "November passed your target. Shall I build the year-to-November sales report?". On yes it calls `start_sales_report` with `year_ending: "2026-11"` exactly as suggested.
+
+**The rule that keeps this safe:** a suggestion is not a permission. The tool it names checks the caller again (a member can start a report; only an admin can publish it). The test `test/event-flow.test.ts` follows both suggestions exactly as written and checks that a member following the threshold suggestion still can't approve the report.
