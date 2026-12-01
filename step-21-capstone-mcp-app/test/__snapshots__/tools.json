@@ -1,5 +1,258 @@
 [
   {
+    "name": "check_stock",
+    "title": "Check stock",
+    "description": "Check stock, how many, is it in, when is it coming: shows on hand, on order, the next expected delivery date and whether it is low, for products named by SKU or by words (such as \"PEX-ELB-050\" or \"half inch pex elbow\"). With only_low and no query, lists the products that need reordering. Several matches come back as a list; ask the user which one if they meant a single item. At most 50 rows.",
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "widget": "ui://stockroom/stock-table.html",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "query": {
+          "description": "A SKU, or words from the product's name. Leave out to list everything (with only_low: everything low).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "only_low": {
+          "default": false,
+          "description": "Only products that need reordering (available at or under the reorder point).",
+          "type": "boolean"
+        },
+        "limit": {
+          "default": 10,
+          "description": "How many rows, 1 to 25. Default 10.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        }
+      }
+    }
+  },
+  {
+    "name": "adjust_stock",
+    "title": "Adjust or count stock",
+    "description": "Adjust stock, count the shelf, damaged, lost, found, returned: corrects the stock of one product. kind=adjusted: qty is the change (+ found, - damaged/lost/returned_to_supplier), with a reason. kind=counted: qty is what is physically on the shelf; the difference is recorded. Staff may make small changes alone; a change over the company's limits needs an admin, who is asked to confirm. Stock never goes below zero by hand. Pass confirmation_code only if a previous answer gave you one.",
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "sku": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]{0,39}$",
+          "description": "The product's SKU (use check_stock to find it)."
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "adjusted",
+            "counted"
+          ]
+        },
+        "qty": {
+          "type": "integer",
+          "minimum": -1000000,
+          "maximum": 1000000,
+          "description": "adjusted: the change, + or -. counted: the number on the shelf, 0 or more."
+        },
+        "reason": {
+          "description": "Required for adjusted: damaged, lost, found, returned_to_supplier or other.",
+          "type": "string",
+          "enum": [
+            "damaged",
+            "lost",
+            "found",
+            "returned_to_supplier",
+            "other"
+          ]
+        },
+        "note": {
+          "description": "What happened, in a few words. Required with reason other.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150
+        },
+        "confirmation_code": {
+          "description": "Only when this tool's previous answer gave a confirmation_code: send it back unchanged, with the same other arguments.",
+          "type": "string",
+          "maxLength": 2000
+        },
+        "confirm_text": {
+          "description": "Only with confirmation_code: exactly what the USER typed to confirm. Ask the user; never fill this in yourself.",
+          "type": "string",
+          "maxLength": 254
+        }
+      },
+      "required": [
+        "sku",
+        "kind",
+        "qty"
+      ]
+    }
+  },
+  {
+    "name": "save_product",
+    "title": "Add or change a product",
+    "description": "Add a product, change a product, set the reorder point, the supplier or the bin: creates the product if the SKU is new, or updates it. Admins only. Give only what changes. preferred_supplier must already sell the item: give supplier_unit_cost (and pack_size) to add it to that supplier's price list at the same time.",
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "sku": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]{0,39}$"
+        },
+        "name": {
+          "description": "Required for a new product.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "unit": {
+          "type": "string",
+          "enum": [
+            "each",
+            "box",
+            "pack",
+            "pair",
+            "set",
+            "roll",
+            "ft",
+            "m",
+            "kg",
+            "lb",
+            "gal",
+            "l"
+          ]
+        },
+        "stocked": {
+          "description": "false = special order only: never suggested for reorder.",
+          "type": "boolean"
+        },
+        "reorder_point": {
+          "description": "Reorder when available falls to this. 0 = no reorder point.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "reorder_qty": {
+          "description": "How many to order, about (rounded up to whole packs).",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "preferred_supplier": {
+          "description": "The supplier's name.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "supplier_unit_cost": {
+          "description": "This item's cost from preferred_supplier, to add or update its price list line.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "pack_size": {
+          "description": "The supplier's pack size for this item. Default 1.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000
+        },
+        "bin": {
+          "description": "Where it sits, such as \"A3-2\".",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20
+        }
+      },
+      "required": [
+        "sku"
+      ]
+    }
+  },
+  {
+    "name": "save_supplier",
+    "title": "Add or change a supplier",
+    "description": "Add a supplier, change a supplier's lead time, minimum order, free-freight amount, payment terms or email: creates the supplier if the name is new (letter case ignored), or updates it. Admins only. Give only what changes.",
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "The supplier's name, as people say it."
+        },
+        "lead_time_days": {
+          "description": "Days from sending a PO to the goods arriving.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 180
+        },
+        "min_order_value": {
+          "description": "The smallest order they accept.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "free_freight_over": {
+          "description": "Orders above this ship free; null = never.",
+          "anyOf": [
+            {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 1000000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "payment_terms": {
+          "description": "Such as \"Net 30\".",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "contact_email": {
+          "type": "string",
+          "maxLength": 254,
+          "format": "email",
+          "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+        }
+      },
+      "required": [
+        "name"
+      ]
+    }
+  },
+  {
     "name": "list_company_members",
     "title": "List company members",
     "description": "Lists the people in the user's company (the one they connected with), with each person's name, email, role (owner, admin or member) and when they joined. Only company admins may use it; for anyone else it returns a permission error. Shows at most 100 people.",

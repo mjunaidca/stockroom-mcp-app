@@ -33,6 +33,18 @@ export const deliveryNote = z
   .refine((v) => !HIDDEN.test(v), "One line of plain text: no line breaks or hidden characters.")
   .refine((v) => !/[<>]/.test(v), "No < or > in a delivery note.");
 
+// Step 21: the same rule for any one-line text a person types that the model
+// will later read (a supplier's name or payment terms, an adjustment note, a
+// reason): one line, no hidden characters, no markup.
+export const plainLine = (max: number) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(max)
+    .refine((v) => !HIDDEN.test(v), "One line of plain text: no line breaks or hidden characters.")
+    .refine((v) => !/[<>]/.test(v), "No < or > here.");
+
 // A person's display name: up to 60 letters (any script), spaces and . ' -
 // Checked at sign-up and on every name change (src/platform/auth/options.ts).
 export const DISPLAY_NAME_MAX = 60;

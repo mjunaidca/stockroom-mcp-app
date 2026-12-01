@@ -12,6 +12,7 @@
 // for queue redelivery, and turning a count into the movement that corrects it.
 import { z } from "zod";
 import type { TenantTx } from "../../platform/db";
+import type { ReorderFacts } from "./rules";
 
 export const MOVEMENT_KINDS = ["received", "sold", "adjusted", "counted"] as const;
 export const SOURCE_TYPES = ["delivery", "sales_import", "count", "count_import", "manual"] as const;
@@ -105,4 +106,106 @@ async function stockLevel(tx: TenantTx, productId: number): Promise<{ onHand: nu
   );
   // No row: the product has never moved.
   return { onHand: row?.on_hand ?? 0, countNeeded: row?.count_needed ?? false };
+}
+
+// ------------------------------------------------------------ stock facts
+
+// Everything the stock rules need about a set of products, in one query:
+// on hand, on order (ordered - received on approved, sent and part-received
+// POs), in draft (draft and submitted POs), the next expected date, the
+// reorder settings, the preferred supplier's terms and cost, and units sold
+// in the last 90 days (from the ledger).
+export interface StockRow extends ReorderFacts {
+  unit: string;
+  bin: string | null;
+  countNeeded: boolean;
+  nextExpected: string | null;
+}
+
+export async function stockFacts(
+  tx: TenantTx,
+  filter: { productIds?: number[]; supplierId?: number; limit?: number } = {},
+): Promise<StockRow[]> {
+  const rows = await tx.query<{
+    product_id: number;
+    sku: string;
+    name: string;
+    unit: string;
+    stocked: boolean;
+    on_hand: number;
+    count_needed: boolean;
+    on_order: number;
+    in_draft: number;
+    next_expected: string | null;
+    reorder_point: number;
+    reorder_qty: number;
+    bin: string | null;
+    supplier_id: number | null;
+    supplier_name: string | null;
+    lead_time_days: number | null;
+    min_order_value: number | null;
+    free_freight_over: number | null;
+    unit_cost: number | null;
+    pack_size: number | null;
+    sold90: number | null;
+  }>(
+    `WITH po AS (
+       SELECT l.product_id,
+              sum(CASE WHEN o.status IN ('approved', 'sent', 'partly_received') THEN greatest(l.qty_ordered - l.qty_received, 0) ELSE 0 END)::int AS on_order,
+              sum(CASE WHEN o.status IN ('draft', 'submitted') THEN l.qty_ordered ELSE 0 END)::int AS in_draft,
+              min(o.expected_on) FILTER (WHERE o.status IN ('sent', 'partly_received') AND l.qty_received < l.qty_ordered) AS next_expected
+         FROM purchase_order_lines l
+         JOIN purchase_orders o ON o.org_id = l.org_id AND o.po_id = l.po_id
+        WHERE l.org_id = $1
+        GROUP BY l.product_id
+     ), sold AS (
+       SELECT product_id, (-sum(qty))::int AS sold90
+         FROM stock_movements
+        WHERE org_id = $1 AND kind = 'sold' AND created_at >= now() - interval '90 days'
+        GROUP BY product_id
+     )
+     SELECT p.product_id, p.sku, p.name, p.unit, p.stocked,
+            coalesce(sl.on_hand, 0) AS on_hand, coalesce(sl.count_needed, false) AS count_needed,
+            coalesce(po.on_order, 0) AS on_order, coalesce(po.in_draft, 0) AS in_draft,
+            to_char(po.next_expected, 'YYYY-MM-DD') AS next_expected,
+            coalesce(ss.reorder_point, 0) AS reorder_point, coalesce(ss.reorder_qty, 0) AS reorder_qty, ss.bin,
+            s.supplier_id, s.name AS supplier_name, s.lead_time_days, s.min_order_value::float8 AS min_order_value,
+            s.free_freight_over::float8 AS free_freight_over, si.unit_cost::float8 AS unit_cost, si.pack_size,
+            sold.sold90
+       FROM products p
+       LEFT JOIN stock_levels sl ON sl.org_id = p.org_id AND sl.product_id = p.product_id
+       LEFT JOIN stock_settings ss ON ss.org_id = p.org_id AND ss.product_id = p.product_id
+       LEFT JOIN suppliers s ON s.org_id = ss.org_id AND s.supplier_id = ss.preferred_supplier_id
+       LEFT JOIN supplier_items si ON si.org_id = ss.org_id AND si.supplier_id = ss.preferred_supplier_id AND si.product_id = p.product_id
+       LEFT JOIN po ON po.product_id = p.product_id
+       LEFT JOIN sold ON sold.product_id = p.product_id
+      WHERE p.org_id = $1
+        AND ($2::int[] IS NULL OR p.product_id = ANY($2::int[]))
+        AND ($3::int IS NULL OR ss.preferred_supplier_id = $3)
+      ORDER BY p.sku
+      LIMIT $4`,
+    [tx.orgId, filter.productIds ?? null, filter.supplierId ?? null, filter.limit ?? 10_000],
+  );
+  return rows.map((r) => ({
+    productId: r.product_id,
+    sku: r.sku,
+    name: r.name,
+    unit: r.unit,
+    stocked: r.stocked,
+    onHand: r.on_hand,
+    countNeeded: r.count_needed,
+    onOrder: r.on_order,
+    inDraft: r.in_draft,
+    nextExpected: r.next_expected,
+    reorderPoint: r.reorder_point,
+    reorderQty: r.reorder_qty,
+    bin: r.bin,
+    supplier:
+      r.supplier_id === null
+        ? null
+        : { supplierId: r.supplier_id, name: r.supplier_name!, leadTimeDays: r.lead_time_days!, minOrderValue: r.min_order_value!, freeFreightOver: r.free_freight_over },
+    packSize: r.pack_size ?? 1,
+    unitCost: r.unit_cost,
+    sold90: r.sold90,
+  }));
 }

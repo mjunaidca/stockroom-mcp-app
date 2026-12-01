@@ -3,22 +3,25 @@
 // request, after the platform guards are installed, and passes ADMIN_TOOLS
 // to the platform's scope and audit guards.
 //
-// Step 21 (Prompt E): only the platform tools the product chooses to offer
-// (SPEC.md section 5, "Platform"). The inventory tools (check_stock,
-// review_reorders, the purchase-order tools, receive_delivery, adjust_stock,
-// imports...) are added here as each feature is built.
+// One feature folder per area (stock/, suppliers/, purchasing/, dashboard/,
+// imports/), each with its rules, queries and tools; plus the platform tools
+// the product chooses to offer (SPEC.md section 5, "Platform").
 import { registerAppResource, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import type { McpServer, RequestStateCodec } from "@modelcontextprotocol/server";
 import type { Sealed } from "../platform/confirm";
 import type { TenantContext } from "../platform/tenant";
 import { registerBillingTools } from "./tools/billing";
 import { registerCompanyTools } from "./tools/company";
+import { registerStockTools } from "./stock/tools";
+import { registerSupplierTools } from "./suppliers/tools";
 import { widgets } from "./widgets";
 
 // Tools that act for the whole company: they need the stockroom:admin scope
 // (src/platform/scopes.ts) and are audited even when they only read
 // (src/platform/audit.ts). Their own code checks the role as well.
 export const ADMIN_TOOLS: ReadonlySet<string> = new Set([
+  "save_product",
+  "save_supplier",
   "list_company_members",
   "invite_member",
   "remove_member",
@@ -36,6 +39,8 @@ export function registerInventoryTools(server: McpServer, tenant: TenantContext,
     }));
   }
 
+  registerStockTools(server, tenant, confirmations);
+  registerSupplierTools(server, tenant);
   registerCompanyTools(server, tenant, confirmations);
   registerBillingTools(server, tenant);
 }
