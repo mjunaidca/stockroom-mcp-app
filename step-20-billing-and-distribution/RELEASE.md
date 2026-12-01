@@ -7,17 +7,17 @@ How a change reaches Stockroom's customers, and how it is undone. The pipeline i
 - [ ] `npm test` passes on the laptop (CI runs it again; a red test makes a deploy impossible).
 - [ ] **Migrations are additive.** A new Neon or D1 migration only adds (tables, columns, indexes). A drop or rename waits for a later release, once no version you could roll back to still uses the old thing (*expand, then contract*). Durable Object tags only grow (`v1`, then `v2`).
 - [ ] **Tool wording changed?** (`npm test` says so: the contract test fails.) Then `npm run test:update`, run `npm run evals` on the laptop, and commit the report in `evals/results/` with the change. CI refuses production for wording that has no passing report (`evals/needs-eval.ts`).
-- [ ] **Migrations run before the code.** The pipeline applies them (step above); a migration the code needs must be in the same push. Never rely on someone remembering `npm run db:migrate:all:neon`.
+- [ ] **Migrations run before the push** (manual on purpose: Muhammad chose to keep database owner credentials off GitHub, 2026-12-02). A new Neon or D1 migration in this push? Run, from the step folder, before pushing: `npm run db:migrate:staging`, `npm run db:migrate:all:neon`, `npx wrangler d1 migrations apply stockroom-mcp-staging-auth --remote --env staging` and `npm run db:migrate:remote`. They are additive, so the code still live is unaffected. Then push; the quick live test in Claude (★ lines) is the signed-in check.
 - [ ] Commit message says what changed, in a sentence a customer-facing person could read. That message is the changelog: `git log` per step, and each Cloudflare version carries `ci <commit>` so the dashboard says which commit it is.
 
 ## The release (what the pipeline does)
 
 1. Push to `main`: **test** (every test, the cross-tenant suite included, the retrieval set).
-2. **deploy-staging**: **migrates first** (Neon: every staging database with `db/migrate.ts`; D1: `wrangler d1 migrations apply --remote`), then deploys `stockroom-mcp-staging`, then the live check (`scripts/smoke.ts`) and the **signed-in check** (`scripts/smoke-signed-in.ts`: the smoke account signs in through OAuth and calls `get_my_plan`).
+2. **deploy-staging**: deploys `stockroom-mcp-staging`, then the live check (`scripts/smoke.ts`).
 3. **eval**: the evidence gate (or the CI eval when `EVAL_IN_CI=true`).
 4. Run CROSS-CLIENT-TEST-PLAN.md part A on **staging** (the ★ lines at least, in Claude and ChatGPT).
 5. **Approve** in GitHub (Actions → the run → Review deployments → production → Approve and deploy). This is the release decision. Admins cannot skip it (`can_admins_bypass: false` on the environment, set after the first release went out through the bypass).
-6. **deploy-production**: migrates production first (both Neon databases, the D1 auth database), deploys, then the live check and the signed-in check on production.
+6. **deploy-production**, then the live check on production.
 7. The ★ lines again on **production**.
 
 ## Gradual rollout (when a change is risky)
@@ -60,10 +60,3 @@ Why it is safe:
 
 Not set up yet (decided 2026-12-01: deferred). Today someone has to look. Next step: a Cloudflare notification on the Worker's error rate, or an OpenTelemetry backend that alerts.
 
-## What the pipeline needs (set once per GitHub environment)
-
-| Secret | staging | production | What for |
-| --- | --- | --- | --- |
-| `CLOUDFLARE_API_TOKEN` | ✅ | ✅ | deploy, D1 migrations (the token needs D1 edit) |
-| `OWNER_DATABASE_URL`, `OWNER_DATABASE_URL_INDUS` | needed | needed | Neon migrations (the owner's DIRECT addresses from `.env.staging` / `.env.neon`) |
-| `SMOKE_EMAIL`, `SMOKE_PASSWORD` | needed | needed | the signed-in check: a dedicated smoke account created once on each server's sign-in page (its own company, Free plan; `get_my_plan` costs nothing) |
