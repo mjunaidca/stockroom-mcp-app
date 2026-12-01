@@ -5,6 +5,7 @@
 // parameter, $1 always the caller's company, and every call inside
 // forTenant, so row-level security filters by that company a second time.
 import { forTenant, type TenantRoute, type TenantTx } from "./db";
+import { recordOrderEvents } from "./events";
 import { questionRows, type Row, type SummaryQuery } from "./sales";
 
 // ------------------------------------------------------------ list_orders ---
@@ -273,7 +274,9 @@ export interface CreatedOrder {
   duplicate: boolean;
 }
 
-export type CreateOrderResult = { ok: true; order: CreatedOrder } | { ok: false; message: string };
+// eventIds: the events this order caused (step 15), written in the order's
+// own transaction; the caller hands them to the delivery queue after commit.
+export type CreateOrderResult = { ok: true; order: CreatedOrder; eventIds: string[] } | { ok: false; message: string };
 
 // A model that retries after a timeout would otherwise record the same
 // order twice. An identical order (same customer, date and lines) recorded
@@ -286,15 +289,15 @@ class Refused extends Error {}
 
 export async function createOrder(tenant: TenantRoute, userId: string, input: CreateOrderInput): Promise<CreateOrderResult> {
   try {
-    const order = await forTenant(tenant, "write", (db) => insertOrder(db, userId, input));
-    return { ok: true, order };
+    const { order, eventIds } = await forTenant(tenant, "write", (db) => insertOrder(db, userId, input));
+    return { ok: true, order, eventIds };
   } catch (error) {
     if (error instanceof Refused) return { ok: false, message: error.message };
     throw error;
   }
 }
 
-async function insertOrder(db: TenantTx, userId: string, input: CreateOrderInput): Promise<CreatedOrder> {
+async function insertOrder(db: TenantTx, userId: string, input: CreateOrderInput): Promise<{ order: CreatedOrder; eventIds: string[] }> {
   // One create_order at a time per company, until this transaction ends.
   // That makes "next order number" and the duplicate check safe when two
   // calls arrive together. A transaction-level lock: Hyperdrive supports
@@ -343,7 +346,8 @@ async function insertOrder(db: TenantTx, userId: string, input: CreateOrderInput
         ORDER BY o.created_at DESC LIMIT 1`,
       [db.orgId, customer.customer_id, input.order_date, JSON.stringify(lines), DUPLICATE_WINDOW],
     );
-    if (existing) return { ...(await readOrder(db, existing.order_id)), duplicate: true };
+    // The same order again: no new order, so no new event either.
+    if (existing) return { order: { ...(await readOrder(db, existing.order_id)), duplicate: true }, eventIds: [] };
   }
 
   // Order numbers go on from the company's highest one: SO-1171 after SO-1170.
@@ -366,7 +370,12 @@ async function insertOrder(db: TenantTx, userId: string, input: CreateOrderInput
        JOIN products p ON p.org_id = $1 AND p.product_id = x.product_id`,
     [db.orgId, order!.order_id, JSON.stringify(lines)],
   );
-  return { ...(await readOrder(db, order!.order_id)), duplicate: false };
+  const saved = await readOrder(db, order!.order_id);
+  // Step 15: the outbox. The order's events are written HERE, in the same
+  // transaction: if anything above or below fails, the order and its
+  // events roll back together.
+  const eventIds = await recordOrderEvents(db, saved);
+  return { order: { ...saved, duplicate: false }, eventIds };
 }
 
 // Reads an order back as the tool returns it.

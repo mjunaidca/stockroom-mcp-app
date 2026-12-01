@@ -137,7 +137,7 @@ export const isEventName = (name: unknown): name is EventName => typeof name ===
 // see it. With it, seq order is commit order within a company, which is
 // exactly what "everything after my cursor" needs.
 export async function recordEvent(db: TenantTx, name: EventName, data: EventData, onceKey: string | null = null): Promise<string | null> {
-  await db.query("SELECT pg_advisory_xact_lock(hashtextextended('events:' || $1, 0))", [db.orgId]);
+  await db.query("SELECT pg_advisory_xact_lock(hashtextextended('event_stream:' || $1, 0))", [db.orgId]);
   const eventId = `evt_${crypto.randomUUID()}`;
   const rows = await db.query<{ event_id: string }>(
     `INSERT INTO events (org_id, event_id, name, data, once_key) VALUES ($1, $2, $3, $4::jsonb, $5)

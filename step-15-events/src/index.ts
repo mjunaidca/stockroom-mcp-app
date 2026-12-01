@@ -32,6 +32,8 @@ import { logEvent, requestIdFor, resolveTenant, tenantFrom, toAuthInfo, toEnvelo
 import { consumeImports } from "./import-consumer";
 import { APPROVAL_WAIT, closeReport, findReport, REPORT_STAGES, reportPeriod, reportText, reportView, runStatus, sendApproval, startReport, type ApprovalPayload, type ReportParams, type ReportRow } from "./sales-report";
 import { clientSupportsTasks, registerTasks, taskFor } from "./tasks";
+import { registerEvents } from "./event-methods";
+import { consumeEvents, EVENTS_QUEUE, publishEvents, type EventMessage } from "./webhooks";
 import { IMPORT_COLUMNS, IMPORT_MAX_BYTES, IMPORT_MAX_ROWS, importStatus, packEnvelopes, parseImport, recordImport, sendEnvelopes, stopImport, type ImportMessage } from "./imports";
 
 // Hints for the client. create_order (and step 11's submit_order_draft) only ADD
@@ -127,6 +129,11 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
   // Step 14: the Tasks extension (src/tasks.ts): announced in server/discover,
   // and tasks/get answers for this caller only.
   registerTasks(server, tenant);
+
+  // Step 15: the Events extension (src/event-methods.ts): announced in
+  // server/discover; events/poll, events/subscribe and friends answer for
+  // this caller's company only.
+  registerEvents(server, tenant);
 
   server.registerTool(
     "describe_schema",
@@ -494,6 +501,9 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
       try {
         const result = await createOrder(tenant, tenant.userId, { customer_email, order_date: date, items, allow_duplicate });
         if (!result.ok) return { content: [{ type: "text", text: result.message }], isError: true };
+        // Step 15: the order and its events are committed; hand the events to
+        // the delivery queue. Never waits for any client.
+        await publishEvents(tenant, result.eventIds);
         const o = result.order;
         const head = o.duplicate
           ? `Not recorded again: ${o.order_number} for ${o.customer} on ${o.order_date} is the same order, recorded a few minutes ago.`
@@ -1092,6 +1102,7 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
         return databaseUnavailable("submit_order_draft", tenant, error);
       }
       if (!result.ok) return { content: [{ type: "text", text: `${result.message} Your draft was kept as it is.` }], isError: true };
+      await publishEvents(tenant, result.eventIds);
       // Clear only AFTER Neon has the order, and only the version we
       // submitted. If clearing fails, the order still stands, and a second
       // submit is caught by create_order's duplicate check.
@@ -1664,8 +1675,11 @@ export default {
   // Step 12: the second door into this Worker. Cloudflare calls it with
   // batches from the order-imports queue and from its dead-letter queue
   // (src/import-consumer.ts); /mcp is never involved.
-  async queue(batch: MessageBatch<ImportMessage>): Promise<void> {
-    await consumeImports(batch);
+  // Step 15: the events queue (and its dead-letter queue) goes to the
+  // webhook delivery consumer (src/webhooks.ts).
+  async queue(batch: MessageBatch<ImportMessage | EventMessage>): Promise<void> {
+    if (batch.queue.startsWith(EVENTS_QUEUE)) await consumeEvents(batch as MessageBatch<EventMessage>);
+    else await consumeImports(batch as MessageBatch<ImportMessage>);
   },
   fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> | Response {
     const { pathname } = new URL(request.url);
@@ -1679,4 +1693,4 @@ export default {
     if (pathname === "/mcp") return protectedMcp(request);
     return new Response("Not Found", { status: 404 });
   },
-} satisfies ExportedHandler<Env, ImportMessage>;
+} satisfies ExportedHandler<Env, ImportMessage | EventMessage>;

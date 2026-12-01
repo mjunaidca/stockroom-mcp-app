@@ -112,7 +112,13 @@
 	//   npx wrangler queues create stockroom-mcp-order-imports-dlq
 	// Settings are explained in DISCUSSION.md (prompt 3) and may still change.
 	"queues": {
-		"producers": [{ "binding": "ORDER_IMPORTS", "queue": "stockroom-mcp-order-imports" }],
+		"producers": [
+			{ "binding": "ORDER_IMPORTS", "queue": "stockroom-mcp-order-imports" },
+			// Step 15: webhook delivery of events (src/webhooks.ts). Created with
+			//   npx wrangler queues create stockroom-mcp-events
+			//   npx wrangler queues create stockroom-mcp-events-dlq
+			{ "binding": "EVENTS", "queue": "stockroom-mcp-events" }
+		],
 		"consumers": [
 			{
 				"queue": "stockroom-mcp-order-imports",
@@ -136,6 +142,25 @@
 				"max_batch_size": 10,
 				"max_retries": 10,
 				"retry_delay": 60
+			},
+			{
+				// Step 15: fan-out and webhook deliveries. A receiver that is down
+				// gets 4 more tries (60 s, 120 s, 180 s, 240 s apart: about 10
+				// minutes, the spec's recommended window), then the message goes
+				// to the DLQ, whose consumer only logs it: the subscription row
+				// already records last_error and failed_since for the client.
+				"queue": "stockroom-mcp-events",
+				"max_batch_size": 10,
+				"max_batch_timeout": 1,
+				"max_retries": 4,
+				"retry_delay": 60,
+				"dead_letter_queue": "stockroom-mcp-events-dlq",
+				"max_concurrency": 5
+			},
+			{
+				"queue": "stockroom-mcp-events-dlq",
+				"max_batch_size": 10,
+				"max_retries": 3
 			}
 		]
 	},
