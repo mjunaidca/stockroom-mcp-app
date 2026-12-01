@@ -17,8 +17,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { callTool, modernRpc, refillWrites, type ToolResult } from "./helpers";
 import { seedCompany, withTestDb } from "./sales-db";
 import { newUser, type TestUser } from "./users";
-import { EVENTS_EXTENSION, type EventOccurrence } from "../src/events";
-import { consumeEvents, deliver, fanOut, signature, type EventMessage } from "../src/webhooks";
+import { EVENTS_EXTENSION, type EventOccurrence, type PollResult } from "../src/events";
+import { consumeEvents, deliver, fanOut, signature, webhookIdFor, type EventMessage } from "../src/webhooks";
 import { captureQueue, eventsOf, ORDER, ORDER_TOTAL, poll, receiver, setTarget, type Receiver } from "./event-helpers";
 
 let admin: TestUser;
@@ -117,6 +117,15 @@ describe("events/poll", () => {
     expect((await poll(admin, first.cursor, "sales.threshold_reached")).result!.events).toEqual([]);
   });
 
+  it("maxAgeMs skips events older than asked, and says so with truncated: true", async () => {
+    const start = (await poll(admin, null)).result!.cursor;
+    await callTool("create_order", ORDER, admin);
+    // Make the event an hour old, then ask for at most the last minute.
+    await withTestDb((db) => db.query("UPDATE events SET occurred_at = now() - interval '1 hour' WHERE org_id = $1", [admin.orgId]));
+    const reply = await modernRpc<PollResult>("events/poll", { name: "order.created", arguments: {}, cursor: start, maxAgeMs: 60_000 }, admin);
+    expect(reply.result).toMatchObject({ events: [], truncated: true });
+  });
+
   it("a cursor we never issued resets to now with truncated: true (a gap, not an error)", async () => {
     const reply = (await poll(admin, "c1.999999999999")).result!;
     expect(reply).toMatchObject({ events: [], truncated: true });
@@ -169,7 +178,7 @@ describe("webhooks", () => {
   });
 
   it("http, IP addresses, internal names and bad secrets are refused before any request is sent", async () => {
-    for (const url of ["http://hooks.example.com/x", "https://10.0.0.1/x", "https://localhost/x", "https://metadata.internal/x", "https://user:pw@hooks.example.com/x"]) {
+    for (const url of ["https://localhost./x", "http://hooks.example.com/x", "https://10.0.0.1/x", "https://localhost/x", "https://metadata.internal/x", "https://user:pw@hooks.example.com/x"]) {
       expect((await subscribeTo(hook, admin, "order.created", url)).error, url).toMatchObject({ code: -32602 });
     }
     const badSecret = await modernRpc("events/subscribe", { name: "order.created", arguments: {}, delivery: { mode: "webhook", url: hook.url, secret: "whsec_short" } }, admin);
@@ -184,8 +193,10 @@ describe("webhooks", () => {
     expect(hook.events).toHaveLength(1);
     const [delivery] = hook.deliveries;
     expect(delivery!.validSignature).toBe(true);
-    expect(delivery!.webhookId).toBe(hook.events[0]!.eventId);
-    expect(hook.events[0]).toMatchObject({ name: "order.created", data: { total: ORDER_TOTAL }, cursor: expect.stringMatching(/^c1\.\d+$/) });
+    // The letter's ID is per (subscription, event); the event's own ID is in the body.
+    expect(delivery!.webhookId).toBe(webhookIdFor(delivery!.subscriptionId, hook.events[0]!.eventId));
+    // No cursor in a webhook letter: we don't replay webhooks (catch up with events/poll).
+    expect(hook.events[0]).toMatchObject({ name: "order.created", data: { total: ORDER_TOTAL }, cursor: null });
   });
 
   it("signatures follow Standard Webhooks (HMAC-SHA256 over id.timestamp.body)", async () => {
@@ -230,6 +241,25 @@ describe("webhooks", () => {
     const [row] = await withTestDb(async (db) => (await db.query<{ secret_sealed: string }>("SELECT secret_sealed FROM event_subscriptions WHERE org_id = $1", [admin.orgId])).rows);
     expect(row!.secret_sealed).toMatch(/^v1\./);
     expect(row!.secret_sealed).not.toContain(hook.secret.slice(6));
+  });
+
+  it("asking for replay from an old cursor is answered honestly: truncated (we don't replay webhooks)", async () => {
+    const start = (await poll(admin, null)).result!.cursor;
+    await callTool("create_order", ORDER, admin);
+    const reply = await modernRpc<{ truncated: boolean }>("events/subscribe", { name: "order.created", arguments: {}, delivery: { mode: "webhook", url: hook.url, secret: hook.secret }, cursor: start }, admin);
+    expect(reply.result!.truncated).toBe(true);
+  });
+
+  it("the same event to two subscriptions is two letters with two webhook-ids", async () => {
+    const other = receiver();
+    await subscribeTo(hook);
+    await subscribeTo(other);
+    await callTool("create_order", ORDER, admin);
+    await runQueue();
+    expect(hook.deliveries).toHaveLength(1);
+    expect(other.deliveries).toHaveLength(1);
+    expect(hook.deliveries[0]!.webhookId).not.toBe(other.deliveries[0]!.webhookId);
+    expect(hook.events[0]!.eventId).toBe(other.events[0]!.eventId);
   });
 
   it("unsubscribe stops it; unsubscribing again is NotFound", async () => {

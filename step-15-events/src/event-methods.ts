@@ -103,7 +103,7 @@ export function registerEvents(server: McpServer, tenant: TenantContext): void {
         })
         .passthrough(),
     },
-    async (p: { name: string; delivery: { mode: string; url?: string; secret?: string }; ttlMs?: number | null }, ctx: EventsCtx) => {
+    async (p: { name: string; delivery: { mode: string; url?: string; secret?: string }; ttlMs?: number | null; cursor?: string | null }, ctx: EventsCtx) => {
       const eventName = checkName(p.name);
       log("events/subscribe", ctx, { name: eventName, mode: p.delivery.mode });
       if (p.delivery.mode !== "webhook") {
@@ -114,7 +114,7 @@ export function registerEvents(server: McpServer, tenant: TenantContext): void {
       }
       if (!p.delivery.url || !p.delivery.secret) throw new ProtocolError(EVENT_ERRORS.InvalidParams, "delivery.url and delivery.secret are required for webhook delivery.");
       try {
-        return await subscribe(tenant, { name: eventName, url: p.delivery.url, secret: p.delivery.secret, ttlMs: p.ttlMs });
+        return await subscribe(tenant, { name: eventName, url: p.delivery.url, secret: p.delivery.secret, ttlMs: p.ttlMs, cursor: p.cursor });
       } catch (error) {
         asProtocolError(error);
       }

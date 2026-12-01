@@ -82,3 +82,17 @@ An event is only useful if it leads somewhere. Each event now suggests one next 
 **Example flow.** Ayesha records an order that takes November past Alpha's target. Two events are written with the order. Later the model checks `list_recent_events` (or a webhook receiver gets the letters), sees "November reached the target", and offers: "November passed your target. Shall I build the year-to-November sales report?". On yes it calls `start_sales_report` with `year_ending: "2026-11"` exactly as suggested.
 
 **The rule that keeps this safe:** a suggestion is not a permission. The tool it names checks the caller again (a member can start a report; only an admin can publish it). The test `test/event-flow.test.ts` follows both suggestions exactly as written and checks that a member following the threshold suggestion still can't approve the report.
+
+## Codex review (2026-12-01, review only, `codex exec -s read-only`, model gpt-5.6-sol)
+
+Verdict: no cross-tenant leak found (RLS, tenant envelope, membership re-check, secret sealing and signing all pass). Seven findings; what we did with each:
+
+| # | Finding | What we did |
+|---|---|---|
+| 1 | Webhook letters carried a per-event cursor that is unsafe to store (event 42 can arrive while 41 is still retried), and `events/subscribe` ignored the cursor the client sent | **Fixed:** letters carry `cursor: null`; subscribe answers a cursor behind "now" with `truncated: true` (we don't replay webhooks; catch up with `events/poll`). Test added |
+| 2 | An empty poll could skip an event that committed between "read events" and "read head" (two statements, two snapshots) | **Fixed:** the head is read ONCE first, and the poll reads only up to it. Not covered by a deterministic test (it needs two connections racing); the fix is in the order of the reads |
+| 3 | The outbox doesn't guarantee webhook dispatch: if the queue send fails after the commit, the letters are never sent | **Deferred, documented** (already in the plan's "not covered"): needs a "dispatched" mark and a scheduled sweep; a step 17 item. Poll and `list_recent_events` still see every event |
+| 4 | SSRF: `https://localhost./x` passed the name check; DNS could point a public name at a private address | **Fixed** the trailing dot (test added). The DNS part is not fixable from a Worker (fetch can't pin an address); Cloudflare's network refuses private addresses from Workers. Noted for step 16 |
+| 5 | `maxAgeMs` skipped old events without saying so | **Fixed:** `truncated: true` when it skips. Test added |
+| 6 | `webhook-id` equalled the event ID, so two subscriptions got letters with the same ID | **Fixed:** `webhook-id` is per (subscription, event), stable across retries; `eventId` stays in the body. Test added |
+| 7 | A subscription whose letters were given up on still reported `active: true` | **Fixed:** `active` is false once deliveries have failed for longer than the retry window (15 minutes) |

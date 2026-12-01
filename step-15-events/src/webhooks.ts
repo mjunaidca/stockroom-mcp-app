@@ -24,7 +24,7 @@
 // receiver that is down is retried on its own and never delays the others.
 import { env } from "cloudflare:workers";
 import { forTenant, describeDbError, type TenantRoute, type TenantTx } from "./db";
-import { headSeq, toCursor, toOccurrence, type EventName } from "./events";
+import { fromCursor, headSeq, toCursor, toOccurrence, type EventName } from "./events";
 import { currentTenant, logEvent, tenantRoute, type TenantContext, type TenantEnvelope } from "./tenant";
 
 export const EVENTS_QUEUE = "stockroom-mcp-events";
@@ -83,6 +83,10 @@ export interface SubscribeInput {
   url: string;
   secret: string;
   ttlMs?: number | null;
+  // A cursor the client wants replay from. We don't replay webhooks, so a
+  // cursor behind "now" is answered with truncated: true (spec: say there
+  // is a gap, don't hide it). Catch up with events/poll instead.
+  cursor?: string | null;
 }
 
 export interface SubscribeResult {
@@ -120,7 +124,9 @@ export function checkWebhookUrl(raw: string): string | null {
   if (url.protocol !== "https:") return "delivery.url must use https.";
   if (url.username || url.password) return "delivery.url must not contain a user name or password.";
   if (url.port && url.port !== "443") return "delivery.url must use the default https port.";
-  const host = url.hostname.toLowerCase();
+  // A trailing dot ("localhost.") is the same name; strip it before the
+  // checks below, or it would slip past them (Codex review).
+  const host = url.hostname.toLowerCase().replace(/\.+$/, "");
   if (/^[\d.]+$/.test(host) || host.includes(":") || host.startsWith("[")) return "delivery.url must use a host name, not an IP address.";
   if (!host.includes(".") || /(^|\.)(localhost|local|internal|intranet|lan|home|corp)$/.test(host)) return "delivery.url must be a public host name.";
   if (raw.length > 500) return "delivery.url is too long (500 characters at most).";
@@ -236,8 +242,12 @@ async function sameText(a: string, b: string): Promise<boolean> {
   return diff === 0;
 }
 
+// Failing for longer than the queue keeps retrying (about 10 minutes) means
+// letters have been given up on: say so instead of "active" (Codex review).
+const GAVE_UP_AFTER_MS = 15 * 60 * 1000;
+
 const statusOf = (r: Pick<SubscriptionRow, "last_delivery_at" | "last_error" | "failed_since">) => ({
-  active: true,
+  active: !r.failed_since || Date.now() - new Date(r.failed_since).getTime() < GAVE_UP_AFTER_MS,
   lastDeliveryAt: r.last_delivery_at ? new Date(r.last_delivery_at).toISOString() : null,
   lastError: r.last_error,
   failedSince: r.failed_since ? new Date(r.failed_since).toISOString() : null,
@@ -296,7 +306,9 @@ export async function subscribe(tenant: TenantContext, input: SubscribeInput): P
     return [rows[0]!, await headSeq(db)] as const;
   });
   logEvent(tenant, same ? "webhook_subscription_refreshed" : "webhook_subscribed", { event: input.name, subscriptionId: row.subscription_id });
-  return { resultType: "complete", id: row.subscription_id, refreshBefore, cursor: toCursor(head), truncated: false, deliveryStatus: statusOf(row) };
+  const asked = input.cursor ? fromCursor(input.cursor) : null;
+  const truncated = input.cursor != null && (asked === null || asked < head);
+  return { resultType: "complete", id: row.subscription_id, refreshBefore, cursor: toCursor(head), truncated, deliveryStatus: statusOf(row) };
 }
 
 // events/unsubscribe: (person, URL, event). Only your own subscriptions;
@@ -333,6 +345,8 @@ export async function fanOut(body: Extract<EventMessage, { kind: "fanout" }>, se
   return targets.length;
 }
 
+export const webhookIdFor = (subscriptionId: string, eventId: string) => `msg_${subscriptionId.slice(4)}_${eventId.slice(4)}`;
+
 export type DeliveryOutcome = "delivered" | "skipped" | "subscriber_gone" | "gone" | "retry";
 
 // One letter to one subscriber. Returns what happened; "retry" asks the
@@ -366,8 +380,14 @@ export async function deliver(body: Extract<EventMessage, { kind: "deliver" }>):
     return "subscriber_gone";
   }
 
-  const occurrence = toOccurrence(found.event, true);
-  const reply = await post(sub.url, await unsealSecret(sub.secret_sealed), sub.subscription_id, occurrence.eventId, JSON.stringify(occurrence));
+  // No cursor in the letter: we don't replay webhooks from a cursor, and a
+  // per-event cursor would be unsafe to store (event 42 can arrive while
+  // 41 is still being retried). Clients that need catch-up use events/poll.
+  const occurrence = { ...toOccurrence(found.event), cursor: null };
+  // The letter's ID is per (subscription, event), stable across retries:
+  // the same event sent to two subscriptions is two letters (spec), and a
+  // retry of one letter keeps its ID so the receiver can drop the copy.
+  const reply = await post(sub.url, await unsealSecret(sub.secret_sealed), sub.subscription_id, webhookIdFor(sub.subscription_id, occurrence.eventId), JSON.stringify(occurrence));
   await forTenant(route, "write", (db) => recordDelivery(db, sub.subscription_id, reply.ok ? null : reply.error, Number(found.event!.seq)));
   if (reply.ok) return "delivered";
   // 410 Gone: the receiver says "stop" (spec: not retried). We drop the

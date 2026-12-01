@@ -238,24 +238,42 @@ export async function pollEvents(
       return { events: [], cursor: toCursor(await headSeq(db)), truncated: false, hasMore: false, nextPollMs: POLL_INTERVAL_MS };
     }
     const after = fromCursor(input.cursor);
+    // Where the stream ends RIGHT NOW, read once, before anything else.
+    // Codex review: reading the events and then "the head" as two separate
+    // statements let an event commit in between, and an empty poll would
+    // move the bookmark past it without ever returning it. Everything below
+    // reads only up to this captured head; an event that commits later has
+    // a higher seq (the per-company lock) and is found by the next poll.
+    const head = await headSeq(db);
     // A cursor we never issued: reset to now and say events may have been
     // skipped (spec: report a gap with truncated, never an error).
-    if (after === null || after > (await headSeq(db))) {
-      return { events: [], cursor: toCursor(await headSeq(db)), truncated: true, hasMore: false, nextPollMs: POLL_INTERVAL_MS };
+    if (after === null || after > head) {
+      return { events: [], cursor: toCursor(head), truncated: true, hasMore: false, nextPollMs: POLL_INTERVAL_MS };
     }
-    const rows = await db.query<EventRow>(
-      `SELECT seq::text AS seq, event_id, name, occurred_at, data FROM events
-        WHERE org_id = $1 AND name = $2 AND seq > $3
-          AND ($4::bigint IS NULL OR occurred_at >= now() - $4::bigint * interval '1 millisecond')
-        ORDER BY seq LIMIT $5`,
-      [db.orgId, input.name, after, input.maxAgeMs ?? null, limit + 1],
+    const rows = await db.query<EventRow & { too_old: boolean }>(
+      `SELECT seq::text AS seq, event_id, name, occurred_at, data,
+              ($5::bigint IS NOT NULL AND occurred_at < now() - $5::bigint * interval '1 millisecond') AS too_old
+         FROM events
+        WHERE org_id = $1 AND name = $2 AND seq > $3 AND seq <= $4
+        ORDER BY seq LIMIT $6`,
+      [db.orgId, input.name, after, head, input.maxAgeMs ?? null, limit + 1],
     );
+    // maxAgeMs: events older than the client wants are skipped, and the
+    // client is told so (truncated), never silently (Codex review).
     const hasMore = rows.length > limit;
     const page = rows.slice(0, limit);
-    // Move the bookmark past what we return. With nothing new, it can jump
-    // to the head of the stream: there is nothing of this name before it.
-    const cursor = page.length ? toCursor(page[page.length - 1]!.seq) : toCursor(await headSeq(db));
-    return { events: page.map((r) => toOccurrence(r)), cursor, truncated: false, hasMore, nextPollMs: hasMore ? 0 : POLL_INTERVAL_MS };
+    const truncated = page.some((r) => r.too_old);
+    const returned = page.filter((r) => !r.too_old);
+    // Move the bookmark past what we looked at. With nothing left, it can
+    // jump to the captured head: nothing of this name lies before it.
+    const cursor = hasMore ? toCursor(page[page.length - 1]!.seq) : toCursor(head);
+    return {
+      events: returned.map(({ too_old: _old, ...r }) => toOccurrence(r)),
+      cursor,
+      truncated,
+      hasMore,
+      nextPollMs: hasMore ? 0 : POLL_INTERVAL_MS,
+    };
   });
 }
 

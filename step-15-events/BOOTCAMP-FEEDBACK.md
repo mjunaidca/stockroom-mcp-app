@@ -29,3 +29,17 @@ Issue-ready findings for panaversity/learn-mcp.
 - **Where:** the client-support note at the top of the step.
 - **Problem:** `@modelcontextprotocol/server` 2.4.0 has no Events helper (the TypeScript SDK work is an open pull request under an experimental `ext/events` path, per SEP-3415), so `events/list`, `events/poll` and the rest are registered by hand, like Tasks in step 14.
 - **Proposed fix:** say so in the note, so learners don't search for an API that isn't released.
+
+## 5. The MCP Inspector can't be the fallback for testing Events
+
+- **Status:** open (same as step 14 finding 2, for Tasks).
+- **Where:** instruction 6 ("using the MCP Inspector where a client doesn't support Events yet").
+- **Problem:** the client matrix (2026-12-01) lists no Events support in the Inspector. Claude has none either, and ChatGPT only webhook delivery.
+- **Proposed fix:** test `events/poll` and webhooks through the server's own test suite (requests to `/mcp` plus a fake signed receiver), and test the `list_recent_events` fallback in Claude and ChatGPT.
+
+## 6. "Publish events through a queue" needs the outbox pattern to be correct
+
+- **Status:** open (teaching suggestion).
+- **Where:** instruction 4.
+- **Problem:** if the tool writes the order and then sends the event to a queue as two separate steps, a crash in between loses the event, and a queue send before the commit can announce an order that then rolls back. The prompt doesn't mention it, and most learners will write exactly that.
+- **Proposed fix:** name the transactional outbox in the step: write the event row in the order's transaction, and let the queue only deliver what is already saved.
