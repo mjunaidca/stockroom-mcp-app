@@ -9,8 +9,10 @@ import { widget } from "../widgets";
 import { APPROVAL_WAIT, closeReport, findReport, REPORT_STAGES, reportPeriod, reportText, reportView, runStatus, sendApproval, startReport, type ApprovalPayload, type ReportParams, type ReportRow } from "../sales-report";
 import { clientSupportsTasks, taskFor } from "../tasks";
 import { readOnly, databaseUnavailable, adminOnly } from "./shared";
+import { confirmFirst, confirmFields, type Sealed } from "../confirm";
+import type { RequestStateCodec } from "@modelcontextprotocol/server";
 
-export function registerReportTools(server: McpServer, tenant: TenantContext): void {
+export function registerReportTools(server: McpServer, tenant: TenantContext, confirmations: RequestStateCodec<Sealed>): void {
   // Step 13: the year-end sales report, built in the background by the
   // SalesReportWorkflow (src/sales-report.ts). start_sales_report records the
   // report and starts the run, then answers at once with the run ID;
@@ -201,13 +203,14 @@ export function registerReportTools(server: McpServer, tenant: TenantContext): v
       title: "Approve a sales report for publishing",
       description:
         "Approves a year-end sales report whose draft is ready (get_report_status says awaiting_approval), so it is published to everyone in the company. Company admins only. " +
-        "Show the user the report's totals from get_report_status and get their clear yes before calling this. " +
+        "Show the user the report's totals from get_report_status first. The server then asks the user to type the report's last month (such as 2026-11) before publishing (step 16); pass confirmation_code and confirm_text only if a previous answer asked for them. " +
         `A draft nobody approves within ${APPROVAL_WAIT} expires unpublished. Publishing happens a few seconds after this call; confirm with get_report_status.`,
       inputSchema: z.object({
         run_id: z
           .string()
           .regex(/^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,99}$/, "A run_id as start_sales_report returned it, such as rpt-1a2b...")
           .describe("The report's run_id, from start_sales_report or get_report_status."),
+        ...confirmFields,
       }),
       outputSchema: z.object({
         run_id: z.string(),
@@ -215,7 +218,7 @@ export function registerReportTools(server: McpServer, tenant: TenantContext): v
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
-    async ({ run_id }) => {
+    async ({ run_id, confirmation_code, confirm_text }, ctx) => {
       if (tenant.role !== "admin") return adminOnly("approve reports");
       let report: ReportRow | null;
       try {
@@ -240,6 +243,13 @@ export function registerReportTools(server: McpServer, tenant: TenantContext): v
         };
         return { content: [{ type: "text", text: `Report ${run_id} ${why[report.stage]}. Nothing was sent.` }], isError: true };
       }
+      // Publishing can't be taken back, so the person types the last month.
+      const month = String(report.period_to).slice(0, 7);
+      const decision = await confirmFirst(ctx, tenant, confirmations, "approve_report", { run_id }, { confirmation_code, confirm_text }, {
+        summary: `Publish the sales report for ${report.period_from} to ${report.period_to} to everyone in this company. A published report can't be withdrawn.`,
+        typed: month,
+      });
+      if (!decision.go) return decision.reply;
       const payload: ApprovalPayload = { approverId: tenant.userId, requestId: tenant.requestId };
       try {
         await sendApproval(report.run_id, payload);

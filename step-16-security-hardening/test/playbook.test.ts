@@ -2,8 +2,8 @@
 // reads it through the company-playbook skill. What matters: only admins
 // write it, only plain lines get in, they come out quoted as data, and any
 // change gives the skill a new digest so the client asks for approval again.
-import { beforeAll, describe, expect, it } from "vitest";
-import { callTool, modernRpc, rpc } from "./helpers";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { callConfirmed, callTool, modernRpc, refillWrites, rpc } from "./helpers";
 import { joinCompany, newUser, type TestUser } from "./users";
 
 const PLAYBOOK = "skill://stockroom/company-playbook/SKILL.md";
@@ -24,12 +24,15 @@ const digest = async (user: TestUser) =>
   (await rpc<{ skill: { resources: { digest: string }[] } }>("skills/get", { uri: PLAYBOOK }, user)).result?.skill.resources[0]?.digest;
 const skillText = async (user: TestUser) =>
   (await rpc<{ contents: { text: string }[] }>("resources/read", { uri: PLAYBOOK }, user)).result?.contents[0]?.text ?? "";
-const save = (playbook: Record<string, unknown>, as = admin) => callTool("update_company_playbook", playbook, as);
+const save = (playbook: Record<string, unknown>, as = admin) => callConfirmed("update_company_playbook", playbook, as);
 
 beforeAll(async () => {
   admin = await newUser("playbook-admin"); // sign-up makes them admin of a new company
   member = await joinCompany(await newUser("playbook-member"), admin.orgId, "member");
 });
+// Step 16: every save now takes two calls (the question, then the confirmed
+// save), so the tests would hit the real write limit; start each with a full bucket.
+beforeEach(() => refillWrites(admin));
 
 describe("the company playbook", () => {
   it("is not offered as a skill until the company has one", async () => {

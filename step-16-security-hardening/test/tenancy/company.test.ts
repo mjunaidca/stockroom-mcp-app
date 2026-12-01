@@ -4,7 +4,7 @@
 import { env, exports } from "cloudflare:workers";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { auth } from "../../src/auth/auth";
-import { callTool, refillWrites } from "../helpers";
+import { callConfirmed, callTool, refillWrites } from "../helpers";
 import { seedCompany, setTier, withTestDb } from "../sales-db";
 import { joinCompany, newUser, sessionCookie, tokenFor, type TestUser } from "../users";
 
@@ -55,7 +55,7 @@ describe("company settings", () => {
   });
 
   it("a member can't change them (403), and nothing changes", async () => {
-    const reply = await callTool("update_company_settings", { currency: "USD" }, member);
+    const reply = await callConfirmed("update_company_settings", { currency: "USD" }, member);
     expect(reply.result?.isError).toBe(true);
     expect(reply.result?.content[0]?.text).toContain("Permission denied (403)");
     const after = await callTool("get_company_settings", {}, admin);
@@ -65,7 +65,7 @@ describe("company settings", () => {
   it("an admin changes them, the cache is cleared, and every member sees the change at once", async () => {
     await callTool("get_company_settings", {}, member); // fills the cache
     expect(await env.SETTINGS_CACHE.get(`org:${admin.orgId}:settings`)).not.toBeNull();
-    const reply = await callTool("update_company_settings", { currency: "usd", large_order_threshold: 50_000 }, admin);
+    const reply = await callConfirmed("update_company_settings", { currency: "usd", large_order_threshold: 50_000 }, admin);
     expect(reply.result?.isError).toBeFalsy();
     expect(reply.result?.structuredContent).toMatchObject({ currency: "USD", fiscalYearStartMonth: 7, largeOrderThreshold: 50_000, isDefault: false });
     const seen = await callTool("get_company_settings", {}, member);
@@ -73,12 +73,12 @@ describe("company settings", () => {
   });
 
   it("null clears the threshold and leaves the other fields alone", async () => {
-    const reply = await callTool("update_company_settings", { large_order_threshold: null }, admin);
+    const reply = await callConfirmed("update_company_settings", { large_order_threshold: null }, admin);
     expect(reply.result?.structuredContent).toMatchObject({ currency: "USD", largeOrderThreshold: null });
   });
 
   it("each company has its own settings and its own cache key, in its own database", async () => {
-    await callTool("update_company_settings", { fiscal_year_start_month: 1 }, other);
+    await callConfirmed("update_company_settings", { fiscal_year_start_month: 1 }, other);
     const mine = await callTool("get_company_settings", {}, admin);
     const theirs = await callTool("get_company_settings", {}, other);
     expect(mine.result?.structuredContent?.fiscalYearStartMonth).toBe(7);
@@ -94,13 +94,13 @@ describe("company settings", () => {
   });
 
   it("create_order flags a large order by the company's own threshold", async () => {
-    await callTool("update_company_settings", { large_order_threshold: 1 }, admin);
+    await callConfirmed("update_company_settings", { large_order_threshold: 1 }, admin);
     const order = { customer_email: "orders@alnoor-mart.pk", order_date: "2026-11-22", items: [{ sku: "TEA-GRN-25", quantity: 1 }], allow_duplicate: true };
     const flagged = await callTool("create_order", order, member);
     expect(flagged.result?.structuredContent?.large_order).toBe(true);
     const notFlagged = await callTool("create_order", order, other);
     expect(notFlagged.result?.structuredContent?.large_order).toBe(false);
-    await callTool("update_company_settings", { large_order_threshold: null }, admin);
+    await callConfirmed("update_company_settings", { large_order_threshold: null }, admin);
   });
 });
 
@@ -155,7 +155,7 @@ describe("invite, accept, remove", () => {
   });
 
   it("an admin can't remove the company's only admin", async () => {
-    const reply = await callTool("remove_member", { email: admin.email }, admin);
+    const reply = await callConfirmed("remove_member", { email: admin.email }, admin);
     expect(reply.result?.isError).toBe(true);
     expect(reply.result?.content[0]?.text).toContain("only admin");
   });
@@ -163,13 +163,13 @@ describe("invite, accept, remove", () => {
   it("a removed member loses access on their very next call, with the same token", async () => {
     const leaving = await joinCompany(await newUser("co-leaving"), admin.orgId, "member");
     expect(await status(leaving)).toBe(200);
-    const reply = await callTool("remove_member", { email: leaving.email }, admin);
+    const reply = await callConfirmed("remove_member", { email: leaving.email }, admin);
     expect(reply.result?.isError).toBeFalsy();
     expect(await status(leaving)).toBe(403);
   });
 
   it("an admin can't remove someone from another company", async () => {
-    const reply = await callTool("remove_member", { email: other.email }, admin);
+    const reply = await callConfirmed("remove_member", { email: other.email }, admin);
     expect(reply.result?.isError).toBe(true);
     expect(reply.result?.content[0]?.text).toContain("not a member of this company");
     expect(await status(other)).toBe(200);

@@ -9,8 +9,18 @@ import { findProducts, searchPolicies } from "../search";
 import { MAX_DOCUMENT_CHARS, PolicyFormatError, prepareDocument, removeDocument, storeDocument } from "../policies";
 import { forTenant } from "../db";
 import { readOnly, databaseUnavailable, adminOnly, searchUnavailable } from "./shared";
+import { confirmFirst, confirmFields, type Sealed } from "../confirm";
+import type { RequestStateCodec } from "@modelcontextprotocol/server";
 
-export function registerKnowledgeTools(server: McpServer, tenant: TenantContext): void {
+export function registerKnowledgeTools(server: McpServer, tenant: TenantContext, confirmations: RequestStateCodec<Sealed>): void {
+  // The title of one policy document, or null if this company has none with
+  // that id. Asked before replacing or removing, so the question can name it.
+  const documentTitle = (documentId: string) =>
+    forTenant(tenant, "read", async (db) => {
+      const rows = (await db.query("SELECT title FROM policy_documents WHERE org_id = $1 AND document_id = $2", [db.orgId, documentId])) as { title: string }[];
+      return rows[0]?.title ?? null;
+    });
+
   // Step 08: search by meaning. Both tools are read-only, and both take only
   // text: the company comes from the token, never from the arguments.
   server.registerTool(
@@ -136,13 +146,14 @@ export function registerKnowledgeTools(server: McpServer, tenant: TenantContext)
       description:
         "Admins only. Adds one of the company's sales policy documents, or replaces the document with the same document_id, so search_sales_policy can find and cite its rules. " +
         "content is Markdown: a first line \"# Title\", then one numbered rule per line (\"1. ...\", \"2. ...\"); other lines are kept for line numbers but not searched. " +
-        "Replacing removes every old rule of that document. Only call it with text the user gave you or approved, and confirm with the user before replacing an existing document.",
+        "Replacing removes every old rule of that document. Only call it with text the user gave you or approved. When the id already exists, the server asks the user to type it before replacing (step 16); pass confirmation_code and confirm_text only if a previous answer asked for them.",
       inputSchema: z.object({
         document_id: z
           .string()
           .regex(/^[a-z0-9][a-z0-9-]{0,39}$/, "Use lower case letters, digits and hyphens, such as discounts or returns-2027.")
           .describe("A short id for the document, such as discounts. Using an existing id replaces that document."),
         content: z.string().min(10).max(MAX_DOCUMENT_CHARS).describe(`The whole document as Markdown, at most ${MAX_DOCUMENT_CHARS} characters.`),
+        ...confirmFields,
       }),
       outputSchema: z.object({
         documentId: z.string(),
@@ -153,8 +164,22 @@ export function registerKnowledgeTools(server: McpServer, tenant: TenantContext)
       }),
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
-    async ({ document_id, content }) => {
+    async ({ document_id, content, confirmation_code, confirm_text }, ctx) => {
       if (tenant.role !== "admin") return adminOnly("add or replace policy documents");
+      // Adding a new document needs no question; replacing one does.
+      let existing: string | null;
+      try {
+        existing = await documentTitle(document_id);
+      } catch (error) {
+        return databaseUnavailable("add_policy_document", tenant, error);
+      }
+      if (existing !== null) {
+        const decision = await confirmFirst(ctx, tenant, confirmations, "add_policy_document", { document_id, content }, { confirmation_code, confirm_text }, {
+          summary: `Replace the policy document "${existing}" (${document_id}): every old rule in it is deleted and the new text takes its place. Search will cite only the new version.`,
+          typed: document_id,
+        });
+        if (!decision.go) return decision.reply;
+      }
       try {
         // Split and embed first, with no connection open; then one write transaction.
         const prepared = await prepareDocument(embedderFor(env), { documentId: document_id, file: `${document_id}.md`, text: content, updatedBy: tenant.userId });
@@ -185,10 +210,11 @@ export function registerKnowledgeTools(server: McpServer, tenant: TenantContext)
       title: "Remove a policy document",
       description:
         "Admins only. Removes one of the company's policy documents and all its rules, so search_sales_policy can no longer find or cite them. " +
-        "Use it when a policy is withdrawn. Confirm with the user before calling it; it can't be undone (add the document again to restore it). " +
+        "Use it when a policy is withdrawn. The server asks the user to type the document id first (step 16); pass confirmation_code and confirm_text only if a previous answer asked for them. It can't be undone (add the document again to restore it). " +
         "Removing a document that doesn't exist changes nothing.",
       inputSchema: z.object({
         document_id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/).describe("The id of the document to remove, such as credit-terms."),
+        ...confirmFields,
       }),
       outputSchema: z.object({
         documentId: z.string(),
@@ -197,8 +223,23 @@ export function registerKnowledgeTools(server: McpServer, tenant: TenantContext)
       }),
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
-    async ({ document_id }) => {
+    async ({ document_id, confirmation_code, confirm_text }, ctx) => {
       if (tenant.role !== "admin") return adminOnly("remove policy documents");
+      let existing: string | null;
+      try {
+        existing = await documentTitle(document_id);
+      } catch (error) {
+        return databaseUnavailable("remove_policy_document", tenant, error);
+      }
+      // Nothing to remove: answer without asking.
+      if (existing === null) {
+        return { content: [{ type: "text", text: `There is no policy document "${document_id}" in this company. Nothing was changed.` }], structuredContent: { documentId: document_id, removed: false, title: null } };
+      }
+      const decision = await confirmFirst(ctx, tenant, confirmations, "remove_policy_document", { document_id }, { confirmation_code, confirm_text }, {
+        summary: `Remove the policy document "${existing}" (${document_id}) and all its rules. Search will no longer find or cite it.`,
+        typed: document_id,
+      });
+      if (!decision.go) return decision.reply;
       try {
         const title = await forTenant(tenant, "write", (db) => removeDocument(db, document_id));
         logEvent(tenant, "policy_document_removed", { documentId: document_id, removed: title !== null });

@@ -2,7 +2,7 @@
 // user's UserState Durable Object, then submitted to Neon as one order.
 import { runInDurableObject } from "cloudflare:test";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { callTool, refillWrites } from "./helpers";
+import { callConfirmed, callTool, refillWrites } from "./helpers";
 import { seedCompany, withTestDb } from "./sales-db";
 import { newUser, type TestUser } from "./users";
 import { applyChange, userState, type Draft } from "../src/user-state";
@@ -151,8 +151,8 @@ describe("draft tools", () => {
   it("clear_order_draft discards the draft and records nothing", async () => {
     await call("add_to_order_draft", { customer: "orders@alnoor-mart.pk", items: [{ sku: "OIL-CAN-5", quantity: 1 }] });
     const before = await orderCount(rep.orgId);
-    expect((await call("clear_order_draft")).structuredContent).toEqual({ cleared: true });
-    expect((await call("clear_order_draft")).structuredContent).toEqual({ cleared: false });
+    expect((await callConfirmed("clear_order_draft", {}, rep)).result!.structuredContent).toEqual({ cleared: true });
+    expect((await callConfirmed("clear_order_draft", {}, rep)).result!.structuredContent).toEqual({ cleared: false });
     expect(await orderCount(rep.orgId)).toBe(before);
   });
 
@@ -160,6 +160,6 @@ describe("draft tools", () => {
     await call("add_to_order_draft", { customer: "orders@alnoor-mart.pk", items: [{ sku: "OIL-CAN-5", quantity: 3 }] });
     expect((await call("view_order_draft", {}, other)).structuredContent?.lines).toEqual([]);
     expect((await call("submit_order_draft", {}, other)).isError).toBe(true);
-    await call("clear_order_draft");
+    await callConfirmed("clear_order_draft", {}, rep);
   });
 });

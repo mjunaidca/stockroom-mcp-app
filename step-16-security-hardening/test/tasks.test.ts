@@ -20,7 +20,7 @@
 import { env } from "cloudflare:workers";
 import { introspectWorkflow } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { callTool, modernRpc, refillWrites, type ToolResult } from "./helpers";
+import { callConfirmed, callTool, modernRpc, refillWrites, type ToolResult } from "./helpers";
 import { seedCompany, withTestDb } from "./sales-db";
 import { joinCompany, newUser, type TestUser } from "./users";
 import { TASKS_EXTENSION, type DetailedTask } from "../src/tasks";
@@ -79,7 +79,7 @@ describe("tasks/get follows the report", () => {
 
     await instance!.waitForStepResult({ name: "save draft" });
     // The step 13 tool still approves a report that is also a task.
-    await callTool("approve_report", { run_id: taskId }, admin);
+    await callConfirmed("approve_report", { run_id: taskId }, admin);
     await instance!.waitForStatus("complete");
     const done = (await getTask(taskId, admin)).result!;
     expect(done).toMatchObject({ status: "completed", resultType: "complete" });
@@ -103,7 +103,7 @@ describe("tasks/get follows the report", () => {
     // The starter leaves the company; the admin approves; the publish step's
     // re-check refuses.
     await env.DB.prepare(`DELETE FROM "member" WHERE "userId" = ? AND "organizationId" = ?`).bind(member.userId, admin.orgId).run();
-    await callTool("approve_report", { run_id: taskId }, admin);
+    await callConfirmed("approve_report", { run_id: taskId }, admin);
     // Poll like a client would, until the ticket is done. The starter can't
     // ask any more (removed); the admin can.
     const done = await vi.waitFor(
@@ -205,7 +205,7 @@ describe("input_required: the draft asks an admin to publish it", () => {
     expect(t.status).toBe("working");
     expect(t.inputRequests).toBeUndefined();
     expect((await stageOf(admin.orgId, taskId)).stage).toBe("awaiting_approval");
-    await callTool("approve_report", { run_id: taskId }, admin);
+    await callConfirmed("approve_report", { run_id: taskId }, admin);
     await pollUntil(taskId, admin, "completed");
     expect((await stageOf(admin.orgId, taskId)).stage).toBe("published");
   });

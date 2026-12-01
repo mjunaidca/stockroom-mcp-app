@@ -117,3 +117,18 @@ export async function modernRpc<T = Record<string, unknown>>(
 export async function refillWrites(...users: { orgId: string; userId: string }[]): Promise<void> {
   await Promise.all(users.map((u) => runInDurableObject(userState(u), (_i, state) => state.storage.delete("writes"))));
 }
+
+// Step 16: a destructive tool asks first (src/confirm.ts). These tests speak
+// the older protocol revision, which carries no elicitation capability, so
+// the server answers with the two-call fallback: a confirmation_code and what
+// to type. This helper plays a user who agrees: it sends the code back with
+// the text the question asked for. When no question comes back (a member
+// refused, nothing to remove), it returns the first answer unchanged.
+export async function callConfirmed(name: string, args: Record<string, unknown>, as?: TestUser): Promise<RpcReply<ToolResult>> {
+  const first = await callTool(name, args, as);
+  const text = first.result?.content?.[0]?.text ?? "";
+  const code = /confirmation_code: "([^"]+)"/.exec(text)?.[1];
+  if (!code) return first;
+  const typed = /Ask them to type (.+?) to confirm\./.exec(text)?.[1];
+  return callTool(name, { ...args, confirmation_code: code, ...(typed !== undefined && { confirm_text: typed }) }, as);
+}

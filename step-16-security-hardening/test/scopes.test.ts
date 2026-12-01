@@ -10,7 +10,7 @@
 // - no outgoing request ever carries the user's token (no passthrough).
 import { exports } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { callTool, modernRpc, refillWrites, rpc } from "./helpers";
+import { callConfirmed, callTool, modernRpc, refillWrites, rpc } from "./helpers";
 import { seedCompany } from "./sales-db";
 import { joinCompany, newUser, tokenFor, type TestUser } from "./users";
 import { ADMIN_TOOLS, METHOD_SCOPES, scopeForTool, SCOPES } from "../src/scopes";
@@ -74,7 +74,7 @@ describe("a token without the tool's scope", () => {
     const reader = await withScopes(admin, "openid stockroom:read");
     for (let i = 0; i < 15; i++) await call(reader, "tools/call", { name: "add_to_order_draft", arguments: { sku: "OIL-CAN-5", quantity: 1 } });
     // 15 refused calls later, a full token still has its whole burst of 10.
-    for (let i = 0; i < 10; i++) expect((await callTool("clear_order_draft", {}, admin)).result?.isError, `write ${i}`).not.toBe(true);
+    for (let i = 0; i < 10; i++) expect((await callConfirmed("clear_order_draft", {}, admin)).result?.isError, `write ${i}`).not.toBe(true);
   });
 
   it("no stockroom scope at all (a token from before step 16): every tool call is 403", async () => {

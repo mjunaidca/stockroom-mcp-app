@@ -7,8 +7,10 @@ import { inviteMember, listCompanyMembers, listMyCompanies, MEMBER_LIST_LIMIT, r
 import { getSettings, updateSettings, type CompanySettings } from "../settings";
 import { getPlaybook, isEmpty as isPlaybookEmpty, PLAYBOOK_LIMITS, playbookSection, replacePlaybook, type Playbook } from "../playbook";
 import { readOnly, databaseUnavailable, adminOnly } from "./shared";
+import { confirmFirst, confirmFields, type Sealed } from "../confirm";
+import type { RequestStateCodec } from "@modelcontextprotocol/server";
 
-export function registerCompanyTools(server: McpServer, tenant: TenantContext): void {
+export function registerCompanyTools(server: McpServer, tenant: TenantContext, confirmations: RequestStateCodec<Sealed>): void {
   // Admin only: shows the role check at work. The role comes from the
   // member table on this very request (src/tenant.ts), so a demoted
   // admin loses this tool on their next call.
@@ -136,22 +138,32 @@ export function registerCompanyTools(server: McpServer, tenant: TenantContext): 
       description:
         "Changes the user's company settings. Admins only; a member gets a permission error. Give only the fields to change: " +
         "currency (ISO 4217 code such as PKR or USD), fiscal_year_start_month (1 to 12), large_order_threshold (an amount above 0, or null to remove it). " +
-        "Confirm the new values with the user before calling. Returns the settings after the change.",
+        "The server asks the user for a yes before saving (step 16); pass confirmation_code only if a previous answer gave you one. Returns the settings after the change.",
       inputSchema: z.object({
         currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/, "Use a three-letter ISO 4217 code, such as PKR.").optional().describe("New currency code, such as PKR or USD."),
         fiscal_year_start_month: z.number().int().min(1).max(12).optional().describe("New first month of the financial year, 1 to 12."),
         large_order_threshold: z.number().positive().max(1e12).nullable().optional().describe("New large-order threshold, or null to remove it."),
+        ...confirmFields,
       }),
       outputSchema: settingsShape,
       // It overwrites the old values, but setting the same values twice
       // changes nothing more, so it is idempotent.
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
-    async (change) => {
+    async ({ confirmation_code, confirm_text, ...change }, ctx) => {
       if (tenant.role !== "admin") return adminOnly("change company settings");
       if (change.currency === undefined && change.fiscal_year_start_month === undefined && change.large_order_threshold === undefined) {
         return { content: [{ type: "text", text: "Nothing to change: give at least one of currency, fiscal_year_start_month or large_order_threshold." }], isError: true };
       }
+      const what = [
+        change.currency !== undefined && `currency to ${change.currency}`,
+        change.fiscal_year_start_month !== undefined && `the financial year's first month to ${change.fiscal_year_start_month}`,
+        change.large_order_threshold !== undefined && (change.large_order_threshold === null ? "remove the large-order threshold" : `the large-order threshold to ${change.large_order_threshold}`),
+      ].filter(Boolean);
+      const decision = await confirmFirst(ctx, tenant, confirmations, "update_company_settings", change, { confirmation_code, confirm_text }, {
+        summary: `Change this company's settings: ${what.join("; ")}. It applies to everyone in the company.`,
+      });
+      if (!decision.go) return decision.reply;
       try {
         const settings = await updateSettings(tenant, change);
         logEvent(tenant, "company_settings_updated", { fields: Object.keys(change) });
@@ -214,20 +226,29 @@ export function registerCompanyTools(server: McpServer, tenant: TenantContext): 
         `${PLAYBOOK_LIMITS.sections} sections, each a short title and up to ${PLAYBOOK_LIMITS.items} single-line entries of at most ${PLAYBOOK_LIMITS.line} characters. ` +
         "Anything left out is removed, so to change one line, call get_company_playbook first and send the whole playbook back with that line changed. " +
         "Send no target and no sections to clear it. Lines may use letters, digits, spaces and . , ; : ( ) % / - ' & + only. " +
-        "Confirm the new playbook with the user before calling. Every member's assistant will be asked to approve the updated playbook skill again.",
+        "The server asks the user to type REPLACE before saving (step 16); pass confirmation_code and confirm_text only if a previous answer asked for them. Every member's assistant will be asked to approve the updated playbook skill again.",
       inputSchema: z.object({
         monthly_revenue_target: z.number().positive().max(1e12).nullable().describe("Revenue target per calendar month, in the company's currency, or null for none."),
         sections: z.array(playbookSection).max(PLAYBOOK_LIMITS.sections).default([]).describe("The playbook's sections, in order."),
+        ...confirmFields,
       }),
       outputSchema: playbookShape,
       // It overwrites the old playbook, but sending the same one twice
       // changes nothing more, so it is idempotent.
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
-    async ({ monthly_revenue_target, sections }) => {
+    async ({ monthly_revenue_target, sections, confirmation_code, confirm_text }, ctx) => {
       // The role comes from the database on this very request (step 7), so
       // an admin demoted a second ago is already refused here.
       if (tenant.role !== "admin") return adminOnly("change the company playbook");
+      const lines = sections.reduce((n, s) => n + s.items.length, 0);
+      const decision = await confirmFirst(ctx, tenant, confirmations, "update_company_playbook", { monthly_revenue_target, sections }, { confirmation_code, confirm_text }, {
+        summary:
+          `Replace the whole company playbook with: ${monthly_revenue_target === null ? "no monthly target" : `a monthly target of ${monthly_revenue_target}`}, ` +
+          `${sections.length} section${sections.length === 1 ? "" : "s"} and ${lines} line${lines === 1 ? "" : "s"}. Everything not in it is deleted, for every member.`,
+        typed: "REPLACE",
+      });
+      if (!decision.go) return decision.reply;
       try {
         const playbook = await replacePlaybook(tenant, { monthlyRevenueTarget: monthly_revenue_target, sections });
         // Log the shape, never the text: it is the company's business data.
@@ -292,15 +313,23 @@ export function registerCompanyTools(server: McpServer, tenant: TenantContext): 
       title: "Remove someone from the company",
       description:
         "Admins only. Removes one person from the user's company, by their email. They lose access to the company's data on their very next request, even if their AI app is still connected. " +
-        "It cannot remove the company's only admin. Confirm with the user before calling: this cannot be undone except by inviting the person again.",
+        "It cannot remove the company's only admin. The server asks the user to type the email before removing (step 16); pass confirmation_code and confirm_text only if a previous answer asked for them. This cannot be undone except by inviting the person again.",
       inputSchema: z.object({
         email: z.string().trim().toLowerCase().email().max(254).describe("The email address of the member to remove."),
+        ...confirmFields,
       }),
       outputSchema: z.object({ email: z.string(), name: z.string() }),
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
-    async ({ email }) => {
+    async ({ email, confirmation_code, confirm_text }, ctx) => {
       if (tenant.role !== "admin") return adminOnly("remove people");
+      // The email only, never the person's display name: anyone can choose
+      // that name, so it has no place in a question about removing them.
+      const decision = await confirmFirst(ctx, tenant, confirmations, "remove_member", { email }, { confirmation_code, confirm_text }, {
+        summary: `Remove ${email} from this company. They lose access on their next request, and only a new invitation brings them back.`,
+        typed: email,
+      });
+      if (!decision.go) return decision.reply;
       try {
         const result = await removeMember(tenant, email);
         if (!result.ok) return { content: [{ type: "text", text: result.message }], isError: true };

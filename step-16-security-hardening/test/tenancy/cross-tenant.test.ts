@@ -11,7 +11,7 @@ import { env, exports } from "cloudflare:workers";
 import { widgets } from "../../src/widgets";
 import { Client } from "pg";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { callTool, modernRpc, rpc } from "../helpers";
+import { callConfirmed, callTool, modernRpc, rpc } from "../helpers";
 import { loadPolicies, seedCompany, setTier, withTestDb, type TestDb } from "../sales-db";
 import { joinCompany, newUser, tokenFor, type TestUser } from "../users";
 
@@ -63,12 +63,12 @@ beforeAll(async () => {
   await loadPolicies(b.orgId, "indus", "indus");
   await loadPolicies(a.orgId, "alpha", "indus");
   // Each company saves settings, so the caches hold something worth stealing.
-  await callTool("update_company_settings", { currency: "USD" }, a);
-  await callTool("update_company_settings", { currency: "EUR", large_order_threshold: 12345 }, b);
+  await callConfirmed("update_company_settings", { currency: "USD" }, a);
+  await callConfirmed("update_company_settings", { currency: "EUR", large_order_threshold: 12345 }, b);
   // Step 10: each company's playbook names its own marker customer and
   // order, so its skill and get_company_playbook are worth stealing too.
   for (const [user, which] of [[a, "a"], [b, "b"]] as const) {
-    const saved = await callTool(
+    const saved = await callConfirmed(
       "update_company_playbook",
       { monthly_revenue_target: which === "a" ? 1111111 : 2222222, sections: [{ title: "Key accounts", items: [`${MARK[which]}: review ${ORDER[which]} first`] }] },
       user,
@@ -336,7 +336,7 @@ describe("tokens and membership", () => {
     const temp = await joinCompany(await newUser("x-temp"), b.orgId, "member");
     const before = JSON.stringify((await callTool("answer_business_question", { question: "repeat_customers", limit: 50 }, temp)).result);
     expect(before).toContain(MARK.b);
-    await callTool("remove_member", { email: temp.email }, b);
+    await callConfirmed("remove_member", { email: temp.email }, b);
     expect(await status(temp)).toBe(403);
   });
 });

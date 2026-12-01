@@ -13,7 +13,7 @@
 import { env } from "cloudflare:workers";
 import { introspectWorkflow } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { callTool, refillWrites, type ToolResult } from "./helpers";
+import { callConfirmed, callTool, refillWrites, type ToolResult } from "./helpers";
 import { seedCompany } from "./sales-db";
 import { joinCompany, newUser, type TestUser } from "./users";
 import { captureQueue, eventsOf, ORDER, setTarget } from "./event-helpers";
@@ -64,7 +64,7 @@ describe("an event leads to a widget and a report task", () => {
     const started = (await callTool(report.tool, report.arguments, member)).result as ToolResult;
     expect(started.isError).toBeUndefined();
     // approve_report is the admin's door, event or no event.
-    const approve = (await callTool("approve_report", { run_id: (started.structuredContent as { run_id: string }).run_id }, member)).result as ToolResult;
+    const approve = (await callConfirmed("approve_report", { run_id: (started.structuredContent as { run_id: string }).run_id }, member)).result as ToolResult;
     expect(approve.isError).toBe(true);
     const [instance] = await workflow.get();
     await instance!.waitForStepResult({ name: "save draft" });

@@ -8,6 +8,7 @@ import { skillsExtension } from "./skills";
 import { auth } from "./auth/auth";
 import { limitWrites } from "./write-limit";
 import { requireToolScopes } from "./scopes";
+import { confirmationCodec } from "./confirm";
 import { requestIdFor, resolveTenant, tenantFrom, toAuthInfo, type AccessTokenClaims, type TenantContext } from "./tenant";
 import { consumeImports } from "./import-consumer";
 import { registerTasks } from "./tasks";
@@ -31,7 +32,11 @@ import { registerKnowledgeTools } from "./tools/knowledge";
 // over it, so no tool ever takes a user or company ID as input.
 function createServer({ authInfo }: McpRequestContext): McpServer {
   const tenant: TenantContext = tenantFrom(authInfo);
-  const server = new McpServer({ name: "stockroom-mcp", version: "1.0.0" });
+  // Step 16: confirmations for destructive tools (src/confirm.ts). The SDK
+  // checks every echoed requestState with this codec BEFORE any tool runs:
+  // a changed, expired or someone else's confirmation never reaches our code.
+  const confirmations = confirmationCodec(tenant);
+  const server = new McpServer({ name: "stockroom-mcp", version: "1.0.0" }, { requestState: { verify: confirmations.verify } });
   // Step 11: from here on, every tool that changes something checks the
   // caller's write limit first (src/write-limit.ts). Must run before any
   // tool is registered.
@@ -69,10 +74,10 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
   registerOrderTools(server, tenant);
   registerEventTools(server, tenant);
   registerImportTools(server, tenant);
-  registerReportTools(server, tenant);
-  registerDraftTools(server, tenant);
-  registerCompanyTools(server, tenant);
-  registerKnowledgeTools(server, tenant);
+  registerReportTools(server, tenant, confirmations);
+  registerDraftTools(server, tenant, confirmations);
+  registerCompanyTools(server, tenant, confirmations);
+  registerKnowledgeTools(server, tenant, confirmations);
 
   return server;
 }

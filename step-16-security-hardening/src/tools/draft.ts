@@ -7,8 +7,10 @@ import { catalogEntries, createOrder, findCustomer } from "../orders";
 import { DRAFT_MAX_LINES, DRAFT_MAX_QUANTITY, userState, type Draft, type DraftChange } from "../user-state";
 import { publishEvents } from "../webhooks";
 import { readOnly, addsRecord, databaseUnavailable } from "./shared";
+import { confirmFirst, confirmFields, type Sealed } from "../confirm";
+import type { RequestStateCodec } from "@modelcontextprotocol/server";
 
-export function registerDraftTools(server: McpServer, tenant: TenantContext): void {
+export function registerDraftTools(server: McpServer, tenant: TenantContext, confirmations: RequestStateCodec<Sealed>): void {
   // Step 11: the draft order, built over several messages (or chats, or
   // clients) and kept in the user's own UserState Durable Object
   // (src/user-state.ts). Separate from prepare_order's form on purpose
@@ -142,13 +144,23 @@ export function registerDraftTools(server: McpServer, tenant: TenantContext): vo
     "clear_order_draft",
     {
       title: "Discard my order draft",
-      description: "Discards the user's saved order draft without recording it. Only when the user asks to cancel or start over.",
-      inputSchema: z.object({}),
+      description:
+        "Discards the user's saved order draft without recording it. Only when the user asks to cancel or start over. " +
+        "The server asks the user for a yes first (step 16); pass confirmation_code only if a previous answer gave you one.",
+      inputSchema: z.object({ ...confirmFields }),
       outputSchema: z.object({ cleared: z.boolean() }),
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
-    async () => {
+    async ({ confirmation_code, confirm_text }, ctx) => {
       try {
+        // Nothing to discard: no question needed.
+        const draft = await userState(tenant).getDraft();
+        if (!draft || draft.lines.length === 0) return { content: [{ type: "text", text: "There was no draft to discard." }], structuredContent: { cleared: false } };
+        const units = draft.lines.reduce((sum, line) => sum + line.quantity, 0);
+        const decision = await confirmFirst(ctx, tenant, confirmations, "clear_order_draft", {}, { confirmation_code, confirm_text }, {
+          summary: `Discard your order draft (${draft.lines.length} product line${draft.lines.length === 1 ? "" : "s"}, ${units} units${draft.customer ? ` for ${draft.customer.name}` : ""})? Nothing will be recorded.`,
+        });
+        if (!decision.go) return decision.reply;
         const { cleared } = await userState(tenant).clearDraft();
         return { content: [{ type: "text", text: cleared ? "Your draft was discarded. Nothing was recorded." : "There was no draft to discard." }], structuredContent: { cleared } };
       } catch (error) {

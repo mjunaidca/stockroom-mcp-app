@@ -114,3 +114,27 @@ Claude made these picks while he slept (step 15, prompt 2). The trade-offs were 
 
 - **Q: a token stolen from Ayesha's read-only reporting app: what can the thief do?** His answer: they can read only data from admin tools. Not quite, it's nearly the opposite. With only `stockroom:read` they can call the read tools (sales, orders, reports, events, policies) of Ayesha's company, and nothing else: no write, and **no admin tool at all**, even a read-only one like `list_company_members`, because admin tools need `stockroom:admin`. Scopes shrink what a stolen token is worth; they don't make it worthless. The company's sales data still leaks, which is why tokens live an hour.
 - **Q: why check the scope before the write limit?** His answer: otherwise a caller who isn't allowed could use up your limits. Right. A refused call that still spent a token would let anyone with a weak token drain Ayesha's write budget, so her real orders get 429: a denial of service through someone else's permission. Cheap refusals first, shared budgets after.
+
+## Prompt 4: ask before anything that can't be undone (2026-12-01)
+
+**The problem.** `remove_member` removed the person on the first call. One injected sentence or one misread request was enough, and nobody said yes.
+
+**Decisions (his picks, no reasons given in words).** (1) Graded by harm: typed confirmation for the irreversible or company-wide tools, a plain yes for the easy-to-redo ones. (2) A new Wrangler secret `CONFIRM_KEY`, so rotating it only cancels confirmations in flight, instead of a fourth job for `BETTER_AUTH_SECRET`. (3) The two-call fallback for clients without forms, with its limit written in SECURITY.md.
+
+**How it works, in our app.** Ayesha asks Claude to remove Ali. The server answers `input_required`: a form saying "Remove ali@... from this company... To confirm, type: ali@...", and a `requestState` = `{ tool: "remove_member", args: <hash of {email}> }` sealed with an HMAC and bound to Alpha and Ayesha, valid 5 minutes. The client shows the form; Ayesha types; the client sends the same call again with her answer and the sealed state. The SDK checks the seal, the expiry and the binding before our code runs; we check it's the same tool and the same arguments, and that the text matches.
+
+**What the tests prove.** One changed character: -32602. Another company's admin, or a colleague admin in the same company, sending it: -32602 (bound to company AND person). Same state, different email: refused. Expired: -32602. Wrong text or decline: nothing changes. A member: refused by the role check before any question.
+
+**Choices made on the way.**
+- The question comes AFTER the cheap checks (role, the thing exists) so it can say exactly what will happen, and nothing is asked when there's nothing to do (no draft, a new policy document, a document that doesn't exist).
+- `remove_member`'s question names the email, never the display name: anyone can choose their name (risk R2).
+- The sealed value holds a hash of the arguments, not the arguments: it is signed, not encrypted, so the client can read it.
+- In the fallback the "not done yet" answer is marked `isError`: these tools declare an output shape, and only an error may skip it. Its text tells the model exactly what to ask and send back.
+
+**Pattern:** a stateless confirmation: the server's memory travels with the client, sealed, bound to who and what, and short-lived. The same idea as a signed cookie or a payment intent.
+
+### Teach-back on prompt 4 (2026-12-01)
+
+- **Q: why bind the note to the person, not just the company?** His answer: because when a person is deleted, their work will see the impact. Not quite. A confirmation is one person's yes. Ayesha's note says "Ayesha was asked to remove Ali". Bound only to Alpha, another Alpha admin's session (or a fooled model in it) could pick up Ayesha's note, add a made-up answer, and the seal would still check out: a yes nobody gave. Bound to Ayesha, the question and the answer must come from the same person (test: "a colleague admin in the SAME company can't use it either").
+- **Q: in the fallback, what still protects Ayesha if a fooled model sends back a yes she never gave?** His answer: just a yes doesn't work, the HMAC code must be sent back and must match. Half. The code must match, so it can't be invented or used for another action, another person or after 5 minutes. But the model holds the code, so the code alone doesn't prove Ayesha said yes. What protects her: our `destructiveHint` makes Claude and ChatGPT show their own "allow this tool?" prompt, which only she can click, and the code limits the damage to exactly the action she was shown.
+- He asked what the three "honest limits" mean; explained in plain words in the thread (the fallback's relay, replay within 5 minutes, two write tokens).

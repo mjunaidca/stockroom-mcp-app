@@ -29,6 +29,8 @@ export default defineConfig(async () => {
           bindings: {
             BETTER_AUTH_URL: "http://localhost:8787",
             BETTER_AUTH_SECRET: "test-secret-only-for-vitest-0123456789abcdef",
+            // Step 16: the key that seals confirmations (src/confirm.ts).
+            CONFIRM_KEY: "test-confirm-key-only-for-vitest-0123456789abcdef",
             TEST_MIGRATIONS: migrations,
             // Step 08: the test embedder (src/embed.ts), so no test calls
             // Workers AI or needs the network.
