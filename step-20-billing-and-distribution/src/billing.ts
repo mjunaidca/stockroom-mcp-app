@@ -47,7 +47,7 @@ const webCrypto = Stripe.createSubtleCryptoProvider();
 
 export class BillingError extends Error {
   constructor(
-    readonly code: "not_configured" | "not_admin" | "not_a_member" | "no_subscription" | "already_on_plan",
+    readonly code: "not_configured" | "not_admin" | "not_a_member" | "no_subscription" | "already_on_plan" | "contract_plan",
     message: string,
   ) {
     super(message);
@@ -126,23 +126,39 @@ export async function startCheckout(input: { orgId: string; userId: string; plan
   await requireAdmin(input.orgId, input.userId, input.requestId);
   const route = billingRoute(input.orgId);
   const account = await readAccount(input.orgId);
+  // Review fix: a plan set by contract (Enterprise, db:plan) is never bought
+  // or replaced through Checkout.
+  if (account.plan === "enterprise") {
+    throw new BillingError("contract_plan", "This company's plan is set by contract (Enterprise). Contact Stockroom to change it.");
+  }
   // A company that already pays changes plans in Stripe's portal (upgrade,
   // downgrade, cancel), so it never ends up with two subscriptions.
   if (account.status !== "none" && account.status !== "canceled" && account.plan !== "free") {
     throw new BillingError("already_on_plan", `This company is on the ${PLANS[account.plan].name} plan already. Use "Manage billing" to change it.`);
   }
-  const id = crypto.randomUUID();
-  const existing = await forTenant(route, "read", (tx) =>
-    tx.query<{ stripe_customer_id: string | null }>(`SELECT stripe_customer_id FROM billing_accounts WHERE org_id = $1`, [tx.orgId]),
+  // Review fix: ONE Stripe customer per company, made before the first
+  // checkout and reused for every later one. Two tabs (or two admins)
+  // starting at once get the same customer (Stripe's idempotency key, per
+  // company), so every subscription and invoice shows in one portal.
+  const customer = await customerFor(input.orgId);
+  // Review fix: only one checkout per company can be paid. Starting a new
+  // one expires the company's other open ones at Stripe (Pro in one tab,
+  // Team in another: only the latest can still be paid).
+  const open = await forTenant(route, "read", (tx) =>
+    tx.query<{ stripe_session_id: string }>(
+      `SELECT stripe_session_id FROM billing_checkouts WHERE org_id = $1 AND completed_at IS NULL AND created_at > now() - interval '24 hours'`,
+      [tx.orgId],
+    ),
   );
+  await Promise.all(open.map((o) => stripe().checkout.sessions.expire(o.stripe_session_id).catch(() => null)));
+  const id = crypto.randomUUID();
   const session = await stripe().checkout.sessions.create({
     mode: "subscription",
     line_items: [{ price: priceFor(input.plan), quantity: 1 }],
     // Our record's ID: Stripe sends it back in the webhook, and it must
     // match the row we store below, together with the session ID.
     client_reference_id: id,
-    // A returning company keeps its Stripe customer (and its invoices).
-    ...(existing[0]?.stripe_customer_id ? { customer: existing[0].stripe_customer_id } : {}),
+    customer,
     // Routing only (see deploymentTag); never used to pick a company.
     metadata: { stockroom_deployment: deploymentTag() },
     subscription_data: { metadata: { stockroom_deployment: deploymentTag() } },
@@ -160,6 +176,28 @@ export async function startCheckout(input: { orgId: string; userId: string; plan
     ]),
   );
   return { url: session.url };
+}
+
+// The company's Stripe customer: the stored one, or a new one stored now.
+async function customerFor(orgId: string): Promise<string> {
+  const route = billingRoute(orgId);
+  const [row] = await forTenant(route, "read", (tx) =>
+    tx.query<{ stripe_customer_id: string | null }>(`SELECT stripe_customer_id FROM billing_accounts WHERE org_id = $1`, [tx.orgId]),
+  );
+  if (row?.stripe_customer_id) return row.stripe_customer_id;
+  // The idempotency key makes two simultaneous calls get the same customer.
+  // The company ID goes to Stripe only as this key, never as anything we
+  // read back to decide which company an event is for.
+  const created = await stripe().customers.create({ metadata: { stockroom_deployment: deploymentTag() } }, { idempotencyKey: `stockroom-customer-${deploymentTag()}-${orgId}` });
+  const [saved] = await forTenant(route, "write", (tx) =>
+    tx.query<{ stripe_customer_id: string }>(
+      `INSERT INTO billing_accounts (org_id, stripe_customer_id) VALUES ($1, $2)
+       ON CONFLICT (org_id) DO UPDATE SET stripe_customer_id = COALESCE(billing_accounts.stripe_customer_id, EXCLUDED.stripe_customer_id)
+       RETURNING stripe_customer_id`,
+      [tx.orgId, created.id],
+    ),
+  );
+  return saved!.stripe_customer_id;
 }
 
 // Stripe's own "manage my plan" page: change plan, cancel, card, invoices.
@@ -191,7 +229,10 @@ export type WebhookOutcome =
   | "other_deployment"
   | "unknown_session"
   | "reference_mismatch"
-  | "unknown_customer";
+  | "unknown_customer"
+  | "second_subscription"
+  | "other_subscription"
+  | "contract_plan";
 
 // POST /api/stripe/webhook. Stripe retries any answer that isn't 2xx, so:
 // a bad signature is 400 (never retried into success), anything we decided
@@ -261,7 +302,25 @@ async function checkoutCompleted(event: Stripe.Event, session: Stripe.Checkout.S
   // can't be reached, this throws: we answer 500 and Stripe retries.
   const sub = subscription ? await stripe().subscriptions.retrieve(subscription) : null;
   const item = sub?.items.data[0];
+  let refused: WebhookOutcome | null = null;
   const outcome = await applyOnce(row.org_id, event, async (tx) => {
+    const [current] = await tx.query<{ plan: string; status: string; stripe_subscription_id: string | null }>(
+      `SELECT plan, status, stripe_subscription_id FROM billing_accounts WHERE org_id = $1`,
+      [tx.orgId],
+    );
+    // Review fix: a contract plan is never replaced by a payment.
+    if (current?.plan === "enterprise") {
+      refused = "contract_plan";
+      return false;
+    }
+    // Review fix: a SECOND paid subscription (two checkouts paid at the same
+    // moment, before the expiry above could stop one) never replaces the one
+    // we have; it is logged for a refund.
+    if (current?.stripe_subscription_id && subscription && current.stripe_subscription_id !== subscription && PAYING.has(current.status)) {
+      refused = "second_subscription";
+      console.error(JSON.stringify({ event: "stripe_double_payment", orgId: tx.orgId, keep: current.stripe_subscription_id, refund: subscription }));
+      return false;
+    }
     await tx.query(
       `UPDATE billing_accounts
           SET plan = $2, status = $5, stripe_customer_id = COALESCE($3, stripe_customer_id),
@@ -281,7 +340,7 @@ async function checkoutCompleted(event: Stripe.Event, session: Stripe.Checkout.S
     );
     await tx.query(`UPDATE billing_checkouts SET completed_at = now() WHERE id = $1 AND org_id = $2`, [row.id, tx.orgId]);
   });
-  return { outcome, orgId: row.org_id };
+  return { outcome: outcome === "applied" && refused ? refused : outcome, orgId: row.org_id };
 }
 
 // Stripe statuses that mean "still paying" (past_due: a payment failed and
@@ -305,7 +364,24 @@ async function subscriptionChanged(event: Stripe.Event, sub: Stripe.Subscription
   const item = sub.items.data[0];
   const pricePlan = planForPrice(item?.price.id);
   const ended = event.type === "customer.subscription.deleted" || ENDED.has(sub.status);
+  let refused: WebhookOutcome | null = null;
   const outcome = await applyOnce(row.org_id, event, async (tx) => {
+    const [current] = await tx.query<{ plan: string; stripe_subscription_id: string | null }>(
+      `SELECT plan, stripe_subscription_id FROM billing_accounts WHERE org_id = $1`,
+      [tx.orgId],
+    );
+    // Review fix: a contract plan is never changed by Stripe.
+    if (current?.plan === "enterprise") {
+      refused = "contract_plan";
+      return false;
+    }
+    // Review fix: only events for THE subscription we keep change the plan.
+    // Before, any subscription of this customer did, so cancelling a stray
+    // second one dropped a paying company to Free.
+    if (current?.stripe_subscription_id && current.stripe_subscription_id !== sub.id) {
+      refused = "other_subscription";
+      return false;
+    }
     // The plan: Free when the subscription ended; the price's plan while
     // paying; unchanged otherwise (for example "incomplete": the first
     // payment hasn't gone through, so nothing has been bought yet).
@@ -325,7 +401,7 @@ async function subscriptionChanged(event: Stripe.Event, sub: Stripe.Subscription
       ],
     );
   });
-  return { outcome, orgId: row.org_id };
+  return { outcome: outcome === "applied" && refused ? refused : outcome, orgId: row.org_id };
 }
 
 // Applies one event to one company at most once, and never lets an older
@@ -337,7 +413,7 @@ async function subscriptionChanged(event: Stripe.Event, sub: Stripe.Subscription
 //   4. otherwise apply, and remember this event's time.
 // Stripe's `created` is in whole seconds, so two events in the same second
 // both apply, in arrival order; only a strictly older one is stale.
-async function applyOnce(orgId: string, event: Stripe.Event, apply: (tx: TenantTx) => Promise<void>): Promise<"applied" | "duplicate" | "stale"> {
+async function applyOnce(orgId: string, event: Stripe.Event, apply: (tx: TenantTx) => Promise<void | false>): Promise<"applied" | "duplicate" | "stale"> {
   const outcome = await applyOnceIn(orgId, event, apply);
   // The company's meter keeps a copy of the plan (src/usage.ts): drop it so
   // the next call reads the new plan from Neon. If this fails, the copy
@@ -346,7 +422,7 @@ async function applyOnce(orgId: string, event: Stripe.Event, apply: (tx: TenantT
   return outcome;
 }
 
-async function applyOnceIn(orgId: string, event: Stripe.Event, apply: (tx: TenantTx) => Promise<void>): Promise<"applied" | "duplicate" | "stale"> {
+async function applyOnceIn(orgId: string, event: Stripe.Event, apply: (tx: TenantTx) => Promise<void | false>): Promise<"applied" | "duplicate" | "stale"> {
   const created = new Date(event.created * 1000);
   return forTenant(billingRoute(orgId), "write", async (tx) => {
     await tx.query(`INSERT INTO billing_accounts (org_id) VALUES ($1) ON CONFLICT (org_id) DO NOTHING`, [tx.orgId]);
@@ -354,16 +430,21 @@ async function applyOnceIn(orgId: string, event: Stripe.Event, apply: (tx: Tenan
     const seen = await tx.query(`SELECT 1 FROM stripe_events WHERE event_id = $1`, [event.id]);
     if (seen.length > 0) return "duplicate";
     const stale = account?.last_event_at != null && created < account.last_event_at;
+    // apply() returns false when it decided to change nothing (a contract
+    // plan, another subscription): recorded as "ignored", and the clock of
+    // applied events doesn't move, so a stray subscription's events can't
+    // make a real one's late events look stale.
+    let ignored = false;
     if (!stale) {
-      await apply(tx);
-      await tx.query(`UPDATE billing_accounts SET last_event_at = $2 WHERE org_id = $1`, [tx.orgId, created]);
+      ignored = (await apply(tx)) === false;
+      if (!ignored) await tx.query(`UPDATE billing_accounts SET last_event_at = $2 WHERE org_id = $1`, [tx.orgId, created]);
     }
     await tx.query(`INSERT INTO stripe_events (event_id, org_id, type, created_at, outcome) VALUES ($1, $2, $3, $4, $5)`, [
       event.id,
       tx.orgId,
       event.type,
       created,
-      stale ? "stale" : "applied",
+      stale ? "stale" : ignored ? "ignored" : "applied",
     ]);
     return stale ? "stale" : "applied";
   });

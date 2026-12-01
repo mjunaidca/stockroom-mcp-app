@@ -17,13 +17,17 @@ export interface FakeStripe {
   portals: URLSearchParams[];
   // Subscriptions Stripe "has", by ID (what GET /v1/subscriptions/:id returns).
   subscriptions: Map<string, Record<string, unknown>>;
+  // Customers created, by idempotency key (the same key gives the same customer, like Stripe).
+  customers: Map<string, string>;
+  // Checkout sessions our server expired.
+  expired: string[];
 }
 
 let n = 0;
 const nextId = (prefix: string) => `${prefix}_test${Date.now().toString(36)}${(n++).toString(36)}`;
 
 export function fakeStripe(): FakeStripe {
-  const fake: FakeStripe = { checkouts: [], portals: [], subscriptions: new Map() };
+  const fake: FakeStripe = { checkouts: [], portals: [], subscriptions: new Map(), customers: new Map(), expired: [] };
   const real = globalThis.fetch;
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
@@ -33,6 +37,17 @@ export function fakeStripe(): FakeStripe {
       const id = nextId("cs");
       fake.checkouts.push({ id, params });
       return Response.json({ id, object: "checkout.session", mode: "subscription", url: `https://checkout.stripe.com/c/pay/${id}` });
+    }
+    if (url.pathname === "/v1/customers") {
+      const headers = new Headers(input instanceof Request ? input.headers : init?.headers);
+      const key = headers.get("idempotency-key") ?? nextId("key");
+      if (!fake.customers.has(key)) fake.customers.set(key, nextId("cus"));
+      return Response.json({ id: fake.customers.get(key), object: "customer" });
+    }
+    const expire = /^\/v1\/checkout\/sessions\/(cs_[A-Za-z0-9_]+)\/expire$/.exec(url.pathname);
+    if (expire) {
+      fake.expired.push(expire[1]!);
+      return Response.json({ id: expire[1], object: "checkout.session", status: "expired" });
     }
     const sub = /^\/v1\/subscriptions\/(sub_[A-Za-z0-9]+)$/.exec(url.pathname);
     if (sub && (init?.method ?? "GET") === "GET") {
@@ -122,7 +137,8 @@ export async function buyPlan(cookie: Headers, orgId: string, plan: "pro" | "tea
   if (!res.ok) throw new Error(`checkout failed: ${res.status} ${await res.text()}`);
   const { id: sessionId, params } = fake.checkouts.at(-1)!;
   const reference = params.get("client_reference_id");
-  const customer = newCustomerId();
+  // The customer our server made for this company (one per company).
+  const customer = params.get("customer") ?? newCustomerId();
   const sub = newSubscriptionId();
   // What Stripe would hold once the checkout is paid.
   fake.subscriptions.set(sub, subscription({ id: sub, customer, status: "active", price: params.get("line_items[0][price]") ?? env.STRIPE_PRICE_PRO }));

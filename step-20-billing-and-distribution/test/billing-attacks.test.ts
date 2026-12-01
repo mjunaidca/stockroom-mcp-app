@@ -16,6 +16,7 @@ import { callTool, refillWrites } from "./helpers";
 import { seedCompany, withTestDb } from "./sales-db";
 import { joinCompany, newUser, sessionCookie, type TestUser } from "./users";
 import {
+  newSubscriptionId,
   billingRow,
   buyPlan,
   completedSession,
@@ -104,8 +105,10 @@ describe("2. the wrong company", () => {
     const referenceB = fake.checkouts.at(-1)!.params.get("client_reference_id");
     const res = await sendWebhook(stripeEvent("checkout.session.completed", completedSession({ sessionId: sessionA, reference: referenceB, customer: "cus_testattack2", subscription: "sub_testattack2" })));
     expect(await outcomeOf(res)).toBe("reference_mismatch");
-    expect(await billingRow(a.orgId)).toBeUndefined();
-    expect(await billingRow(b.orgId)).toBeUndefined();
+    // Both companies have a Stripe customer row now (made when their
+    // checkout started), and both are still on Free.
+    expect((await billingRow(a.orgId))!.plan).toBe("free");
+    expect((await billingRow(b.orgId))!.plan).toBe("free");
   });
 
   it("a subscription event for A's Stripe customer only ever touches A", async () => {
@@ -256,5 +259,61 @@ describe("6. cancellations stop queued work", () => {
     const r = await withTestDb(async (db) => (await db.query<{ stage: string; reason: string }>("SELECT stage, reason FROM reports WHERE org_id = $1 AND run_id = $2", [c.admin.orgId, runId])).rows[0]);
     expect(r!.stage).toBe("refused");
     expect(r!.reason).toMatch(/now on the Free plan/);
+  });
+});
+
+describe("7. two payments, stray subscriptions and contract plans (review of step 20)", () => {
+  it("starting a second checkout expires the first, and both use the company's one Stripe customer", async () => {
+    const admin = await newUser("atk-two-tabs", { plan: "free" });
+    const cookie = await sessionCookie(admin);
+    const fake = fakeStripe();
+    await pagePost("/api/billing/checkout", cookie, { company: admin.orgId, plan: "pro" });
+    await pagePost("/api/billing/checkout", cookie, { company: admin.orgId, plan: "team" });
+    const [first, second] = fake.checkouts.slice(-2);
+    expect(fake.expired).toContain(first!.id);
+    expect(fake.expired).not.toContain(second!.id);
+    expect(first!.params.get("customer")).toMatch(/^cus_/);
+    expect(second!.params.get("customer")).toBe(first!.params.get("customer"));
+  });
+
+  it("a second paid subscription never replaces the first; it is ignored and logged for a refund", async () => {
+    const a = await proCompany("atk-double-pay");
+    // A second checkout that somehow got paid too (the last-second race).
+    const fake = fakeStripe();
+    await withTestDb((db) => db.query("UPDATE billing_accounts SET status = 'canceled', plan = 'free' WHERE org_id = $1", [a.admin.orgId]));
+    await pagePost("/api/billing/checkout", a.cookie, { company: a.admin.orgId, plan: "team" });
+    await withTestDb((db) => db.query("UPDATE billing_accounts SET status = 'active', plan = 'pro' WHERE org_id = $1", [a.admin.orgId]));
+    const { id: sessionId, params } = fake.checkouts.at(-1)!;
+    const sub2 = newSubscriptionId();
+    fake.subscriptions.set(sub2, subscription({ id: sub2, customer: a.customer, status: "active", price: env.STRIPE_PRICE_TEAM }));
+    const res = await sendWebhook(
+      stripeEvent("checkout.session.completed", completedSession({ sessionId, reference: params.get("client_reference_id"), customer: a.customer, subscription: sub2 }), { created: Math.floor(Date.now() / 1000) + 5 }),
+    );
+    expect(await outcomeOf(res)).toBe("second_subscription");
+    const row = await withTestDb(async (db) => (await db.query<{ plan: string; stripe_subscription_id: string }>("SELECT plan, stripe_subscription_id FROM billing_accounts WHERE org_id = $1", [a.admin.orgId])).rows[0]);
+    expect(row).toMatchObject({ plan: "pro", stripe_subscription_id: a.subscription });
+  });
+
+  it("cancelling a stray subscription of the same customer doesn't drop a paying company to Free", async () => {
+    const a = await proCompany("atk-stray-cancel");
+    const stray = newSubscriptionId();
+    const res = await sendWebhook(stripeEvent("customer.subscription.deleted", subscription({ id: stray, customer: a.customer, status: "canceled" }), { created: Math.floor(Date.now() / 1000) + 5 }));
+    expect(await outcomeOf(res)).toBe("other_subscription");
+    expect(await billingRow(a.admin.orgId)).toMatchObject({ plan: "pro", status: "active" });
+    expect((await eventsFor(a.admin.orgId)).at(-1)?.outcome).toBe("ignored");
+  });
+
+  it("an Enterprise company can't start a checkout, and Stripe events never change its plan", async () => {
+    const ent = await newUser("atk-enterprise");
+    const fake = fakeStripe();
+    const res = await pagePost("/api/billing/checkout", await sessionCookie(ent), { company: ent.orgId, plan: "pro" });
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { code: string }).code).toBe("contract_plan");
+    expect(fake.checkouts).toHaveLength(0);
+    // Even a subscription event for a customer linked to it changes nothing.
+    await withTestDb((db) => db.query("UPDATE billing_accounts SET stripe_customer_id = 'cus_testenterprise1' WHERE org_id = $1", [ent.orgId]));
+    const ev = await sendWebhook(stripeEvent("customer.subscription.updated", subscription({ id: newSubscriptionId(), customer: "cus_testenterprise1", status: "active", price: env.STRIPE_PRICE_PRO })));
+    expect(await outcomeOf(ev)).toBe("contract_plan");
+    expect((await billingRow(ent.orgId))!.plan).toBe("enterprise");
   });
 });
