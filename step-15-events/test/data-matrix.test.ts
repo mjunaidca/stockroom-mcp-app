@@ -38,6 +38,8 @@ const READABLE = ["public.categories", "public.products", "public.customers", "p
 // Step 10: company_playbook too, empty until an admin writes one.
 // Step 12: imports and import_outcomes, empty until an admin imports orders.
 // Step 13: reports, empty until someone asks for a year-end report.
+// Step 15: events and event_subscriptions, empty until an order is recorded
+// or a client subscribes to a webhook.
 const READABLE_ANY = [
   ...READABLE,
   "public.company_settings",
@@ -47,6 +49,8 @@ const READABLE_ANY = [
   "public.import_outcomes",
   "public.imports",
   "public.reports",
+  "public.events",
+  "public.event_subscriptions",
 ];
 
 // The connector role's own connection, the same address the Worker's
@@ -122,10 +126,11 @@ beforeAll(async () => {
 });
 
 describe("1. tables", () => {
-  it("finds the seventeen company tables", () => {
+  it("finds the nineteen company tables", () => {
     // Step 10: company_playbook is the fourteenth. Step 12: imports and
     // import_outcomes are the fifteenth and sixteenth. Step 13: reports.
-    expect(companyTables).toHaveLength(17);
+    // Step 15: events and event_subscriptions.
+    expect(companyTables).toHaveLength(19);
     for (const t of READABLE_ANY) expect(companyTables).toContain(t);
   });
 
@@ -310,6 +315,14 @@ describe("4. roles", () => {
         "public.company_settings SELECT",
         "public.company_settings UPDATE",
         "public.customers SELECT",
+        // Step 15: subscriptions are made, refreshed and removed by their
+        // owner; events are written once and never changed or deleted.
+        "public.event_subscriptions DELETE",
+        "public.event_subscriptions INSERT",
+        "public.event_subscriptions SELECT",
+        "public.event_subscriptions UPDATE",
+        "public.events INSERT",
+        "public.events SELECT",
         // Step 12: an import's history is kept: outcomes are written once
         // and never changed; an import only gets its stop reason updated.
         "public.import_outcomes INSERT",
@@ -411,7 +424,7 @@ describe("5. through the tools", () => {
   });
 
   it("every statement that touches a company table names the caller's company as $1 (the query check)", () => {
-    const business = /\b(reports|imports|import_outcomes|company_playbook|company_settings|policy_documents|policy_passages|categories|products|customers|orders|order_items|flat_sales|order_lines_1nf|orders_2nf|products_2nf|order_items_2nf)\b/;
+    const business = /\b(events|event_subscriptions|reports|imports|import_outcomes|company_playbook|company_settings|policy_documents|policy_passages|categories|products|customers|orders|order_items|flat_sales|order_lines_1nf|orders_2nf|products_2nf|order_items_2nf)\b/;
     const touching = statements.filter((s) => business.test(s.sql));
     expect(touching.length).toBeGreaterThan(20);
     for (const { sql, params } of touching) {
