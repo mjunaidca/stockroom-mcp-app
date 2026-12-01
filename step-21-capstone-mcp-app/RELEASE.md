@@ -7,13 +7,13 @@ How a change reaches Stockroom's customers, and how it is undone. The pipeline i
 - [ ] `npm test` passes on the laptop (CI runs it again; a red test makes a deploy impossible).
 - [ ] **Migrations are additive.** A new Neon or D1 migration only adds (tables, columns, indexes). A drop or rename waits for a later release, once no version you could roll back to still uses the old thing (*expand, then contract*). Durable Object tags only grow (`v1`, then `v2`).
 - [ ] **Tool wording changed?** (`npm test` says so: the contract test fails.) Then `npm run test:update`, run `npm run evals` on the laptop, and commit the report in `evals/results/` with the change. CI refuses production for wording that has no passing report (`evals/needs-eval.ts`).
-- [ ] **Migrations run before the push** (manual on purpose: Muhammad chose to keep database owner credentials off GitHub, 2026-12-02). A new Neon or D1 migration in this push? Run, from the step folder, before pushing: `npm run db:migrate:staging`, `npm run db:migrate:all:neon`, `npx wrangler d1 migrations apply stockroom-mcp-staging-auth --remote --env staging` and `npm run db:migrate:remote`. They are additive, so the code still live is unaffected. Then push; the quick live test in Claude (★ lines) is the signed-in check.
+- [ ] **Migrations run before the push** (manual on purpose: Muhammad chose to keep database owner credentials off GitHub, 2026-12-02). A new Neon or D1 migration in this push? Run, from the step folder, before pushing: `npm run db:migrate:staging`, `npm run db:migrate:all:neon`, `npx wrangler d1 migrations apply stockroom-inventory-staging-auth --remote --env staging` and `npm run db:migrate:remote`. They are additive, so the code still live is unaffected. Then push; the quick live test in Claude (★ lines) is the signed-in check.
 - [ ] Commit message says what changed, in a sentence a customer-facing person could read. That message is the changelog: `git log` per step, and each Cloudflare version carries `ci <commit>` so the dashboard says which commit it is.
 
 ## The release (what the pipeline does)
 
 1. Push to `main`: **test** (every test, the cross-tenant suite included, the retrieval set).
-2. **deploy-staging**: deploys `stockroom-mcp-staging`, then the live check (`scripts/smoke.ts`).
+2. **deploy-staging**: deploys `stockroom-inventory-staging`, then the live check (`scripts/smoke.ts`).
 3. **eval**: the evidence gate (or the CI eval when `EVAL_IN_CI=true`).
 4. Run CROSS-CLIENT-TEST-PLAN.md part A on **staging** (the ★ lines at least, in Claude and ChatGPT).
 5. **Approve** in GitHub (Actions → the run → Review deployments → production → Approve and deploy). This is the release decision. Admins cannot skip it (`can_admins_bypass: false` on the environment, set after the first release went out through the bypass).
@@ -26,7 +26,7 @@ Cloudflare can send a share of traffic to the new version: upload without deploy
 
 ## What to watch after a release (first 15 minutes)
 
-Cloudflare dashboard → Workers & Pages → `stockroom-mcp` (OBSERVABILITY.md has the details):
+Cloudflare dashboard → Workers & Pages → `stockroom-inventory` (OBSERVABILITY.md has the details):
 
 - **Metrics:** error rate and wall time compared with the hour before.
 - **Logs:** `event = tool_call` with `outcome = threw` (a bug) or `error` (a tool answered with an error); any new named event (`database_call_failed`, `tenant_refused`, `client_metadata_*`).
@@ -38,10 +38,10 @@ Cloudflare dashboard → Workers & Pages → `stockroom-mcp` (OBSERVABILITY.md h
 When production misbehaves after a release:
 
 ```bash
-npx wrangler rollback --name stockroom-mcp --message "rollback: <why>"
+npx wrangler rollback --name stockroom-inventory --message "rollback: <why>"
 ```
 
-With no version id it goes back to the **previous** version (or name one from `npx wrangler versions list --name stockroom-mcp`). It takes effect in seconds, needs no build, and does not touch data. Then fix forward on `main`; the next approved release replaces the rolled-back state.
+With no version id it goes back to the **previous** version (or name one from `npx wrangler versions list --name stockroom-inventory`). It takes effect in seconds, needs no build, and does not touch data. Then fix forward on `main`; the next approved release replaces the rolled-back state.
 
 Why it is safe:
 - **Schema:** migrations are additive, so the older code still works on the newer schema. A rollback never needs a schema rollback.

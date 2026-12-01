@@ -228,11 +228,11 @@ describe("webhooks", () => {
     await fanOut(sent.shift() as Extract<EventMessage, { kind: "fanout" }>, async (m) => void sent.push(...m));
     const body = sent.shift()!;
     const message = { body, attempts: 1, ack: vi.fn(), retry: vi.fn() };
-    await consumeEvents({ queue: "stockroom-mcp-events", messages: [message] } as unknown as MessageBatch<EventMessage>);
+    await consumeEvents({ queue: "stockroom-inventory-events", messages: [message] } as unknown as MessageBatch<EventMessage>);
     expect(message.ack).toHaveBeenCalled();
     hook.status = 500;
     const failing = { body, attempts: 2, ack: vi.fn(), retry: vi.fn() };
-    await consumeEvents({ queue: "stockroom-mcp-events", messages: [failing] } as unknown as MessageBatch<EventMessage>);
+    await consumeEvents({ queue: "stockroom-inventory-events", messages: [failing] } as unknown as MessageBatch<EventMessage>);
     expect(failing.retry).toHaveBeenCalledWith({ delaySeconds: 120 });
   });
 

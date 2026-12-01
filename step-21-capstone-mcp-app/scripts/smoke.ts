@@ -3,7 +3,7 @@
 // no secret; it proves the new version is up, is the server we meant, and
 // still refuses what it must.
 //
-//   node scripts/smoke.ts https://stockroom-mcp-staging.mjunaidca.workers.dev
+//   node scripts/smoke.ts https://stockroom-inventory-staging.mjunaidca.workers.dev
 //
 // It does NOT prove a signed-in tool call works: the full suite (cross-tenant
 // included) runs on this same commit before any deploy, and the manual pass

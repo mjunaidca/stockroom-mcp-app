@@ -34,7 +34,7 @@ const CSV = [HEADER, ...GOOD, ...BAD].join("\n");
 let sent: ImportMessage[] = [];
 
 // A batch as Cloudflare hands it to queue(), with ack and retry recorded.
-function batchOf(messages: ImportMessage[], queue = "stockroom-mcp-order-imports", attempts = 1) {
+function batchOf(messages: ImportMessage[], queue = "stockroom-inventory-imports", attempts = 1) {
   const calls: { ack: number; retry: { delaySeconds?: number }[] } = { ack: 0, retry: [] };
   const batch = {
     queue,
@@ -233,7 +233,7 @@ describe("retries and the dead-letter queue", () => {
   it("an envelope that gave up is recorded as failed, so the import still finishes, and no order is written", async () => {
     const admin = await freshAdmin("consume-dlq");
     const { importId, messages } = await startImport(admin);
-    const calls = await deliver(messages, "stockroom-mcp-order-imports-dlq");
+    const calls = await deliver(messages, "stockroom-inventory-imports-dlq");
     expect(calls.ack).toBe(messages.length);
     expect(await ordersFromImports(admin.orgId)).toHaveLength(0);
     const outcomes = await outcomesOf(admin.orgId, importId);

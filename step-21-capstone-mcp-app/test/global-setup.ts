@@ -1,14 +1,14 @@
 // Runs once, in Node, before any test: rebuilds the TEST sales database from
 // the migrations, so every run starts from the same known data.
 //
-// It needs a local Postgres with a database named stockroom_step20_test
-// (createdb stockroom_step20_test). It never touches your dev or Neon databases: it
+// It needs a local Postgres with a database named stockroom_step21_test
+// (createdb stockroom_step21_test). It never touches your dev or Neon databases: it
 // refuses any database whose name doesn't end in _test.
 import { userInfo } from "node:os";
 import pg from "pg";
 import { migrate, readMigrations } from "../db/migrate.ts";
 
-export const TEST_OWNER_URL = process.env.TEST_OWNER_URL ?? `postgres://${userInfo().username}@localhost:5432/stockroom_step20_test`;
+export const TEST_OWNER_URL = process.env.TEST_OWNER_URL ?? `postgres://${userInfo().username}@localhost:5432/stockroom_step21_test`;
 // The same database as the connector role. The Hyperdrive binding insists
 // on a password in the address, but the local Postgres trusts connections
 // from this computer and never checks it, so this word is a placeholder,
@@ -22,9 +22,9 @@ const asApp = (owner: string) => {
 export const TEST_APP_URL = asApp(TEST_OWNER_URL);
 
 // Step 07: Indus Retail's dedicated database, a second local test database
-// built from the SAME migrations (createdb stockroom_step20_indus_test).
+// built from the SAME migrations (createdb stockroom_step21_indus_test).
 export const TEST_OWNER_URL_INDUS =
-  process.env.TEST_OWNER_URL_INDUS ?? `postgres://${userInfo().username}@localhost:5432/stockroom_step20_indus_test`;
+  process.env.TEST_OWNER_URL_INDUS ?? `postgres://${userInfo().username}@localhost:5432/stockroom_step21_indus_test`;
 export const TEST_APP_URL_INDUS = asApp(TEST_OWNER_URL_INDUS);
 
 export default async function setup() {

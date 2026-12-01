@@ -9,7 +9,7 @@
 // never the password. You then hand that string to Hyperdrive:
 //
 //   set -a; source .env.neon; set +a
-//   npx wrangler hyperdrive create stockroom-mcp-sales --caching-disabled --connection-string="$APP_DATABASE_URL"
+//   npx wrangler hyperdrive create stockroom-inventory-sales --caching-disabled --connection-string="$APP_DATABASE_URL"
 //
 // Run it again to rotate the password (then: wrangler hyperdrive update).
 // Step 18: staging has its own Neon project and its own file, .env.staging
@@ -27,7 +27,7 @@ import { pickTarget } from "./targets.ts";
 const target = pickTarget();
 const ownerUrl = target.url;
 const appVar = target.name === "shared" ? "APP_DATABASE_URL" : `APP_DATABASE_URL_${target.name.toUpperCase()}`;
-const hyperdriveName = target.name === "shared" ? "stockroom-mcp-sales" : `stockroom-mcp-${target.name}`;
+const hyperdriveName = target.name === "shared" ? "stockroom-inventory-sales" : `stockroom-inventory-${target.name}`;
 const owner = new URL(ownerUrl);
 const local = ["localhost", "127.0.0.1", "::1"].includes(owner.hostname);
 

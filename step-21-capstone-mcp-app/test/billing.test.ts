@@ -95,7 +95,7 @@ describe("the Stripe webhook", () => {
 
   it("ignores another deployment's events quietly", async () => {
     const res = await sendWebhook(
-      stripeEvent("customer.subscription.updated", subscription({ id: newSubscriptionId(), customer: newCustomerId(), status: "active", deployment: "stockroom-mcp-staging.example" })),
+      stripeEvent("customer.subscription.updated", subscription({ id: newSubscriptionId(), customer: newCustomerId(), status: "active", deployment: "stockroom-inventory-staging.example" })),
     );
     expect(((await res.json()) as { outcome: string }).outcome).toBe("other_deployment");
   });

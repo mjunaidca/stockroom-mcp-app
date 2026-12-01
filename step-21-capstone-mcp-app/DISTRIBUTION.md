@@ -24,7 +24,7 @@ Checked against the official pages on 2026-12-01:
 
 | Requirement (Claude's docs) | Status | Evidence |
 | --- | --- | --- |
-| Remote server over HTTPS | ✅ | `https://stockroom-mcp.mjunaidca.workers.dev/mcp` |
+| Remote server over HTTPS | ✅ | `https://stockroom-inventory.mjunaidca.workers.dev/mcp` |
 | OAuth 2.0 for a service that acts on a user's account | ✅ | Better Auth OAuth with Client ID Metadata Documents (step 4); Claude signs in without a client secret |
 | Every tool has a `title` and `readOnlyHint` or `destructiveHint` | ✅ | `test/sales.test.ts` checks every tool's hints; all 34 tools have a title (`test/__snapshots__/tools.json`) |
 | Read and write split into separate tools (no catch-all) | ✅ | One tool per action; no tool takes a method or a path |
@@ -35,12 +35,12 @@ Checked against the official pages on 2026-12-01:
 | No collecting conversation data beyond the tool's need | ✅ | We receive tool calls only; the audit log keeps argument names, not values |
 | Not money transfer, not AI media generation | ✅ | We sell our own subscription through Stripe Checkout; no transfers, no image/audio/video generation |
 | Tested in Claude as a custom connector, every tool | ✅ for steps 4 to 19; ✱ step 20's tools at the live test | `CROSS-CLIENT-TEST-PLAN.md`, screenshots per step |
-| Privacy policy URL | ✱ draft | `https://stockroom-mcp.mjunaidca.workers.dev/privacy.html` (draft, served from `public/privacy.html`) |
+| Privacy policy URL | ✱ draft | `https://stockroom-inventory.mjunaidca.workers.dev/privacy.html` (draft, served from `public/privacy.html`) |
 | Documentation URL | ❌ | Needs a public page (a help article is enough) |
 | Support contact | ❌ | Needs a real support email |
 | Icon | ❌ | Needs a square logo |
 | MCP App carousel: 3 to 5 PNG, at least 1000 px wide, cropped to the app response, prompt given separately | ✱ | Candidates in section 5; re-shoot at 2x and crop without the prompt |
-| Allowed link URIs (for `ui/open-link`) | ✅ to declare | `https://stockroom-mcp.mjunaidca.workers.dev` (the billing page opened by the plan widget) |
+| Allowed link URIs (for `ui/open-link`) | ✅ to declare | `https://stockroom-inventory.mjunaidca.workers.dev` (the billing page opened by the plan widget) |
 | Widget theming: transparent background, `color-scheme: light dark`, host tokens | ✅ | `widgets/shared/widget.css` (transparent, host tokens); `color-scheme` meta added to every widget in this step |
 | Widget-only tools hidden from the model | ✅ | `get_dashboard_panel` has `_meta.ui.visibility: ["app"]` (step 19) |
 | Seven compliance acknowledgments (incl. financial transactions, prompt injection, conversation data) | ✱ at submission | Answers: financial transactions = selling our own subscription on Stripe's hosted pages; no conversation data collected |

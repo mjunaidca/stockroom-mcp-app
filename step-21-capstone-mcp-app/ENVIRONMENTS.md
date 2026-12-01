@@ -11,15 +11,15 @@ The plan from step 18, prompt 2, decided with Muhammad on 2026-12-01 (DISCUSSION
 | | dev | staging | production |
 | --- | --- | --- | --- |
 | Where | your laptop, `npm run dev` | Cloudflare | Cloudflare |
-| Worker | local (workerd) | `stockroom-mcp-staging` | `stockroom-mcp` (unchanged) |
-| URL | `http://localhost:8787` | `https://stockroom-mcp-staging.mjunaidca.workers.dev` | `https://stockroom-mcp.mjunaidca.workers.dev` |
-| Sign-in database (D1) | local D1 | `stockroom-mcp-staging-auth` (new) | `stockroom-mcp-auth` (kept) |
+| Worker | local (workerd) | `stockroom-inventory-staging` | `stockroom-inventory` (unchanged) |
+| URL | `http://localhost:8787` | `https://stockroom-inventory-staging.mjunaidca.workers.dev` | `https://stockroom-inventory.mjunaidca.workers.dev` |
+| Sign-in database (D1) | local D1 | `stockroom-inventory-staging-auth` (new) | `stockroom-inventory-auth` (kept) |
 | Settings cache (KV) | local | new namespace | step 07's namespace (kept) |
 | Neon, shared tier | local Postgres | Neon project `stockroom-staging`, database `neondb`, built by our 16 migrations, demo companies seeded | the step 07 branch (kept) |
 | Neon, Indus (enterprise) | local Postgres | same project, database `stockroom_indus` (same `stockroom_app` role) | Indus project (kept) |
 | Hyperdrive | `localConnectionString` | two new configs, caching off, as `stockroom_app` | step 07's two configs (kept) |
-| Queues | local | `stockroom-mcp-staging-order-imports`, `-events` and their DLQs | `stockroom-mcp-*` (kept) |
-| Workflow | local | `stockroom-mcp-staging-sales-report` (names are account-wide) | `stockroom-mcp-sales-report` (kept) |
+| Queues | local | `stockroom-inventory-staging-imports`, `-events` and their DLQs | `stockroom-inventory-*` (kept) |
+| Workflow | local | `stockroom-inventory-staging-sales-report` (names are account-wide) | `stockroom-inventory-sales-report` (kept) |
 | Durable Objects | local | its own (a Worker's objects belong to it) | its own (kept, tag v1) |
 | Rate limits | local | own namespace ids | `1601`, `1602` (kept) |
 | Secrets | `.dev.vars` | own `BETTER_AUTH_SECRET`, `CONFIRM_KEY`, `WEBHOOK_SEAL_KEY` | unchanged; never re-put `BETTER_AUTH_SECRET` |

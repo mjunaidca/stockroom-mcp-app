@@ -255,7 +255,7 @@ export async function sendEnvelopes(queue: Queue<ImportMessage>, messages: Impor
   for (let i = 0; i < messages.length; i += 100) {
     const chunk = messages.slice(i, i + 100);
     // Step 17: a span per batch, so the trace shows the hand-off to the queue.
-    await span("queue send", { "messaging.system": "cloudflare_queues", "messaging.destination.name": "stockroom-mcp-order-imports", "messaging.batch.message_count": chunk.length }, () =>
+    await span("queue send", { "messaging.system": "cloudflare_queues", "messaging.destination.name": "stockroom-inventory-imports", "messaging.batch.message_count": chunk.length }, () =>
       queue.sendBatch(chunk.map((body) => ({ body }))),
     );
   }

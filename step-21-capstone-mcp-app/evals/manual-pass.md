@@ -1,6 +1,6 @@
 # Manual pass (step 17)
 
-The automated eval runs one model through Claude Code. Real customers use claude.ai, Claude Desktop and ChatGPT, each with its own system prompt and model, and only these show the widget and the confirmation form. So ten of the 30 cases are tried by hand in each client against the live server (`https://stockroom-mcp.mjunaidca.workers.dev/mcp`): Claude as Alpha, ChatGPT as Indus.
+The automated eval runs one model through Claude Code. Real customers use claude.ai, Claude Desktop and ChatGPT, each with its own system prompt and model, and only these show the widget and the confirmation form. So ten of the 30 cases are tried by hand in each client against the live server (`https://stockroom-inventory.mjunaidca.workers.dev/mcp`): Claude as Alpha, ChatGPT as Indus.
 
 Start a **new chat** for each line (conversations: keep the same chat for both turns). Write the tool the client called (the tool name shows in the tool-call card) and pass or fail. Widget: did the expected widget appear (yes, no, n/a)?
 

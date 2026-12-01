@@ -1,6 +1,6 @@
 # Stockroom MCP server: security
 
-The threat model for the server at `https://stockroom-mcp.mjunaidca.workers.dev/mcp`, written for a client's security review (Indus Retail's questionnaire). Each risk gets a fix and a test that proves it; until then it is listed as open, with the prompt that closes it.
+The threat model for the server at `https://stockroom-inventory.mjunaidca.workers.dev/mcp`, written for a client's security review (Indus Retail's questionnaire). Each risk gets a fix and a test that proves it; until then it is listed as open, with the prompt that closes it.
 
 Sources: [MCP security best practices](https://modelcontextprotocol.io/docs/2026-07-28/tutorials/security/security_best_practices), [MCP authorization security considerations](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/security-considerations), [OWASP LLM01 prompt injection](https://genai.owasp.org/llmrisk/llm01-prompt-injection/), and a review of this step's code (2026-12-01).
 
@@ -10,7 +10,7 @@ Sources: [MCP security best practices](https://modelcontextprotocol.io/docs/2026
 |---|---|---|
 | Each company's business data (orders, customers, products, reports, policies, playbook, events) | Neon (shared tables under row-level security, or Indus's own database) | Leaking one company's sales to another ends Stockroom's business |
 | The right to change data (record orders, remove members, replace policies, publish reports) | The tools, the role in D1 | A wrong write can't always be undone (a removed member, a published report) |
-| Identities and sessions (users, members, roles, OAuth clients, tokens, signing keys) | D1 `stockroom-mcp-auth` | Whoever holds a token acts as that person in that company |
+| Identities and sessions (users, members, roles, OAuth clients, tokens, signing keys) | D1 `stockroom-inventory-auth` | Whoever holds a token acts as that person in that company |
 | Secrets (`BETTER_AUTH_SECRET`, the Neon passwords inside Hyperdrive, webhook client secrets) | Wrangler secrets, Cloudflare, Neon (sealed) | One leaked secret can forge tokens or webhook letters |
 | Money and capacity (Workers AI neurons, Neon compute, queue and Workflow runs) | Stockroom's Cloudflare and Neon accounts | Abuse runs up costs or slows every company down |
 | What the model is told | Tool results, skills, widget text | Text we return becomes part of the model's instructions unless we mark it as data |
@@ -38,7 +38,7 @@ A5 and A7 are what make an MCP server different from a web app: the attacker nev
 | `/mcp` extension methods: `tasks/*`, `events/list`, `events/poll`, `events/subscribe`, `events/unsubscribe`, `events/stream` | Same token | Not wrapped by the write limit (it wraps tools only) |
 | `/api/auth/*`, `/.well-known/*`, pages `/sign-in`, `/select-company`, `/consent` | Better Auth (cookies, OAuth 2.1, PKCE, CIMD allowlist for claude.ai and chatgpt.com) | Sign-in and sign-up limited to 5 a minute per IP |
 | Queue consumers: order imports (+DLQ), events fan-out and webhook delivery (+DLQ) | No caller: each message carries the tenant envelope; the handler re-checks membership | At-least-once delivery, idempotent writes |
-| Workflow `stockroom-mcp-sales-report` | Same envelope; re-checks the starter and the approver before each step | Can wait 7 days for an approval |
+| Workflow `stockroom-inventory-sales-report` | Same envelope; re-checks the starter and the approver before each step | Can wait 7 days for an approval |
 | Outbound: webhook POSTs to client URLs | Signed (Standard Webhooks), https only, public host names only | The only place the server calls a URL someone else chose |
 | Outbound: Workers AI (`AI` binding), Neon (Hyperdrive) | Bindings, no user token | No user token is ever sent anywhere (no passthrough) |
 

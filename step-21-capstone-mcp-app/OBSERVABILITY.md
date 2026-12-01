@@ -1,6 +1,6 @@
 # Observability: where to look when something breaks
 
-Stockroom's server is one Worker, `stockroom-mcp`. Everything below is in the Cloudflare dashboard: **Workers & Pages → stockroom-mcp → Observability** (Logs, Traces) and **Metrics**. Logs and traces are kept for every request (`head_sampling_rate: 1` in `wrangler.jsonc`) and expire after Cloudflare's retention period; they are for us, the operator. The audit log (`list_audit_log`, step 16) is different: a business record in Neon, kept, for each company's admins.
+Stockroom's server is one Worker, `stockroom-inventory`. Everything below is in the Cloudflare dashboard: **Workers & Pages → stockroom-inventory → Observability** (Logs, Traces) and **Metrics**. Logs and traces are kept for every request (`head_sampling_rate: 1` in `wrangler.jsonc`) and expire after Cloudflare's retention period; they are for us, the operator. The audit log (`list_audit_log`, step 16) is different: a business record in Neon, kept, for each company's admins.
 
 ## What is recorded
 
@@ -27,9 +27,9 @@ Every request gets a requestId (Cloudflare's `cf-ray`). It is on the tool-call l
 
 **"It's slow."** Logs: `event = tool_call`, sort or group by `durationMs` per tool. Traces: compare `neon transaction` with the tool span. Metrics: wall time and CPU for the Worker.
 
-**"The import never finished."** `event = import_started` gives the requestId and import id; the `queue_batch` lines with that requestId show the consumer runs; `import_envelope_retry`, `import_envelope_gave_up` and `import_envelope_dropped` say what failed. A message that failed every retry is in the dead-letter queue (`stockroom-mcp-order-imports-dlq`). The model can also ask `get_import_status`.
+**"The import never finished."** `event = import_started` gives the requestId and import id; the `queue_batch` lines with that requestId show the consumer runs; `import_envelope_retry`, `import_envelope_gave_up` and `import_envelope_dropped` say what failed. A message that failed every retry is in the dead-letter queue (`stockroom-inventory-imports-dlq`). The model can also ask `get_import_status`.
 
-**"The report is stuck."** `event = report_started` gives the run id; the Workflow's own page (**Workers & Pages → Workflows → stockroom-mcp-sales-report**) shows each step, its retries and its status. `report_failed`, `report_refused`, `report_expired` say why it stopped.
+**"The report is stuck."** `event = report_started` gives the run id; the Workflow's own page (**Workers & Pages → Workflows → stockroom-inventory-sales-report**) shows each step, its retries and its status. `report_failed`, `report_refused`, `report_expired` say why it stopped.
 
 **"A webhook never arrived."** `events_publish_failed` means the event was saved but its queue send failed, so no webhook went out (the event is still in `list_recent_events`; re-sending these automatically is in the backlog in NOTES.md). `event_delivery_gave_up` means the receiver kept failing; `webhook_verification_failed` and `webhook_unsubscribed` explain removed subscriptions.
 

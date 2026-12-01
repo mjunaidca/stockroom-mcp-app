@@ -45,7 +45,7 @@ export async function fetchAllowedClientMetadata(
   // A redirect could send us to a host we never approved, so refuse them.
   const headers = new Headers(init?.headers);
   // Some hosts refuse requests that don't say who is asking.
-  if (!headers.has("User-Agent")) headers.set("User-Agent", "stockroom-mcp (MCP client metadata fetch)");
+  if (!headers.has("User-Agent")) headers.set("User-Agent", "stockroom-inventory (MCP client metadata fetch)");
   let response: Response;
   try {
     response = await fetch(url, {

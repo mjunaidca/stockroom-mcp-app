@@ -18,7 +18,7 @@
 //    from forgeries, and the webhook-id stays the same on every retry, so it
 //    can ignore copies.
 //
-// Delivery runs from a queue (stockroom-mcp-events), never inside a tool:
+// Delivery runs from a queue (stockroom-inventory-events), never inside a tool:
 // create_order only drops one message on the queue after its transaction
 // commits. The consumer fans that out into one message per subscriber, so a
 // receiver that is down is retried on its own and never delays the others.
@@ -28,7 +28,7 @@ import { fromCursor, headSeq, toCursor, toOccurrence, type EventName } from "./e
 import { currentTenant, logEvent, tenantRoute, type TenantContext, type TenantEnvelope } from "./tenant";
 import { span } from "./spans";
 
-export const EVENTS_QUEUE = "stockroom-mcp-events";
+export const EVENTS_QUEUE = "stockroom-inventory-events";
 
 // ------------------------------------------------------------- the queue ---
 // Every message carries the tenant envelope (AGENTS.md: background work).

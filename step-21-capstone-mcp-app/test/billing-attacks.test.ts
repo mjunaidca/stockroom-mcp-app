@@ -230,7 +230,7 @@ describe("6. cancellations stop queued work", () => {
     // Stripe's cancellation lands while the file waits in the queue.
     await c.cancel();
     const messages = sent.map((body, i) => ({ id: `m${i}`, timestamp: new Date(), body, attempts: 1, ack: () => {}, retry: () => {} }));
-    await consumeImports({ queue: "stockroom-mcp-order-imports", messages, ackAll: () => {}, retryAll: () => {} } as unknown as MessageBatch<ImportMessage>);
+    await consumeImports({ queue: "stockroom-inventory-imports", messages, ackAll: () => {}, retryAll: () => {} } as unknown as MessageBatch<ImportMessage>);
     const outcome = await withTestDb(async (db) => (await db.query<{ outcome: string }>("SELECT outcome FROM import_outcomes WHERE org_id = $1 AND import_id = $2", [c.admin.orgId, importId])).rows);
     expect(outcome.map((o) => o.outcome)).toEqual(["refused"]);
     const reason = await withTestDb(async (db) => (await db.query<{ r: string }>("SELECT stopped_reason AS r FROM imports WHERE org_id = $1 AND import_id = $2", [c.admin.orgId, importId])).rows[0]!.r);

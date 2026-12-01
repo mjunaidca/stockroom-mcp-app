@@ -6,7 +6,7 @@
 //
 // Your company ID is the "id" of your company in the auth database (D1).
 // Find it by your sign-in email (use --local instead of --remote for npm run dev):
-//   npx wrangler d1 execute stockroom-mcp-auth --remote --command "SELECT o.id, o.name FROM organization o JOIN member m ON m.organizationId = o.id JOIN user u ON u.id = m.userId WHERE u.email = 'you@example.com'"
+//   npx wrangler d1 execute stockroom-inventory-auth --remote --command "SELECT o.id, o.name FROM organization o JOIN member m ON m.organizationId = o.id JOIN user u ON u.id = m.userId WHERE u.email = 'you@example.com'"
 import pg from "pg";
 import { pickTarget } from "./targets.ts";
 import { copyDemoInto } from "./demo.ts";

@@ -44,7 +44,7 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
   // checks every echoed requestState with this codec BEFORE any tool runs:
   // a changed, expired or someone else's confirmation never reaches our code.
   const confirmations = confirmationCodec(tenant);
-  const server = new McpServer({ name: "stockroom-mcp", version: "1.0.0" }, { requestState: { verify: confirmations.verify } });
+  const server = new McpServer({ name: "stockroom-inventory", version: "1.0.0" }, { requestState: { verify: confirmations.verify } });
   // Step 17: one log line and one span per tool call (src/telemetry.ts),
   // installed before everything else so it sees what the client saw.
   traceTools(server, tenant, authInfo?.clientId ?? "unknown");

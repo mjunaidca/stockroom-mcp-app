@@ -1,20 +1,26 @@
 {
 	"$schema": "node_modules/wrangler/config-schema.json",
+	// STEP 21: this folder is Stockroom Inventory, a NEW product. Every name
+	// below starts with stockroom-inventory, and every Cloudflare id and Stripe
+	// id is a REPLACE_AFTER_... placeholder until we create that product's own
+	// resources. It must NEVER point at a step 20 (stockroom-mcp) Worker, D1,
+	// KV, Hyperdrive, queue, Workflow or Stripe object: step 20 is still graded
+	// from its live URL. A placeholder makes a deploy fail loudly instead.
+	//
 	// Step 18: everything at the TOP LEVEL of this file is PRODUCTION (and
 	// what `npm run dev` uses locally). STAGING is the "env.staging" block at
-	// the end: a second Worker, stockroom-mcp-staging, with its own D1, KV,
+	// the end: a second Worker, stockroom-inventory-staging, with its own D1, KV,
 	// queues, Workflow, Hyperdrive and secrets. Cloudflare does not let an
 	// environment inherit bindings, so staging lists every one itself: if
 	// one is missing, the deploy fails instead of borrowing production's.
 	// Plan and reasons: ENVIRONMENTS.md.
 	//
 	// The Worker's name. It becomes part of the public URL:
-	// https://stockroom-mcp.<your-subdomain>.workers.dev
-	// From step 13 to step 20 every step deploys to this ONE stable Worker
-	// (Muhammad's choice, 2026-11-30): clients connect once, and the free
-	// plan's 10 D1 databases were used up by steps 04 to 13. Steps 04 to 12
-	// keep their own learn-mcp-step-NN Workers, untouched.
-	"name": "stockroom-mcp",
+	// https://stockroom-inventory.<your-subdomain>.workers.dev
+	// Steps 13 to 20 deployed the sales assistant to ONE stable Worker,
+	// stockroom-mcp (Muhammad's choice, 2026-11-30). Step 21 is a separate
+	// product, so it gets its own Worker and leaves stockroom-mcp untouched.
+	"name": "stockroom-inventory",
 	"main": "src/index.ts",
 	// The day this step was created. Node.js compatibility is on by default
 	// for dates from 2026-08-04, so there is no nodejs_compat flag.
@@ -23,18 +29,18 @@
 	// address: the token issuer and the MCP resource are built from it.
 	// .dev.vars overrides it with http://localhost:8787 for local work.
 	"vars": {
-		"BETTER_AUTH_URL": "https://stockroom-mcp.mjunaidca.workers.dev",
+		"BETTER_AUTH_URL": "https://stockroom-inventory.mjunaidca.workers.dev",
 		// Step 08: which embedder the Worker uses. "workers-ai" = bge-m3 through
 		// the AI binding below. The tests set "test" (vitest.config.ts).
 		"EMBEDDINGS": "workers-ai",
 		// Step 20: Stripe test-mode price IDs for the Pro and Team plans (not
 		// secrets; set them after creating the products, see NOTES.md). The
 		// keys are secrets: STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET.
-		"STRIPE_PRICE_PRO": "price_1UhvuLAALaqwFaR1wJraMUep",
-		"STRIPE_PRICE_TEAM": "price_1UhvuLAALaqwFaR1wZbgYwKZ",
+		"STRIPE_PRICE_PRO": "price_REPLACE_AFTER_stripe_setup_pro",
+		"STRIPE_PRICE_TEAM": "price_REPLACE_AFTER_stripe_setup_team",
 		// Stripe's customer-portal settings made by npm run stripe:setup
 		// (cancel, switch Pro/Team, card, invoices).
-		"STRIPE_PORTAL_CONFIG": "bpc_1UhvuMAALaqwFaR1sPmA5Q6L",
+		"STRIPE_PORTAL_CONFIG": "bpc_REPLACE_AFTER_stripe_setup",
 		// The listing profile (DISCUSSION.md): "off" keeps every plan check
 		// and limit but never shows plans or upgrade links, for a deployment
 		// listed in a directory that forbids upsells (ChatGPT's).
@@ -77,8 +83,8 @@
 	// flood, not for billing. namespace_id is any number unique in this
 	// account (not a secret). period is 10 or 60 seconds.
 	"ratelimits": [
-		{ "name": "MCP_CALLS", "namespace_id": "1601", "simple": { "limit": 300, "period": 60 } },
-		{ "name": "SEARCH_CALLS", "namespace_id": "1602", "simple": { "limit": 30, "period": 60 } }
+		{ "name": "MCP_CALLS", "namespace_id": "2101", "simple": { "limit": 300, "period": 60 } },
+		{ "name": "SEARCH_CALLS", "namespace_id": "2102", "simple": { "limit": 30, "period": 60 } }
 	],
 	// The sales database: Neon Postgres, reached through Hyperdrive, which
 	// keeps a pool of warm connections to Neon near the Worker. The code reads
@@ -103,8 +109,8 @@
 	"hyperdrive": [
 		{
 			"binding": "HYPERDRIVE",
-			"id": "0ea57b7041f04486a6f368fc0f932459",
-			"localConnectionString": "postgres://stockroom_app:unused-local-trust@localhost:5432/stockroom_step20_dev"
+			"id": "REPLACE_AFTER_hyperdrive_create",
+			"localConnectionString": "postgres://stockroom_app:unused-local-trust@localhost:5432/stockroom_step21_dev"
 		},
 		// Step 07, the enterprise tier: one dedicated database per enterprise
 		// company, each a separate Neon project with its own Hyperdrive config
@@ -115,8 +121,8 @@
 		// Onboarding another enterprise company = another entry here + a deploy.
 		{
 			"binding": "HYPERDRIVE_INDUS",
-			"id": "87424ae8839548bc8062064a4bb70148",
-			"localConnectionString": "postgres://stockroom_app:unused-local-trust@localhost:5432/stockroom_step20_indus_dev"
+			"id": "REPLACE_AFTER_hyperdrive_create_indus",
+			"localConnectionString": "postgres://stockroom_app:unused-local-trust@localhost:5432/stockroom_step21_indus_dev"
 		}
 	],
 	// Step 07: a cache of each company's settings (the source of truth is the
@@ -126,7 +132,7 @@
 	"kv_namespaces": [
 		{
 			"binding": "SETTINGS_CACHE",
-			"id": "18d43cc85e734c2ba06ab2536ca83a1e"
+			"id": "REPLACE_AFTER_kv_create"
 		}
 	],
 	// Step 11: per-user state (draft order, write limit), one Durable Object
@@ -146,8 +152,8 @@
 	// private SQLite database (the only kind on the free plan, and the one
 	// Cloudflare recommends for every new class). Tags are applied once, in
 	// order; never edit or remove a tag that has been deployed. This Worker
-	// lives through steps 13 to 20, so each later step ADDS a tag (v2, v3...)
-	// after these and never resets the list.
+	// keeps its tags: each later change ADDS a tag (v3, v4...) after these and
+	// never resets the list.
 	"migrations": [
 		{ "tag": "v1", "new_sqlite_classes": ["UserState"] },
 		// Step 20: the company usage meter.
@@ -157,20 +163,20 @@
 	// import_orders tool sends envelopes of rows) and consumer (its queue()
 	// handler writes them to Neon). A queue has exactly one consumer Worker, so
 	// these carry this Worker's name (step 12 keeps its learn-mcp-step-12 ones).
-	//   npx wrangler queues create stockroom-mcp-order-imports
-	//   npx wrangler queues create stockroom-mcp-order-imports-dlq
+	//   npx wrangler queues create stockroom-inventory-imports
+	//   npx wrangler queues create stockroom-inventory-imports-dlq
 	// Settings are explained in DISCUSSION.md (prompt 3) and may still change.
 	"queues": {
 		"producers": [
-			{ "binding": "ORDER_IMPORTS", "queue": "stockroom-mcp-order-imports" },
+			{ "binding": "ORDER_IMPORTS", "queue": "stockroom-inventory-imports" },
 			// Step 15: webhook delivery of events (src/webhooks.ts). Created with
-			//   npx wrangler queues create stockroom-mcp-events
-			//   npx wrangler queues create stockroom-mcp-events-dlq
-			{ "binding": "EVENTS", "queue": "stockroom-mcp-events" }
+			//   npx wrangler queues create stockroom-inventory-events
+			//   npx wrangler queues create stockroom-inventory-events-dlq
+			{ "binding": "EVENTS", "queue": "stockroom-inventory-events" }
 		],
 		"consumers": [
 			{
-				"queue": "stockroom-mcp-order-imports",
+				"queue": "stockroom-inventory-imports",
 				// Up to 5 envelopes (about 250 rows) per run, or whatever has
 				// arrived after 2 seconds: few Neon round trips, small runs.
 				"max_batch_size": 5,
@@ -179,7 +185,7 @@
 				// can ask for a longer wait), then the envelope moves to the DLQ.
 				"max_retries": 5,
 				"retry_delay": 30,
-				"dead_letter_queue": "stockroom-mcp-order-imports-dlq",
+				"dead_letter_queue": "stockroom-inventory-imports-dlq",
 				// At most 3 runs at once, so one big import can't flood the
 				// Neon pool that every company shares.
 				"max_concurrency": 3
@@ -187,7 +193,7 @@
 			{
 				// The DLQ's own consumer only marks those rows failed in Neon,
 				// so get_import_status always reaches "finished".
-				"queue": "stockroom-mcp-order-imports-dlq",
+				"queue": "stockroom-inventory-imports-dlq",
 				"max_batch_size": 10,
 				"max_retries": 10,
 				"retry_delay": 60
@@ -198,16 +204,16 @@
 				// minutes, the spec's recommended window), then the message goes
 				// to the DLQ, whose consumer only logs it: the subscription row
 				// already records last_error and failed_since for the client.
-				"queue": "stockroom-mcp-events",
+				"queue": "stockroom-inventory-events",
 				"max_batch_size": 10,
 				"max_batch_timeout": 1,
 				"max_retries": 4,
 				"retry_delay": 60,
-				"dead_letter_queue": "stockroom-mcp-events-dlq",
+				"dead_letter_queue": "stockroom-inventory-events-dlq",
 				"max_concurrency": 5
 			},
 			{
-				"queue": "stockroom-mcp-events-dlq",
+				"queue": "stockroom-inventory-events-dlq",
 				"max_batch_size": 10,
 				"max_retries": 3
 			}
@@ -221,7 +227,7 @@
 	// carries this Worker's name. No command needed: deploying creates it.
 	"workflows": [
 		{
-			"name": "stockroom-mcp-sales-report",
+			"name": "stockroom-inventory-sales-report",
 			"binding": "SALES_REPORT",
 			"class_name": "SalesReportWorkflow"
 		}
@@ -229,40 +235,40 @@
 	// DB is the name the code uses (env.DB). D1 holds ONLY auth data here:
 	// users, sessions, companies, members, OAuth clients, tokens and consents.
 	// Business data goes to Neon from step 5. The id is not a secret.
-	// stockroom-mcp-auth is KEPT across steps 13 to 20: the connected clients'
-	// accounts, OAuth clients, tokens and signing keys live here (the keys are
+	// stockroom-inventory-auth is Stockroom Inventory's OWN sign-in database:
+	// its accounts, OAuth clients, tokens and signing keys (the keys are
 	// encrypted with BETTER_AUTH_SECRET, so that secret is set once and kept).
-	// Replacing either would make every connector sign in again.
+	// Step 20's stockroom-mcp-auth is never shared with it.
 	// migrations_dir is where `wrangler d1 migrations apply` looks for SQL files.
 	"d1_databases": [
 		{
 			"binding": "DB",
-			"database_name": "stockroom-mcp-auth",
-			"database_id": "6b3f8f2e-8dfb-43dc-bd93-0b9a5413efec",
+			"database_name": "stockroom-inventory-auth",
+			"database_id": "REPLACE_AFTER_d1_create",
 			"migrations_dir": "migrations"
 		}
 	],
 	// ---------------------------------------------------------------------
-	// Step 18: STAGING. Deploys as the Worker "stockroom-mcp-staging"
+	// Step 18: STAGING. Deploys as the Worker "stockroom-inventory-staging"
 	// (<name>-<env>), with `npm run deploy:staging`. Nothing here points at
 	// a production resource. Ids are not secrets; secrets are set with
 	//   npx wrangler secret put <NAME> --env staging
 	"env": {
 		"staging": {
 			"vars": {
-				"BETTER_AUTH_URL": "https://stockroom-mcp-staging.mjunaidca.workers.dev",
+				"BETTER_AUTH_URL": "https://stockroom-inventory-staging.mjunaidca.workers.dev",
 				"EMBEDDINGS": "workers-ai",
-				"STRIPE_PRICE_PRO": "price_1UhvuLAALaqwFaR1wJraMUep",
-				"STRIPE_PRICE_TEAM": "price_1UhvuLAALaqwFaR1wZbgYwKZ",
-				"STRIPE_PORTAL_CONFIG": "bpc_1UhvuMAALaqwFaR1sPmA5Q6L",
+				"STRIPE_PRICE_PRO": "price_REPLACE_AFTER_stripe_setup_pro",
+				"STRIPE_PRICE_TEAM": "price_REPLACE_AFTER_stripe_setup_team",
+				"STRIPE_PORTAL_CONFIG": "bpc_REPLACE_AFTER_stripe_setup",
 				"BILLING_UPSELL": "on"
 			},
 			"ai": { "binding": "AI", "remote": true },
 			// Own namespace ids, so staging's traffic never counts against
 			// production's limits.
 			"ratelimits": [
-				{ "name": "MCP_CALLS", "namespace_id": "1801", "simple": { "limit": 300, "period": 60 } },
-				{ "name": "SEARCH_CALLS", "namespace_id": "1802", "simple": { "limit": 30, "period": 60 } }
+				{ "name": "MCP_CALLS", "namespace_id": "2111", "simple": { "limit": 300, "period": 60 } },
+				{ "name": "SEARCH_CALLS", "namespace_id": "2112", "simple": { "limit": 30, "period": 60 } }
 			],
 			// Staging's own Neon project (stockroom-staging), built from our
 			// migrations, so it holds only the demo company and seeded test
@@ -271,16 +277,16 @@
 			"hyperdrive": [
 				{
 					"binding": "HYPERDRIVE",
-					"id": "394577a63d5a4a8fbda0d33aa6a116db",
-					"localConnectionString": "postgres://stockroom_app:unused-local-trust@localhost:5432/stockroom_step20_dev"
+					"id": "REPLACE_AFTER_hyperdrive_create_staging",
+					"localConnectionString": "postgres://stockroom_app:unused-local-trust@localhost:5432/stockroom_step21_dev"
 				},
 				{
 					"binding": "HYPERDRIVE_INDUS",
-					"id": "06717a9f97de48d1be76eb81ea4c06cd",
-					"localConnectionString": "postgres://stockroom_app:unused-local-trust@localhost:5432/stockroom_step20_indus_dev"
+					"id": "REPLACE_AFTER_hyperdrive_create_staging_indus",
+					"localConnectionString": "postgres://stockroom_app:unused-local-trust@localhost:5432/stockroom_step21_indus_dev"
 				}
 			],
-			"kv_namespaces": [{ "binding": "SETTINGS_CACHE", "id": "d3a776934dec45e782c255e683bb9c68" }],
+			"kv_namespaces": [{ "binding": "SETTINGS_CACHE", "id": "REPLACE_AFTER_kv_create_staging" }],
 			// Same class; the objects belong to this Worker, so they are a
 			// separate set from production's.
 			"durable_objects": {
@@ -291,43 +297,43 @@
 			},
 			"queues": {
 				"producers": [
-					{ "binding": "ORDER_IMPORTS", "queue": "stockroom-mcp-staging-order-imports" },
-					{ "binding": "EVENTS", "queue": "stockroom-mcp-staging-events" }
+					{ "binding": "ORDER_IMPORTS", "queue": "stockroom-inventory-staging-imports" },
+					{ "binding": "EVENTS", "queue": "stockroom-inventory-staging-events" }
 				],
 				// The same settings as production, so staging behaves the same.
 				"consumers": [
 					{
-						"queue": "stockroom-mcp-staging-order-imports",
+						"queue": "stockroom-inventory-staging-imports",
 						"max_batch_size": 5,
 						"max_batch_timeout": 2,
 						"max_retries": 5,
 						"retry_delay": 30,
-						"dead_letter_queue": "stockroom-mcp-staging-order-imports-dlq",
+						"dead_letter_queue": "stockroom-inventory-staging-imports-dlq",
 						"max_concurrency": 3
 					},
-					{ "queue": "stockroom-mcp-staging-order-imports-dlq", "max_batch_size": 10, "max_retries": 10, "retry_delay": 60 },
+					{ "queue": "stockroom-inventory-staging-imports-dlq", "max_batch_size": 10, "max_retries": 10, "retry_delay": 60 },
 					{
-						"queue": "stockroom-mcp-staging-events",
+						"queue": "stockroom-inventory-staging-events",
 						"max_batch_size": 10,
 						"max_batch_timeout": 1,
 						"max_retries": 4,
 						"retry_delay": 60,
-						"dead_letter_queue": "stockroom-mcp-staging-events-dlq",
+						"dead_letter_queue": "stockroom-inventory-staging-events-dlq",
 						"max_concurrency": 5
 					},
-					{ "queue": "stockroom-mcp-staging-events-dlq", "max_batch_size": 10, "max_retries": 3 }
+					{ "queue": "stockroom-inventory-staging-events-dlq", "max_batch_size": 10, "max_retries": 3 }
 				]
 			},
 			// Workflow names are unique in the whole account, so staging's
 			// carries its own name.
 			"workflows": [
-				{ "name": "stockroom-mcp-staging-sales-report", "binding": "SALES_REPORT", "class_name": "SalesReportWorkflow" }
+				{ "name": "stockroom-inventory-staging-sales-report", "binding": "SALES_REPORT", "class_name": "SalesReportWorkflow" }
 			],
 			"d1_databases": [
 				{
 					"binding": "DB",
-					"database_name": "stockroom-mcp-staging-auth",
-					"database_id": "1e8730fc-8d42-4d63-9333-2c3f7fcd66bb",
+					"database_name": "stockroom-inventory-staging-auth",
+					"database_id": "REPLACE_AFTER_d1_create_staging",
 					"migrations_dir": "migrations"
 				}
 			]
