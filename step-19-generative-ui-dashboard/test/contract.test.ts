@@ -136,7 +136,10 @@ describe("the tool contract (what the model reads)", () => {
       title: t.title,
       description: t.description,
       annotations: t.annotations,
-      widget: (t._meta?.ui as { resourceUri?: string } | undefined)?.resourceUri,
+      // Which screen, not which build of it (step 19): the address carries a
+      // hash of the page, so restyling a widget changed the contract and
+      // asked for an eval although the model reads nothing new.
+      widget: (t._meta?.ui as { resourceUri?: string } | undefined)?.resourceUri?.replace(/-[0-9a-f]{8}\.html$/, ".html"),
       inputSchema: t.inputSchema,
     }));
     await expect(JSON.stringify(contract, null, 2) + "\n").toMatchFileSnapshot("./__snapshots__/tools.json");

@@ -12,27 +12,18 @@
 // approval, is finished, or after 10 minutes. No Approve button: publishing
 // stays a deliberate step (the task's form, or approve_report after the model
 // shows the totals).
+//
+// Step 19: the drawing moved to the shared report part (parts/ReportView),
+// which the dashboard uses too; this file only follows the run.
 import { StrictMode, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "../shared/widget.css";
 import { useStockroomWidget, type ToolResult } from "../shared/useStockroomWidget";
-import { compact, pkr, textOf } from "../shared/format";
+import { textOf } from "../shared/format";
+import type { ReportPanel } from "../shared/dashboard-types";
+import { ReportView } from "../shared/parts/ReportView";
 
-type Row = Record<string, string | number | null>;
-type Stage = "collecting" | "awaiting_approval" | "published" | "refused" | "expired" | "failed" | "cancelled";
-type Report = {
-  run_id: string;
-  stage: Stage;
-  progress: string | null;
-  period: { from: string; to: string };
-  reason: string | null;
-  summary: {
-    totals: { orders: number; revenue: number; average_order_value: number };
-    months: Row[];
-    top_products: Row[];
-    top_customers: Row[];
-  } | null;
-};
+type Report = ReportPanel;
 
 const POLL_MS = 5_000;
 const POLL_FOR_MS = 10 * 60_000;
@@ -45,117 +36,6 @@ function readResult(result: ToolResult): { runId: string | null; report: Report 
   if (data.report) return { runId: data.report.run_id, report: data.report };
   if (data.stage) return { runId: data.run_id ?? null, report: data as Report };
   return { runId: data.run_id ?? null, report: null };
-}
-
-// The Workflow's steps in order, as the report row names them in `progress`.
-const STEPS = [
-  { key: "totals by month", label: "Totals by month" },
-  { key: "top products", label: "Top products" },
-  { key: "top customers", label: "Top customers" },
-  { key: "draft", label: "Draft saved" },
-  { key: "approval", label: "Approved" },
-] as const;
-
-// How many steps are done, from the stage and the step it is on.
-function stepsDone(r: Report): number {
-  if (r.stage === "published") return STEPS.length;
-  if (r.stage === "awaiting_approval") return 4;
-  const at = STEPS.findIndex((s) => s.key === r.progress);
-  return at < 0 ? 0 : at; // the step named in progress is the one running now
-}
-
-const closed: Partial<Record<Stage, string>> = {
-  refused: "Stopped",
-  expired: "Expired",
-  failed: "Did not finish",
-  cancelled: "Cancelled",
-};
-
-function Steps({ report }: { report: Report }) {
-  const done = stepsDone(report);
-  const running = report.stage === "collecting";
-  return (
-    <ol className="flex flex-wrap gap-x-4 gap-y-1 text-xs" aria-label="Progress">
-      {STEPS.map((s, i) => {
-        const mark = i < done ? "✓" : i === done && running ? "→" : "○";
-        return (
-          <li key={s.key} className={i < done ? "" : "text-muted-foreground"} aria-current={i === done && running ? "step" : undefined}>
-            <span aria-hidden="true">{mark} </span>
-            {s.label}
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
-
-function Tile({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-md border px-3 py-2">
-      <div className="text-muted-foreground">{label}</div>
-      <div className="text-lg font-semibold tabular-nums">{value}</div>
-    </div>
-  );
-}
-
-function Top({ title, rows, name }: { title: string; rows: Row[]; name: (r: Row) => string }) {
-  const max = Math.max(...rows.map((r) => Number(r.revenue ?? 0)), 1);
-  return (
-    <div className="rounded-md border p-3">
-      <div className="mb-2 text-muted-foreground">{title}</div>
-      <ol className="space-y-1.5">
-        {rows.slice(0, 5).map((r) => (
-          <li key={name(r)}>
-            <div className="flex justify-between gap-2 text-xs">
-              <span className="truncate">{name(r)}</span>
-              <span className="tabular-nums text-muted-foreground">{compact.format(Number(r.revenue ?? 0))}</span>
-            </div>
-            <div className="h-2 rounded-sm bg-muted" aria-hidden="true">
-              <div className="h-2 rounded-sm bg-primary" style={{ width: `${(Number(r.revenue ?? 0) / max) * 100}%` }} />
-            </div>
-          </li>
-        ))}
-      </ol>
-    </div>
-  );
-}
-
-function Summary({ report }: { report: Report }) {
-  const s = report.summary!;
-  const months = s.months.map((m) => ({ month: String(m.month), revenue: Number(m.revenue ?? 0) }));
-  const max = Math.max(...months.map((m) => m.revenue), 1);
-  return (
-    <div className="space-y-3">
-      <div className="grid grid-cols-3 gap-2">
-        <Tile label="Orders" value={pkr.format(s.totals.orders)} />
-        <Tile label="Revenue (PKR)" value={compact.format(s.totals.revenue)} />
-        <Tile label="Average order (PKR)" value={compact.format(s.totals.average_order_value)} />
-      </div>
-      <figure className="m-0 rounded-md border p-3">
-        <figcaption className="mb-2 text-muted-foreground">Revenue by month</figcaption>
-        <div className="flex h-32 items-end gap-1" aria-hidden="true">
-          {months.map((m) => (
-            <div key={m.month} className="flex-1 rounded-t-sm bg-primary" style={{ height: `${(m.revenue / max) * 100}%` }} title={`${m.month}: ${pkr.format(m.revenue)} PKR`} />
-          ))}
-        </div>
-        <table className="sr-only">
-          <caption>Revenue by month</caption>
-          <tbody>
-            {months.map((m) => (
-              <tr key={m.month}>
-                <td>{m.month}</td>
-                <td>{pkr.format(m.revenue)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </figure>
-      <div className="grid gap-2 sm:grid-cols-2">
-        <Top title="Top products" rows={s.top_products} name={(r) => String(r.name)} />
-        <Top title="Top customers" rows={s.top_customers} name={(r) => `${r.customer}${r.city ? `, ${r.city}` : ""}`} />
-      </div>
-    </div>
-  );
 }
 
 function TaskStatus() {
@@ -201,35 +81,9 @@ function TaskStatus() {
   if (problem && !report) return <p className="p-3 text-danger" role="alert">{problem}</p>;
   if (!isConnected || !report) return <p className="p-3 text-muted-foreground">Loading the report…</p>;
 
-  const status =
-    report.stage === "collecting"
-      ? stopped
-        ? "Still being built. Ask for its status to see more."
-        : "Being built…"
-      : report.stage === "awaiting_approval"
-        ? "Draft ready: waiting for a company admin to approve it."
-        : report.stage === "published"
-          ? "Approved and published."
-          : closed[report.stage];
-
   return (
     <div className="space-y-3 p-2">
-      <div>
-        <div className="font-semibold">
-          Sales report · {report.period.from} to {report.period.to}
-        </div>
-        <div className="text-muted-foreground" role="status" aria-live="polite">
-          {status}
-        </div>
-      </div>
-      {report.stage in closed ? (
-        <p className="text-danger" role="alert">
-          {report.reason ?? "Nothing was published."}
-        </p>
-      ) : (
-        <Steps report={report} />
-      )}
-      {report.summary && (report.stage === "awaiting_approval" || report.stage === "published") && <Summary report={report} />}
+      <ReportView report={report} stopped={stopped} />
       {problem && <p className="text-xs text-danger">{problem}</p>}
     </div>
   );

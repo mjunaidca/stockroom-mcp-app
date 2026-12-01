@@ -9,6 +9,7 @@
 // (pick 7A). Hosts may keep a copy of a widget they have seen, so a changed
 // page gets a new address instead of reusing the old one.
 import manifest from "../widgets/dist/manifest.json";
+import dashboardHtml from "../widgets/dist/dashboard.html?raw";
 import orderFormHtml from "../widgets/dist/order-form.html?raw";
 import ordersTableHtml from "../widgets/dist/orders-table.html?raw";
 import salesChartHtml from "../widgets/dist/sales-chart.html?raw";
@@ -17,6 +18,7 @@ import taskStatusHtml from "../widgets/dist/task-status.html?raw";
 export type WidgetName = keyof typeof manifest;
 
 const pages: Record<WidgetName, string> = {
+  dashboard: dashboardHtml,
   "order-form": orderFormHtml,
   "orders-table": ordersTableHtml,
   "sales-chart": salesChartHtml,
@@ -27,6 +29,11 @@ const pages: Record<WidgetName, string> = {
 // resources/list) sees. The tool descriptions decide WHEN a screen appears;
 // these only say what it is.
 const about: Record<WidgetName, { title: string; description: string }> = {
+  dashboard: {
+    title: "Sales dashboard",
+    description:
+      "A screen the model composes from approved parts (KPI cards, charts, tables, the sales report), each filled with the company's own data by the server. Charts can drill down into the orders behind a bar. Shown by show_dashboard.",
+  },
   "orders-table": {
     title: "Orders table",
     description: "A sortable table of the company's sales orders, one page at a time, with Load more. Shown by list_orders.",

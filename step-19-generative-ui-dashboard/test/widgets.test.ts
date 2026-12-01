@@ -12,8 +12,8 @@ type Resource = { uri: string; mimeType?: string };
 type Contents = { uri: string; mimeType?: string; text?: string };
 
 describe("built widgets", () => {
-  it("has the orders table, the sales chart, the order form and the report status", () => {
-    expect(widgets.map((w) => w.name).sort()).toEqual(["order-form", "orders-table", "sales-chart", "task-status"]);
+  it("has the dashboard, the orders table, the sales chart, the order form and the report status", () => {
+    expect(widgets.map((w) => w.name).sort()).toEqual(["dashboard", "order-form", "orders-table", "sales-chart", "task-status"]);
   });
 
   for (const w of widgets) {

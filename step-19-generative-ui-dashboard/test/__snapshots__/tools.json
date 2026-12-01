@@ -111,7 +111,7 @@
       "idempotentHint": true,
       "openWorldHint": false
     },
-    "widget": "ui://stockroom/orders-table-c6c3fc2e.html",
+    "widget": "ui://stockroom/orders-table.html",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -163,7 +163,7 @@
       "idempotentHint": true,
       "openWorldHint": false
     },
-    "widget": "ui://stockroom/sales-chart-7d0dff0a.html",
+    "widget": "ui://stockroom/sales-chart.html",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -208,7 +208,7 @@
       "idempotentHint": true,
       "openWorldHint": false
     },
-    "widget": "ui://stockroom/order-form-6f473e60.html",
+    "widget": "ui://stockroom/order-form.html",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -415,7 +415,7 @@
       "idempotentHint": true,
       "openWorldHint": false
     },
-    "widget": "ui://stockroom/task-status-f81ec3b3.html",
+    "widget": "ui://stockroom/task-status.html",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -438,7 +438,7 @@
       "idempotentHint": true,
       "openWorldHint": false
     },
-    "widget": "ui://stockroom/task-status-f81ec3b3.html",
+    "widget": "ui://stockroom/task-status.html",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",

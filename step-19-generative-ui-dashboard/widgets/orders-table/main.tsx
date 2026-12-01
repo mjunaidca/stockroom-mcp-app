@@ -6,11 +6,15 @@
 // signed-in connection, so the server checks the token and the company
 // exactly as it does for the model. The widget has no address of its own to
 // call and no way to name a company.
-import { StrictMode, useEffect, useMemo, useState } from "react";
+//
+// Step 19: the table itself is the shared table part (parts/DataTable).
+import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "../shared/widget.css";
 import { useStockroomWidget, type ToolResult } from "../shared/useStockroomWidget";
-import { pkr, textOf } from "../shared/format";
+import { textOf } from "../shared/format";
+import type { Column, Row } from "../shared/dashboard-types";
+import { DataTable } from "../shared/parts/DataTable";
 
 type Order = {
   order_number: string;
@@ -22,16 +26,15 @@ type Order = {
   total: number;
 };
 type Page = { orders: Order[]; total_matching: number; next_cursor: string | null };
-type SortKey = keyof Order;
 
-const columns: { key: SortKey; label: string; numeric?: boolean }[] = [
-  { key: "order_number", label: "Order" },
-  { key: "order_date", label: "Date" },
-  { key: "customer", label: "Customer" },
-  { key: "city", label: "City" },
-  { key: "lines", label: "Lines", numeric: true },
-  { key: "units", label: "Units", numeric: true },
-  { key: "total", label: "Total (PKR)", numeric: true },
+const orderColumns: Column[] = [
+  { key: "order_number", label: "Order", kind: "text" },
+  { key: "order_date", label: "Date", kind: "date" },
+  { key: "customer", label: "Customer", kind: "text" },
+  { key: "city", label: "City", kind: "text" },
+  { key: "lines", label: "Lines", kind: "count" },
+  { key: "units", label: "Units", kind: "count" },
+  { key: "total", label: "Total (PKR)", kind: "pkr" },
 ];
 
 // structuredContent is the data; anything else (an error, an older server)
@@ -46,7 +49,6 @@ function OrdersTable() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [total, setTotal] = useState(0);
   const [cursor, setCursor] = useState<string | null>(null);
-  const [sort, setSort] = useState<{ key: SortKey; desc: boolean } | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -59,12 +61,6 @@ function OrdersTable() {
     setCursor(page.next_cursor);
     setLoadError(null);
   }, [result]);
-
-  const sorted = useMemo(() => {
-    if (!sort) return orders; // the server's order: newest first
-    const dir = sort.desc ? -1 : 1;
-    return [...orders].sort((a, b) => (a[sort.key] < b[sort.key] ? -dir : a[sort.key] > b[sort.key] ? dir : 0));
-  }, [orders, sort]);
 
   async function loadMore() {
     if (!app || !cursor) return;
@@ -93,66 +89,31 @@ function OrdersTable() {
 
   return (
     <div className="p-2">
-      <div className="overflow-x-auto rounded-md border">
-        <table className="w-full border-collapse text-left tabular-nums">
-          <caption className="px-3 py-2 text-left text-muted-foreground">
-            Showing {orders.length} of {total} order{total === 1 ? "" : "s"}
-            {sort ? "" : ", newest first"}
-          </caption>
-          <thead className="bg-muted">
-            <tr>
-              {columns.map((c) => {
-                const active = sort?.key === c.key;
-                return (
-                  <th
-                    key={c.key}
-                    scope="col"
-                    aria-sort={active ? (sort!.desc ? "descending" : "ascending") : "none"}
-                    className={`px-3 py-2 font-medium whitespace-nowrap ${c.numeric ? "text-right" : ""}`}
-                  >
-                    <button
-                      type="button"
-                      className="cursor-pointer hover:underline"
-                      onClick={() => setSort({ key: c.key, desc: active ? !sort!.desc : !!c.numeric })}
-                    >
-                      {c.label}
-                      {active ? (sort!.desc ? " ↓" : " ↑") : ""}
-                    </button>
-                  </th>
-                );
-              })}
-            </tr>
-          </thead>
-          <tbody>
-            {sorted.map((o) => (
-              <tr key={o.order_number} className="border-t">
-                <td className="px-3 py-1.5 font-medium whitespace-nowrap">{o.order_number}</td>
-                <td className="px-3 py-1.5 whitespace-nowrap">{o.order_date}</td>
-                <td className="px-3 py-1.5">{o.customer}</td>
-                <td className="px-3 py-1.5">{o.city}</td>
-                <td className="px-3 py-1.5 text-right">{o.lines}</td>
-                <td className="px-3 py-1.5 text-right">{o.units}</td>
-                <td className="px-3 py-1.5 text-right">{pkr.format(o.total)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {loadError && (
-        <p className="mt-2 text-danger" role="alert">
-          {loadError}
-        </p>
-      )}
-      {cursor && (
-        <button
-          type="button"
-          onClick={loadMore}
-          disabled={loading}
-          className="mt-2 rounded-md border px-3 py-1.5 hover:bg-muted disabled:opacity-50"
-        >
-          {loading ? "Loading…" : "Load more"}
-        </button>
-      )}
+      <DataTable
+        caption={`Showing ${orders.length} of ${total} order${total === 1 ? "" : "s"}, newest first`}
+        columns={orderColumns}
+        rows={orders as unknown as Row[]}
+        rowKey={(row) => String(row.order_number)}
+        footer={
+          <>
+            {loadError && (
+              <p className="mt-2 text-danger" role="alert">
+                {loadError}
+              </p>
+            )}
+            {cursor && (
+              <button
+                type="button"
+                onClick={loadMore}
+                disabled={loading}
+                className="mt-2 rounded-md border px-3 py-1.5 hover:bg-muted disabled:opacity-50"
+              >
+                {loading ? "Loading…" : "Load more"}
+              </button>
+            )}
+          </>
+        }
+      />
     </div>
   );
 }

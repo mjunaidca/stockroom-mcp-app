@@ -13,6 +13,11 @@
    dark-mode laptop got light text on a light page. Found in the local
    preview, prompt 5 (DISCUSSION.md). */
 @import "tailwindcss";
+/* Step 19: each widget is built with its own folder as the root, and
+   Tailwind only looks for class names under that root. The shared parts live
+   in widgets/shared/parts, so name the whole widgets folder as a source, or
+   their classes (grid, sr-only, ...) never make it into the page. */
+@source "../";
 
 :root {
   --fb-background: #ffffff;
