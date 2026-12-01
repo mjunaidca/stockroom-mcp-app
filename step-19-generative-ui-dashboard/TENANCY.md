@@ -109,6 +109,6 @@ The live test found one real bug the automated suite could not: the company pick
 
 ## Step 19: the dashboard
 
-- `show_dashboard` takes no company or user: its panels name data **sources** from a fixed list, and the server fills them inside one `forTenant` read transaction for the verified caller (row-level security on top; Indus's panels come from Indus's own database through the router).
+- `show_sales_dashboard` takes no company or user: its panels name data **sources** from a fixed list, and the server fills them inside one `forTenant` read transaction for the verified caller (row-level security on top; Indus's panels come from Indus's own database through the router).
 - `my_draft` reads the caller's own Durable Object (`org:<orgId>:user:<userId>`), `my_import` the caller's own imports, `latest_report` follows `get_report_status`'s viewer rules.
 - The drill-down (`get_dashboard_panel`, app-only) filters by an email or SKU the screen sends; the query still runs under the caller's company, so another company's email returns no rows. Tested in `test/dashboard.test.ts` (shared and dedicated tier, stranger company).

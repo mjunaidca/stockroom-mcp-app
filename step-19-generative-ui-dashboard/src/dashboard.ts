@@ -1,4 +1,4 @@
-// Step 19: the data behind show_dashboard (generative UI, approved parts).
+// Step 19: the data behind show_sales_dashboard (generative UI, approved parts).
 //
 // The model sends a spec: which PART (kpi, chart, table, report) shows which
 // SOURCE (a name from the list below). This file turns each source into a

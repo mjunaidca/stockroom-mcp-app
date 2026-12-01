@@ -68,7 +68,7 @@ describe("the shared monthly-sales-review skill", () => {
     const tools = new Set(((await rpc<{ tools: { name: string }[] }>("tools/list")).result?.tools ?? []).map((t) => t.name));
     // Every `snake_case_name` in backticks that is not a parameter value.
     const named = new Set([...(reviewSkill + reviewWidgets).matchAll(/`([a-z]+(?:_[a-z]+)+)`/g)].map((m) => m[1]!));
-    // Step 19: dashboard source names (show_dashboard panels) are values too.
+    // Step 19: dashboard source names (show_sales_dashboard panels) are values too.
     const values = new Set(["lapsed_customers", "unsold_products", "group_by", ...SOURCE_NAMES]);
     const toolNames = [...named].filter((n) => !values.has(n));
     expect(toolNames.length).toBeGreaterThan(4);

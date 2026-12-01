@@ -1,4 +1,4 @@
-// The contract between show_dashboard (the server) and the dashboard widget
+// The contract between show_sales_dashboard (the server) and the dashboard widget
 // (Step 19). The server builds these panels from its own SQL; the widget only
 // draws them. Shared as types only, so the Worker and the browser agree on
 // the shape without sharing any code.
@@ -7,7 +7,7 @@
 // name; every value below is filled in by the server for the caller's company.
 
 // The catalog. "form" is in the library too (prepare_order's order form), but
-// a dashboard never shows one: show_dashboard only reads.
+// a dashboard never shows one: show_sales_dashboard only reads.
 export const DASHBOARD_PARTS = ["kpi", "chart", "table", "report"] as const;
 export type DashboardPart = (typeof DASHBOARD_PARTS)[number];
 

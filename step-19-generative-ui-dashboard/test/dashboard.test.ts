@@ -1,4 +1,4 @@
-// Step 19: show_dashboard (approved parts) and its drill-down.
+// Step 19: show_sales_dashboard (approved parts) and its drill-down.
 // The rules under test: every number comes from our SQL and agrees with the
 // other tools; a part that doesn't fit its source is refused; the drill-down
 // is app-only; and nothing on a dashboard crosses companies, on either tier.
@@ -22,7 +22,7 @@ let indus: TestUser; // dedicated tier (its own database), demo data + one extra
 const YEAR = { from: "2025-12-01", to: "2026-11-30" };
 
 const dashboard = async (as: TestUser, args: Record<string, unknown>) => {
-  const result = (await callTool("show_dashboard", { title: "Test", ...YEAR, ...args }, as)).result as ToolResult;
+  const result = (await callTool("show_sales_dashboard", { title: "Test", ...YEAR, ...args }, as)).result as ToolResult;
   return { result, d: result.structuredContent as unknown as Dashboard };
 };
 const totals = (d: Dashboard) => (d.panels[0] as Kpi).items;
@@ -68,7 +68,7 @@ describe("periods and the projection (no database)", () => {
   });
 });
 
-describe("show_dashboard", () => {
+describe("show_sales_dashboard", () => {
   it("fills the panels in the order asked, from the same queries as get_sales_summary", async () => {
     const { result, d } = await dashboard(alpha, { panels: [{ source: "sales_totals" }, { source: "revenue_by_month" }, { source: "top_customers", limit: 3 }] });
     expect(result.isError).toBeFalsy();
@@ -110,10 +110,10 @@ describe("show_dashboard", () => {
   });
 
   it("takes no company or user from input, and at most six panels", async () => {
-    const extra = await rpc("tools/call", { name: "show_dashboard", arguments: { title: "X", panels: Array(7).fill({ source: "sales_totals" }) } }, alpha);
+    const extra = await rpc("tools/call", { name: "show_sales_dashboard", arguments: { title: "X", panels: Array(7).fill({ source: "sales_totals" }) } }, alpha);
     expect(JSON.stringify(extra)).toMatch(/6|too_big|isError/);
     const list = await rpc<{ tools: { name: string; inputSchema: { properties: Record<string, unknown> } }[] }>("tools/list", {}, alpha);
-    const props = Object.keys(list.result!.tools.find((t) => t.name === "show_dashboard")!.inputSchema.properties);
+    const props = Object.keys(list.result!.tools.find((t) => t.name === "show_sales_dashboard")!.inputSchema.properties);
     expect(props).toEqual(["title", "from", "to", "compare", "panels"]);
   });
 
@@ -163,7 +163,7 @@ describe("get_dashboard_panel (the drill-down)", () => {
   it("is offered to the screen only, not the model", async () => {
     const list = await rpc<{ tools: { name: string; _meta?: { ui?: { visibility?: string[] } } }[] }>("tools/list", {}, alpha);
     expect(list.result!.tools.find((t) => t.name === "get_dashboard_panel")?._meta?.ui?.visibility).toEqual(["app"]);
-    expect(list.result!.tools.find((t) => t.name === "show_dashboard")?._meta?.ui?.visibility).toBeUndefined();
+    expect(list.result!.tools.find((t) => t.name === "show_sales_dashboard")?._meta?.ui?.visibility).toBeUndefined();
   });
 
   it("opens one month's orders, and wants exactly one filter", async () => {

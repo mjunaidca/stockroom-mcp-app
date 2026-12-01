@@ -1,4 +1,7 @@
-// Step 19: generative UI. show_dashboard lets the MODEL design the screen
+// Step 19: generative UI. show_sales_dashboard (first named show_dashboard:
+// renamed after the live test, because claude.ai SEARCHES a connector's tools
+// and loads only the matches, so the name and first words are search keys;
+// "how did we do last quarter" found get_sales_summary, not show_dashboard) lets the MODEL design the screen
 // from approved parts (book lesson 20.10): it picks parts and data sources by
 // name, the server fills them with the caller's company's data in one
 // transaction, and the dashboard widget draws only catalog parts.
@@ -42,11 +45,12 @@ const loosePanel = z.looseObject({ id: z.string(), part: z.string(), title: z.st
 export function registerDashboardTools(server: McpServer, tenant: TenantContext): void {
   registerAppTool(
     server,
-    "show_dashboard",
+    "show_sales_dashboard",
     {
       title: "Show a sales dashboard",
       description:
-        "Builds a dashboard screen for the user's company from approved parts: you choose up to 6 panels, each a data source drawn as a kpi (headline figures), chart, table or report, and the server fills every number from the company's own data. " +
+        "Sales dashboard and overview: how did we do last month, last quarter or this year, how sales are going, where they are heading (forecast, projection), and several sales views on one screen. " +
+        "Builds the screen for the user's company from approved parts: you choose up to 6 panels, each a data source drawn as a kpi (headline figures), chart, table or report, and the server fills every number from the company's own data. " +
         "Use it when the user wants an overview, a dashboard or 'how did we do' over a period, a forecast or projection, or several views at once (for example totals with a chart and the top customers), " +
         "and to show their own order draft, latest import or year-end report alongside or instead of sales. For one breakdown on its own ('top products in March') get_sales_summary is enough; to see specific orders by customer or product use list_orders. " +
         `Sources (allowed parts, default first): ${sourceList}. ` +
@@ -80,7 +84,7 @@ export function registerDashboardTools(server: McpServer, tenant: TenantContext)
         return { content: [{ type: "text", text: dashboardText(dashboard) }], structuredContent: dashboard };
       } catch (error) {
         if (error instanceof SpecError) return { content: [{ type: "text", text: error.message }], isError: true };
-        return databaseUnavailable("show_dashboard", tenant, error);
+        return databaseUnavailable("show_sales_dashboard", tenant, error);
       }
     },
   );

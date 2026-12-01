@@ -1,4 +1,4 @@
-// Dashboard: the screen show_dashboard draws (Step 19, generative UI).
+// Dashboard: the screen show_sales_dashboard draws (Step 19, generative UI).
 //
 // Approved parts (book lesson 20.10, pick A): the model chose WHICH parts and
 // WHICH data sources; the server ran its own SQL for the caller's company and

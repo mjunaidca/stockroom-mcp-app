@@ -32,7 +32,7 @@ const about: Record<WidgetName, { title: string; description: string }> = {
   dashboard: {
     title: "Sales dashboard",
     description:
-      "A screen the model composes from approved parts (KPI cards, charts, tables, the sales report), each filled with the company's own data by the server. Charts can drill down into the orders behind a bar. Shown by show_dashboard.",
+      "A screen the model composes from approved parts (KPI cards, charts, tables, the sales report), each filled with the company's own data by the server. Charts can drill down into the orders behind a bar. Shown by show_sales_dashboard.",
   },
   "orders-table": {
     title: "Orders table",

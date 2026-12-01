@@ -38,7 +38,7 @@ describe("tools/list", () => {
       "get_company_playbook",
       "get_dashboard_panel",
       "get_company_settings",
-      "show_dashboard",
+      "show_sales_dashboard",
       "get_import_status",
       "get_report_status",
       "get_sales_summary",

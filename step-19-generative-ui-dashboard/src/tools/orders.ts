@@ -88,7 +88,7 @@ export function registerOrderTools(server: McpServer, tenant: TenantContext): vo
       title: "Summarize sales",
       description:
         "Totals for the user's company's sales over a period: number of orders, revenue and average order value, plus revenue broken down by month, by product or by customer (group_by). " +
-        "Use it for ONE breakdown: totals with a trend or a ranking ('chart our sales by month', 'what sold best in March', 'who are our biggest customers'). For an overview, a dashboard or 'how did we do' with several views at once, or a projection, use show_dashboard instead. " +
+        "Use it for ONE breakdown: totals with a trend or a ranking ('chart our sales by month', 'what sold best in March', 'who are our biggest customers'). For an overview, a dashboard or 'how did we do' with several views at once, or a projection, use show_sales_dashboard instead. " +
         "Amounts are in PKR at the prices actually charged. from and to are YYYY-MM-DD, inclusive; leave them out for all time. " +
         "Where the chat can draw screens, the result appears as a chart (monthly columns, or ranked bars for products and customers) with the totals above it, so give the headline and what stands out rather than reading every number.",
       inputSchema: z.object({

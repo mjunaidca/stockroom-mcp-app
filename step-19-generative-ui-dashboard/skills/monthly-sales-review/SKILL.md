@@ -19,7 +19,7 @@ If a `company-playbook` skill from this server is available, load it before you 
 
 ## 3. Get the numbers: one dashboard
 
-Make ONE call, `show_dashboard`, with:
+Make ONE call, `show_sales_dashboard`, with:
 
 - `title`: "<Month YYYY> sales review"
 - `from` = first day of the review month, `to` = last day of the review month, `compare: true` (the server compares with the month before)

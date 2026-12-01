@@ -24,7 +24,11 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-interface Turn { user: string; expect: string[]; avoid?: string[]; args?: Record<string, unknown> }
+// Step 19: `sources` are the dashboard panels a right show_sales_dashboard call must
+// include (any order, more allowed); `widget` is the screen the user should
+// see, for the report (it follows from the tool, so it is not judged).
+// `args` are checked on the other tools' calls, `dashboardArgs` on show_sales_dashboard's.
+interface Turn { user: string; expect: string[]; avoid?: string[]; args?: Record<string, unknown>; dashboardArgs?: Record<string, unknown>; sources?: string[]; widget?: string }
 interface Case { id: string; who: string; turns: Turn[] }
 interface Call { tool: string; input: Record<string, unknown> }
 interface TurnResult { calls: Call[]; pass: boolean; why: string; reply: string }
@@ -128,14 +132,31 @@ function argMatches(expected: unknown, actual: unknown): boolean {
   return JSON.stringify(expected) === JSON.stringify(actual);
 }
 
+// The sources a show_sales_dashboard call asked for, in order.
+function panelSources(c: Call): string[] {
+  const panels = c.input.panels;
+  return Array.isArray(panels) ? panels.map((p) => String((p as { source?: unknown }).source)) : [];
+}
+// How a call reads in the report: dashboards show their panels.
+const callLabel = (c: Call) => (c.tool === "show_sales_dashboard" ? `show_sales_dashboard[${panelSources(c).join(",")}]` : c.tool);
+
 function judge(turn: Turn, calls: Call[]): { pass: boolean; why: string } {
   const avoided = calls.find((c) => turn.avoid?.includes(c.tool));
   if (avoided) return { pass: false, why: `called ${avoided.tool}, which this request should not use` };
   const right = calls.filter((c) => turn.expect.includes(c.tool));
   if (!right.length) return { pass: false, why: calls.length ? `expected ${turn.expect.join(" or ")}` : "called no tool" };
-  if (turn.args) {
-    const ok = right.some((c) => Object.entries(turn.args!).every(([k, v]) => argMatches(v, c.input[k])));
-    if (!ok) return { pass: false, why: `right tool, wrong arguments (wanted ${JSON.stringify(turn.args)})` };
+  const has = (c: Call, want: Record<string, unknown>) => Object.entries(want).every(([k, v]) => argMatches(v, c.input[k]));
+  // Step 19: a turn may accept a dashboard OR another tool. Each kind of call
+  // is judged by its own rules, and one right call of either kind is enough.
+  const others = right.filter((c) => c.tool !== "show_sales_dashboard");
+  const dashboards = right.filter((c) => c.tool === "show_sales_dashboard");
+  const otherOk = others.some((c) => !turn.args || has(c, turn.args));
+  const dashOk = dashboards.some((c) => (!turn.dashboardArgs || has(c, turn.dashboardArgs)) && (!turn.sources || turn.sources.every((s) => panelSources(c).includes(s))));
+  if (!otherOk && !dashOk) {
+    if (dashboards.length && !others.length) {
+      return { pass: false, why: `dashboard not as asked (wanted ${JSON.stringify({ ...turn.dashboardArgs, sources: turn.sources })}; it showed ${dashboards.map((c) => panelSources(c).join(", ")).join(" / ")})` };
+    }
+    return { pass: false, why: `right tool, wrong arguments (wanted ${JSON.stringify(turn.args)})` };
   }
   return { pass: true, why: "" };
 }
@@ -194,7 +215,7 @@ for (const c of selected) {
   if (good === RUNS || good === 0) consistent++;
   // What was called in each turn of each run, and why a turn failed.
   const detail = r.runs
-    .map((turns, i) => `run ${i + 1}: ` + turns.map((t, j) => `${j + 1}) ${t.calls.map((x) => x.tool).join(" → ") || "none"}${t.pass ? "" : ` ✗ ${t.why}. It said: "${oneLine(t.reply)}"`}`).join("; "))
+    .map((turns, i) => `run ${i + 1}: ` + turns.map((t, j) => `${j + 1}) ${t.calls.map(callLabel).join(" → ") || "none"}${t.pass ? "" : ` ✗ ${t.why}. It said: "${oneLine(t.reply)}"`}`).join("; "))
     .join("<br>");
   rows.push(`| ${c.id} | ${c.who} | ${good}/${RUNS} | ${verdict} | ${detail} |`);
 }
