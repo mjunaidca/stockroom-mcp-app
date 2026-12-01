@@ -1,0 +1,16 @@
+# Step 16: security headers for the sign-in, company picker and consent pages
+# (Cloudflare static assets apply this file to every page it serves).
+# - frame-ancestors 'none' / X-Frame-Options DENY: no other site may show
+#   these pages inside a frame, so nobody can trick a user into clicking
+#   "Allow" on a consent page hidden under their own page (clickjacking).
+#   The MCP security best practices make this a MUST for consent pages.
+# - nosniff: the browser uses the content type we send, never a guess.
+# - no-referrer: the OAuth query string (client, redirect, state) never
+#   leaks to another site in a Referer header.
+# - HSTS: browsers only ever reach these pages over HTTPS.
+/*
+  Content-Security-Policy: frame-ancestors 'none'; object-src 'none'; base-uri 'self'
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Strict-Transport-Security: max-age=31536000; includeSubDomains

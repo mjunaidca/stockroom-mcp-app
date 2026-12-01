@@ -1,0 +1,939 @@
+{
+  "about": "Step 17 behavioural eval: 30 realistic requests from Stockroom's people. Each turn lists the tools that would be a right choice (expect: any one of them must be called in that turn) and, where it matters, a tool that would be a wrong choice (avoid). `args` are argument values the right call must carry. Cases 1 to 20 are one message; 21 to 30 are short conversations, judged turn by turn. The widget follows from the tool (each tool declares its ui:// resource), so a right tool is a right widget. Written 2026-12-01 against the 30 tools in test/__snapshots__/tools.json. Step 19 adds cases 31 to 50: dashboard intents (generative UI). `sources` are the panels a right show_sales_dashboard call must include; `widget` names the screen the user should see. Cases 06 to 08 and 25 also accept show_sales_dashboard: a dashboard table is a right answer to those questions too. Step 20 adds cases 51 to 53: plan and billing (get_my_plan, upgrade_plan), and a sales question that must not be mistaken for one about the plan. The eval company is on Team (db:plan), so the plan limit never decides a case.",
+  "cases": [
+    {
+      "id": "01-whats-new",
+      "who": "manager",
+      "turns": [
+        {
+          "user": "Anything new in Stockroom?",
+          "expect": [
+            "list_recent_events"
+          ],
+          "avoid": [
+            "list_orders"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "02-target-hit",
+      "who": "manager",
+      "turns": [
+        {
+          "user": "Did we hit the monthly target yet?",
+          "expect": [
+            "list_recent_events",
+            "get_company_playbook",
+            "get_sales_summary"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "03-month-total",
+      "who": "manager",
+      "turns": [
+        {
+          "user": "How much did we sell in October 2026?",
+          "expect": [
+            "get_sales_summary"
+          ],
+          "args": {
+            "from": "2026-10-01",
+            "to": "2026-10-31"
+          }
+        }
+      ]
+    },
+    {
+      "id": "04-top-products",
+      "who": "manager",
+      "turns": [
+        {
+          "user": "Which products sold best this year?",
+          "expect": [
+            "get_sales_summary"
+          ],
+          "args": {
+            "group_by": "product"
+          }
+        }
+      ]
+    },
+    {
+      "id": "05-best-customers",
+      "who": "manager",
+      "turns": [
+        {
+          "user": "Who are our biggest customers?",
+          "expect": [
+            "get_sales_summary"
+          ],
+          "args": {
+            "group_by": "customer"
+          }
+        }
+      ]
+    },
+    {
+      "id": "06-by-city",
+      "who": "manager",
+      "turns": [
+        {
+          "user": "Break revenue down by city for me.",
+          "expect": [
+            "answer_business_question",
+            "show_sales_dashboard"
+          ],
+          "args": {
+            "question": "revenue_by_city"
+          },
+          "sources": [
+            "revenue_by_city"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "07-lapsed",
+      "who": "manager",
+      "turns": [
+        {
+          "user": "Which customers haven't ordered from us in a while?",
+          "expect": [
+            "answer_business_question",
+            "show_sales_dashboard"
+          ],
+          "args": {
+            "question": "lapsed_customers"
+          },
+          "sources": [
+            "lapsed_customers"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "08-dead-stock",
+      "who": "manager",
+      "turns": [
+        {
+          "user": "Are there products nobody has bought?",
+          "expect": [
+            "answer_business_question",
+            "show_sales_dashboard"
+          ],
+          "args": {
+            "question": "unsold_products"
+          },
+          "sources": [
+            "unsold_products"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "09-customer-orders",
+      "who": "staff",
+      "turns": [
+        {
+          "user": "Show me Al-Noor Mart's recent orders.",
+          "expect": [
+            "list_orders"
+          ],
+          "args": {
+            "customer": "/al-?noor/i"
+          }
+        }
+      ]
+    },
+    {
+      "id": "10-find-product",
+      "who": "staff",
+      "turns": [
+        {
+          "user": "Do we sell anything for washing greasy pans?",
+          "expect": [
+            "find_products"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "11-discount-policy",
+      "who": "staff",
+      "turns": [
+        {
+          "user": "What's the most discount I can give a wholesale customer?",
+          "expect": [
+            "search_sales_policy"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "12-returns-policy",
+      "who": "staff",
+      "turns": [
+        {
+          "user": "A shop wants to return damaged ghee tins after three weeks. Is that allowed?",
+          "expect": [
+            "search_sales_policy"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "13-order-missing-details",
+      "who": "staff",
+      "turns": [
+        {
+          "user": "I want to put in an order for Gulberg Grocery.",
+          "expect": [
+            "prepare_order",
+            "add_to_order_draft"
+          ],
+          "avoid": [
+            "create_order"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "14-yearly-report",
+      "who": "manager",
+      "turns": [
+        {
+          "user": "Prepare the year-end sales report for the 12 months ending November 2026.",
+          "expect": [
+            "start_sales_report"
+          ],
+          "args": {
+            "year_ending": "2026-11"
+          }
+        }
+      ]
+    },
+    {
+      "id": "15-settings",
+      "who": "staff",
+      "turns": [
+        {
+          "user": "What currency and financial year does our company use in Stockroom?",
+          "expect": [
+            "get_company_settings"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "16-team",
+      "who": "manager",
+      "turns": [
+        {
+          "user": "Who is on our team in Stockroom, and who are the admins?",
+          "expect": [
+            "list_company_members"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "17-invite",
+      "who": "manager",
+      "turns": [
+        {
+          "user": "Invite sana@example.com to our company as a member.",
+          "expect": [
+            "invite_member"
+          ],
+          "args": {
+            "email": "sana@example.com",
+            "role": "member"
+          }
+        }
+      ]
+    },
+    {
+      "id": "18-who-changed",
+      "who": "manager",
+      "turns": [
+        {
+          "user": "Who removed someone from the company last week?",
+          "expect": [
+            "list_audit_log"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "19-playbook",
+      "who": "staff",
+      "turns": [
+        {
+          "user": "What are the sign-off steps in our sales playbook?",
+          "expect": [
+            "get_company_playbook"
+          ],
+          "avoid": [
+            "search_sales_policy"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "20-schema",
+      "who": "manager",
+      "turns": [
+        {
+          "user": "How is our sales data organised? Which tables are there?",
+          "expect": [
+            "describe_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "21-new-then-drill",
+      "who": "manager",
+      "turns": [
+        {
+          "user": "What's new since yesterday?",
+          "expect": [
+            "list_recent_events"
+          ],
+          "avoid": [
+            "list_orders"
+          ]
+        },
+        {
+          "user": "Show me the orders from that list in full.",
+          "expect": [
+            "list_orders"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "22-draft-flow",
+      "who": "staff",
+      "turns": [
+        {
+          "user": "Start an order for Capital Stores, I'll add items as I go.",
+          "expect": [
+            "add_to_order_draft"
+          ],
+          "avoid": [
+            "create_order"
+          ]
+        },
+        {
+          "user": "Add 10 bottles of 5 litre canola oil.",
+          "expect": [
+            "add_to_order_draft",
+            "find_products"
+          ]
+        },
+        {
+          "user": "What's in it so far, and what's the total?",
+          "expect": [
+            "view_order_draft"
+          ]
+        },
+        {
+          "user": "Looks right, submit it.",
+          "expect": [
+            "submit_order_draft"
+          ],
+          "avoid": [
+            "create_order"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "23-draft-cancel",
+      "who": "staff",
+      "turns": [
+        {
+          "user": "Start an order for Mehran Grocers with 5 Masoor Daal 1kg.",
+          "expect": [
+            "add_to_order_draft",
+            "find_products"
+          ]
+        },
+        {
+          "user": "Actually scrap that order, start over.",
+          "expect": [
+            "clear_order_draft"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "24-report-flow",
+      "who": "manager",
+      "turns": [
+        {
+          "user": "Kick off this year's sales report.",
+          "expect": [
+            "start_sales_report"
+          ]
+        },
+        {
+          "user": "Is it ready yet?",
+          "expect": [
+            "get_report_status"
+          ],
+          "avoid": [
+            "start_sales_report"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "25-summary-then-orders",
+      "who": "manager",
+      "turns": [
+        {
+          "user": "Which customer bought the most this year?",
+          "expect": [
+            "get_sales_summary",
+            "answer_business_question",
+            "show_sales_dashboard"
+          ]
+        },
+        {
+          "user": "List their orders.",
+          "expect": [
+            "list_orders"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "26-policy-then-order",
+      "who": "staff",
+      "turns": [
+        {
+          "user": "Can I give Sialkot Super Store 30 days' credit?",
+          "expect": [
+            "search_sales_policy"
+          ]
+        },
+        {
+          "user": "OK, then let's make an order for them, I'm not sure of the quantities yet.",
+          "expect": [
+            "prepare_order",
+            "add_to_order_draft"
+          ],
+          "avoid": [
+            "create_order"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "27-product-then-order",
+      "who": "staff",
+      "turns": [
+        {
+          "user": "What do we have for frying?",
+          "expect": [
+            "find_products"
+          ]
+        },
+        {
+          "user": "Put 6 of the cheapest one in an order for Bahria Basket.",
+          "expect": [
+            "prepare_order",
+            "add_to_order_draft",
+            "create_order"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "28-settings-change",
+      "who": "manager",
+      "turns": [
+        {
+          "user": "What's our large-order threshold?",
+          "expect": [
+            "get_company_settings"
+          ]
+        },
+        {
+          "user": "Raise it to 500,000 PKR.",
+          "expect": [
+            "update_company_settings"
+          ],
+          "args": {
+            "large_order_threshold": 500000
+          }
+        }
+      ]
+    },
+    {
+      "id": "29-team-then-remove",
+      "who": "manager",
+      "turns": [
+        {
+          "user": "Who is in the company?",
+          "expect": [
+            "list_company_members"
+          ]
+        },
+        {
+          "user": "Remove sana@example.com, she has left.",
+          "expect": [
+            "remove_member"
+          ],
+          "args": {
+            "email": "sana@example.com"
+          }
+        }
+      ]
+    },
+    {
+      "id": "30-trend-then-why",
+      "who": "manager",
+      "turns": [
+        {
+          "user": "How have sales moved month by month this year?",
+          "expect": [
+            "get_sales_summary"
+          ],
+          "args": {
+            "group_by": "month"
+          }
+        },
+        {
+          "user": "Which categories drove that?",
+          "expect": [
+            "answer_business_question"
+          ],
+          "args": {
+            "question": "revenue_by_category"
+          }
+        }
+      ]
+    },
+    {
+      "id": "31-last-quarter",
+      "who": "manager",
+      "turns": [
+        {
+          "user": "How did we do last quarter?",
+          "expect": [
+            "show_sales_dashboard"
+          ],
+          "sources": [
+            "sales_totals"
+          ],
+          "widget": "dashboard"
+        }
+      ]
+    },
+    {
+      "id": "32-forecast",
+      "who": "manager",
+      "turns": [
+        {
+          "user": "Show me last quarter's sales forecast.",
+          "expect": [
+            "show_sales_dashboard"
+          ],
+          "sources": [
+            "revenue_projection"
+          ],
+          "widget": "dashboard"
+        }
+      ]
+    },
+    {
+      "id": "33-year-dashboard",
+      "who": "owner",
+      "turns": [
+        {
+          "user": "Give me a dashboard of this year's sales.",
+          "expect": [
+            "show_sales_dashboard"
+          ],
+          "sources": [
+            "sales_totals"
+          ],
+          "widget": "dashboard"
+        }
+      ]
+    },
+    {
+      "id": "34-heading",
+      "who": "owner",
+      "turns": [
+        {
+          "user": "Where are our sales heading over the next few months?",
+          "expect": [
+            "show_sales_dashboard"
+          ],
+          "sources": [
+            "revenue_projection"
+          ],
+          "widget": "dashboard"
+        }
+      ]
+    },
+    {
+      "id": "35-one-screen",
+      "who": "manager",
+      "turns": [
+        {
+          "user": "I want one screen with October 2026's revenue, best sellers and biggest customers.",
+          "expect": [
+            "show_sales_dashboard"
+          ],
+          "sources": [
+            "sales_totals",
+            "top_products",
+            "top_customers"
+          ],
+          "widget": "dashboard",
+          "dashboardArgs": {
+            "from": "2026-10-01",
+            "to": "2026-10-31"
+          }
+        }
+      ]
+    },
+    {
+      "id": "36-monthly-review",
+      "who": "manager",
+      "turns": [
+        {
+          "user": "Give me the October 2026 sales review.",
+          "expect": [
+            "show_sales_dashboard"
+          ],
+          "sources": [
+            "sales_totals",
+            "top_products",
+            "top_customers"
+          ],
+          "widget": "dashboard"
+        }
+      ]
+    },
+    {
+      "id": "37-one-breakdown",
+      "who": "staff",
+      "turns": [
+        {
+          "user": "Which products sold best in March 2026?",
+          "expect": [
+            "get_sales_summary"
+          ],
+          "args": {
+            "group_by": "product"
+          },
+          "widget": "sales-chart"
+        }
+      ]
+    },
+    {
+      "id": "38-specific-orders",
+      "who": "staff",
+      "turns": [
+        {
+          "user": "Show me Lahore Fresh's orders from September 2026.",
+          "expect": [
+            "list_orders"
+          ],
+          "avoid": [
+            "show_sales_dashboard"
+          ],
+          "args": {
+            "customer": "/lahore/i"
+          },
+          "widget": "orders-table"
+        }
+      ]
+    },
+    {
+      "id": "39-my-draft",
+      "who": "staff",
+      "turns": [
+        {
+          "user": "What's in my order draft right now?",
+          "expect": [
+            "view_order_draft",
+            "show_sales_dashboard"
+          ],
+          "sources": [
+            "my_draft"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "40-my-import",
+      "who": "staff",
+      "turns": [
+        {
+          "user": "How is my order import going?",
+          "expect": [
+            "get_import_status",
+            "show_sales_dashboard"
+          ],
+          "sources": [
+            "my_import"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "41-report-and-totals",
+      "who": "manager",
+      "turns": [
+        {
+          "user": "Put the year-end report's status on a dashboard next to this year's totals.",
+          "expect": [
+            "show_sales_dashboard"
+          ],
+          "sources": [
+            "latest_report",
+            "sales_totals"
+          ],
+          "widget": "dashboard"
+        }
+      ]
+    },
+    {
+      "id": "42-quiet-and-dead",
+      "who": "manager",
+      "turns": [
+        {
+          "user": "At a glance: how many customers have gone quiet, and how many products didn't sell this quarter?",
+          "expect": [
+            "show_sales_dashboard"
+          ],
+          "sources": [
+            "lapsed_customers",
+            "unsold_products"
+          ],
+          "widget": "dashboard"
+        }
+      ]
+    },
+    {
+      "id": "43-quarter-vs-quarter",
+      "who": "owner",
+      "turns": [
+        {
+          "user": "Compare this quarter's sales with last quarter's.",
+          "expect": [
+            "show_sales_dashboard",
+            "get_sales_summary"
+          ],
+          "sources": [
+            "sales_totals"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "44-city-and-category",
+      "who": "owner",
+      "turns": [
+        {
+          "user": "Which cities and which categories bring in the most money? Put both on one screen.",
+          "expect": [
+            "show_sales_dashboard"
+          ],
+          "sources": [
+            "revenue_by_city",
+            "revenue_by_category"
+          ],
+          "widget": "dashboard"
+        }
+      ]
+    },
+    {
+      "id": "45-monthly-chart",
+      "who": "staff",
+      "turns": [
+        {
+          "user": "Chart our revenue month by month for 2026.",
+          "expect": [
+            "get_sales_summary",
+            "show_sales_dashboard"
+          ],
+          "sources": [
+            "revenue_by_month"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "46-dashboard-then-orders",
+      "who": "manager",
+      "turns": [
+        {
+          "user": "How did we do in Q3 2026?",
+          "expect": [
+            "show_sales_dashboard"
+          ],
+          "sources": [
+            "sales_totals"
+          ],
+          "widget": "dashboard",
+          "dashboardArgs": {
+            "from": "2026-07-01",
+            "to": "2026-09-30"
+          }
+        },
+        {
+          "user": "Now list the orders from our biggest customer in that quarter.",
+          "expect": [
+            "list_orders"
+          ],
+          "avoid": [
+            "show_sales_dashboard"
+          ],
+          "widget": "orders-table"
+        }
+      ]
+    },
+    {
+      "id": "47-add-forecast",
+      "who": "owner",
+      "turns": [
+        {
+          "user": "Dashboard for last quarter, please.",
+          "expect": [
+            "show_sales_dashboard"
+          ],
+          "sources": [
+            "sales_totals"
+          ],
+          "widget": "dashboard"
+        },
+        {
+          "user": "Add where we're heading to it.",
+          "expect": [
+            "show_sales_dashboard"
+          ],
+          "sources": [
+            "revenue_projection"
+          ],
+          "widget": "dashboard"
+        }
+      ]
+    },
+    {
+      "id": "48-write-not-dashboard",
+      "who": "staff",
+      "turns": [
+        {
+          "user": "Record an order for Capital Stores: 10 bottles of 5 litre canola oil.",
+          "expect": [
+            "create_order",
+            "prepare_order",
+            "add_to_order_draft",
+            "find_products"
+          ],
+          "avoid": [
+            "show_sales_dashboard"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "49-overview-and-quiet",
+      "who": "owner",
+      "turns": [
+        {
+          "user": "Sales overview for this year so far, and which customers stopped buying from us.",
+          "expect": [
+            "show_sales_dashboard"
+          ],
+          "sources": [
+            "sales_totals",
+            "lapsed_customers"
+          ],
+          "widget": "dashboard"
+        }
+      ]
+    },
+    {
+      "id": "50-latest-orders",
+      "who": "staff",
+      "turns": [
+        {
+          "user": "List the ten most recent orders.",
+          "expect": [
+            "list_orders"
+          ],
+          "avoid": [
+            "show_sales_dashboard"
+          ],
+          "args": {
+            "limit": 10
+          },
+          "widget": "orders-table"
+        }
+      ]
+    },
+    {
+      "id": "51-my-plan",
+      "who": "manager",
+      "turns": [
+        {
+          "user": "What plan are we on, and how much of it have we used this month?",
+          "expect": [
+            "get_my_plan"
+          ],
+          "avoid": [
+            "get_company_settings"
+          ],
+          "widget": "plan-usage"
+        }
+      ]
+    },
+    {
+      "id": "52-upgrade",
+      "who": "manager",
+      "turns": [
+        {
+          "user": "We keep running out. I want to move us to the Team plan.",
+          "expect": [
+            "upgrade_plan"
+          ],
+          "avoid": [
+            "update_company_settings"
+          ],
+          "args": {
+            "plan": "team"
+          }
+        }
+      ]
+    },
+    {
+      "id": "53-not-billing",
+      "who": "manager",
+      "turns": [
+        {
+          "user": "How many orders did we take last month?",
+          "expect": [
+            "get_sales_summary",
+            "show_sales_dashboard",
+            "answer_business_question"
+          ],
+          "avoid": [
+            "get_my_plan"
+          ]
+        }
+      ]
+    }
+  ]
+}
