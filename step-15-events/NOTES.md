@@ -6,13 +6,14 @@ From step 13 to step 20 every step deploys to this one stable Worker.
 
 ## In my words
 
-**Done when:**
+**Done when:** a client that suport events can use officlal evets xtension to use events
 
 **What I learned:**
 
--
--
--
+- In my words now stockroom macp support event drivn workflows with different delivrry mechanims like webhooks, subscriptions, api calls
+- events extension
+- how to design them
+- fallbacks
 
 ## Local setup
 
@@ -31,10 +32,10 @@ From step 13 to step 20 every step deploys to this one stable Worker.
 - Prompt 6 (fallback and tests), 2026-12-01: `list_recent_events` (read-only, newest first, each event with its `next_action`; logs which extensions the client declared). `test/events-isolation.test.ts` (9): shared tier, another company's cursors, the Indus dedicated database, webhooks, a removed subscriber, cross-company unsubscribe, the queue running messages twice, one ID everywhere, two orders crossing the target together. 309 tests pass, typecheck clean, retrieval eval passes.
 - Deploy, 2026-12-01 02:45 UTC: Neon migration 0014 applied to both databases (direct hosts). **Not deployed yet:** Wrangler's login on this Mac has expired ("auth token has expired and could not be refreshed, and the environment is non-interactive"), so the two queues could not be created and the Worker could not be deployed. See "To finish" below.
 
-## To finish (needs Muhammad, about 5 minutes)
+- Deployed, 2026-12-01 05:27 UTC, after Muhammad's `wrangler login`: queues `stockroom-mcp-events` and `stockroom-mcp-events-dlq` created, `stockroom-mcp` version be1d9ffb with consumers for both. `/mcp` answers 401 without a token on `stockroom-mcp` and steps 07 to 12.
+- Codex review (review only): 7 findings, 6 fixed, 1 deferred to step 17; table in DISCUSSION.md. 312 tests pass.
 
-1. In a terminal, run `npx wrangler login` (from `step-15-events/`) and approve it in the browser.
-2. Then tell me "deploy". I will create the queues `stockroom-mcp-events` and `stockroom-mcp-events-dlq`, run `npm run deploy` to `stockroom-mcp`, and check that steps 07 to 12 still answer.
+- Live test in Claude (Alpha), 2026-12-01 06:35 UTC: **PASS.** First try showed an empty feed: no order had been recorded since the deploy (Claude opened the order form and asked before changing the target), confirmed by reading the live database. Second try: target set to 20,000, order SO-1177 for Al-Noor Mart (10 x OIL-CAN-5, 26,900 PKR), then `list_recent_events` returned `order.created` (next: `list_orders`) and `sales.threshold_reached` for 2026-12 (next: `start_sales_report`). Screenshot `claude.png`. Claude only sees events through the fallback tool (no Events support); the `clientExtensions` log line could not be read this time because Wrangler's login expired again before `wrangler tail` started.
 
 ## Test plan (live)
 
