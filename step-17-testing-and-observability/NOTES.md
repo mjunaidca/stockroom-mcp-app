@@ -21,7 +21,7 @@ From step 13 to step 20 every step deploys to this one stable Worker.
 
 - Prompt 1 (copy), 2026-12-01: copied step 16 at tag `step-16-done` (c62e466) with `git archive`, skipping README, NOTES, DISCUSSION, BOOTCAMP-FEEDBACK, the screenshots, env files, `node_modules`, `.wrangler`, `dist`. Kept SECURITY.md and TENANCY.md (living documents). The README's new Worker (`learn-mcp-step-17`) and new Neon branch are superseded by the standing decision that steps 13 to 20 deploy to `stockroom-mcp` and share its D1, queues, Workflow and Neon databases (migrations stay additive; latest is 0016 on both). Renamed only the local database names (`step16` to `step17`) and the package description. `compatibility_date` stays `2026-11-30`. CI: `.github/workflows/step-17.yml` (also fixes step 16's watch path, which named `step-15.yml`). Typecheck clean, 361 tests pass, `npm run eval:retrieval` passes.
 
-## Carried over from step 16
+## Backlog (carried over from step 16, not step 17 work)
 
 - `prepare_order` and the order form have no delivery-note field (the injected note is only proven in tests).
 - Consent-page tick boxes for the three scopes.

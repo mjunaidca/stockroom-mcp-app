@@ -29,3 +29,32 @@ Mostly from the prompts: 23 of 30 names are written in step READMEs 04 to 15. Ou
 **Decision: the tool redesign moves to step 21; step 17 measures.** (Muhammad, 2026-12-01)
 Muhammad: maybe the redesign belongs to step 21, and here we do testing and observability.
 Agreed. Step 17 builds the behavioural eval (single prompts and multi-turn scenarios), records today's baseline with the failures named, and allows description-only fixes (no renames, so steps 05 to 16 keep their graded names; README prompt 4 already asks for description changes). Step 21 designs Stockroom Inventory's tools intent-first and uses this eval harness from day one, with step 17's baseline as the "before" evidence. Cost accepted: the overlapping tools stay live until step 20.
+
+## The step's choices (2026-12-01)
+
+Muhammad's picks: 1 (b) evals by hand before each deploy, plus a manual Actions button, and run them with Claude Code headless (`claude -p`) on his subscription instead of the API; 2 Sonnet 5.5 only; 3 (b) three runs per case, pass at 2 of 3, report consistency; 4 (b) a few read-only prompts through the real connector, and asked for a staging deployment; 5 (a) Cloudflare logs and traces only; 6 (a) IDs, tool, duration, outcome, error type, argument names, never values or personal data; 7 the split (noisy test errors and the failed-send sweep here; retention job, DNS check, consent tick boxes, delivery-note field in step 18).
+
+Claude on headless: checked `claude --help` (2.1.333): `--tools ""` removes the built-in tools, `--strict-mcp-config` with `--mcp-config` attaches only our server, `--system-prompt` replaces the coding prompt, `--output-format stream-json` shows every tool call in order, so multi-turn behaviour is visible. It is a real MCP client (it lists and calls tools itself), so it is closer to claude.ai than a hand-written loop. Costs: counts against the subscription's usage limits; still not claude.ai's own system prompt.
+
+## Where step 17 ends and step 18 begins (2026-12-01)
+
+Muhammad: it felt like we were doing step 17 and step 18 work together; define what belongs to 18, and decide choice 4.
+Checked step 18's README: it owns dev/staging/production environments, custom domain, per-environment secrets and Neon branches, CI that gates deploys, releases and rollbacks, and the cross-client test plan.
+Rule: **step 17 proves and sees the server as it is; step 18 changes how it is shipped.**
+- Step 17: tests (gap audit, noisy errors), the behavioural eval and its baseline (Claude Code headless, local), a short read-only connector check, structured logs, spans, traces, metrics, OBSERVABILITY.md, CI that runs tests on push, deploy to `stockroom-mcp` as every step does.
+- Step 18: staging, environments, promotion, CI deploy gate (the eval becomes a release gate there), rollbacks.
+- Choice 4 decided: (b), the connector check runs through a temporary Cloudflare tunnel to the local server; staging is step 18.
+- Correction to choice 7: the failed-send sweep is a fix, not observation. Step 17 adds the log and the query that reveal a failed send; the automatic re-send goes to the backlog with the other carry-overs (audit retention, DNS check, consent tick boxes, delivery-note field), which fit no step's core and are picked up where a step needs them.
+
+**Correction: choice 4 dropped.** (Muhammad asked: does step 17 expect evals in GitHub CI, or local evals before commit?)
+The README: CI runs the **tests** on every push (prompt 6); the eval is a script run by hand (prompt 4), and the checklist asks for "results from the automated run and from the manual pass". The README used the Claude API connector only as its way to automate the run. Claude Code headless already is our automated run, so a separate connector check through a tunnel added cost and nothing new. Removed. Evals run locally before a deploy that changes tool wording, not on every commit.
+
+## After prompt 2: teach-back
+
+**Q1. Why is a deliberate false alarm on a reworded tool useful?**
+Muhammad: if it fires due to a model change or anything, we are the first to know that a false condition can now get hit.
+Claude: half right. It is about being first to know, but it fires only when *our* wording changes, never when a model changes (the eval and the manual pass catch that). The point: no test can judge whether the model still picks the right tool, so the alarm hands that judgement to a person and says "run the eval before this ships".
+
+**Q2. Why does a coverage target make tests worse than a one-time report?**
+Muhammad: because with models it's an average, not deterministic.
+Claude: that is the right answer to the earlier question (why an eval needs a pass rate). Coverage is about our code, which is deterministic. A target makes the number the goal (Goodhart's law): people write tests that run lines without checking anything, and the percentage rises while the safety doesn't. A one-time report is used to find holes, not to be satisfied.
