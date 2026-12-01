@@ -90,3 +90,27 @@ Claude made these picks while he slept (step 15, prompt 2). The trade-offs were 
 ### Decision: the injection surface (2026-12-01)
 
 **Add a delivery note to orders** (his pick): realistic for a distributor ("deliver after 5 pm, gate 2"), and a real field where outsider-influenced text lands in tool results. The display name (R2) gets the same treatment in prompt 5.
+
+## Prompt 3: tokens and permissions (2026-12-01)
+
+**The problem.** A token said who you are and which company, nothing about what the connected client may do, so every client held every power the person's role allows.
+
+**Decisions (his picks).** (1) Three scopes by power, `stockroom:read`, `stockroom:write`, `stockroom:admin`, over one scope per tool (an unreadable consent page) or per area (only worth it when clients are different apps). (2) Origin allowlist: no Origin, claude.ai, chatgpt.com, our own host, localhost in dev; everything else 403. He gave no reason in words for either.
+
+**What was built.**
+- `src/scopes.ts`: one rule assigns every tool its scope (admin list, else read-only means read, else write), installed before any tool is registered, like the write limit, so a new tool can't be added without one. Extension methods (`events/*`, `tasks/*`) and `resources/read` get theirs from a small table. Listing needs no scope: knowing a tool exists grants nothing (lesson 20.5).
+- The SDK checks the scope **before** the tool runs, so a refused call never spends a write token (tested: 15 refused writes, then a full burst still works).
+- Better Auth already published `scopes_supported` from its scope list, filtering out the sign-in scopes; adding the three was enough.
+- Origin: the Agents handler already rejected unknown Origins, but its default list was only localhost and our own host. Ours runs first, before the token check.
+- `public/_headers`: the consent page and every other page can't be framed.
+
+**Found on the way.** The SDK's scope check only knows tools, resources and prompts; for Tasks and Events methods we override its `resolveScopeChallenge` (marked internal in SDK 2.4.0), and a test fails if that stops working.
+
+**Cost.** Tokens from before this step carry no stockroom scope, so every call answers 403 until each client reconnects once. Chosen over a "no scopes means all scopes" shortcut, which would keep the hole open forever.
+
+**Pattern:** two independent guards (client permission and person permission), and enforcement in one place that every tool passes through.
+
+### Teach-back on prompt 3 (2026-12-01)
+
+- **Q: a token stolen from Ayesha's read-only reporting app: what can the thief do?** His answer: they can read only data from admin tools. Not quite, it's nearly the opposite. With only `stockroom:read` they can call the read tools (sales, orders, reports, events, policies) of Ayesha's company, and nothing else: no write, and **no admin tool at all**, even a read-only one like `list_company_members`, because admin tools need `stockroom:admin`. Scopes shrink what a stolen token is worth; they don't make it worthless. The company's sales data still leaks, which is why tokens live an hour.
+- **Q: why check the scope before the write limit?** His answer: otherwise a caller who isn't allowed could use up your limits. Right. A refused call that still spent a token would let anyone with a weak token drain Ayesha's write budget, so her real orders get 429: a denial of service through someone else's permission. Cheap refusals first, shared budgets after.

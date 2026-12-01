@@ -1,4 +1,4 @@
-import { McpServer, type McpRequestContext } from "@modelcontextprotocol/server";
+import { localhostAllowedOrigins, McpServer, originValidationResponse, type McpRequestContext } from "@modelcontextprotocol/server";
 import { createMcpHandler } from "agents/mcp/server";
 import { env } from "cloudflare:workers";
 import { requireMcpAuth } from "@better-auth/mcp";
@@ -7,6 +7,7 @@ import { widgets } from "./widgets";
 import { skillsExtension } from "./skills";
 import { auth } from "./auth/auth";
 import { limitWrites } from "./write-limit";
+import { requireToolScopes } from "./scopes";
 import { requestIdFor, resolveTenant, tenantFrom, toAuthInfo, type AccessTokenClaims, type TenantContext } from "./tenant";
 import { consumeImports } from "./import-consumer";
 import { registerTasks } from "./tasks";
@@ -35,6 +36,9 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
   // caller's write limit first (src/write-limit.ts). Must run before any
   // tool is registered.
   limitWrites(server, tenant);
+  // Step 16: every tool, resource read and extension method needs the right
+  // OAuth scope in the token (src/scopes.ts). Also before any tool.
+  requireToolScopes(server);
 
   // Step 10: Skills over MCP. Attached before any request is handled (the
   // SDK requires it), and built for THIS caller, like every tool below.
@@ -78,7 +82,22 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
 // The sales data lives in Neon (reached through env.HYPERDRIVE), never in this module's
 // memory, because each request may be answered by a different copy of the
 // Worker.
-const handler = createMcpHandler(createServer, { route: "/mcp" });
+const handler = createMcpHandler(createServer, { route: "/mcp", allowedOriginHostnames: allowedOrigins() });
+
+// Step 16: which web pages may call /mcp. The MCP transport spec: a request
+// whose Origin header is present and not allowed gets 403, which stops a
+// web page from reaching the server through a DNS-rebinding trick.
+// - No Origin at all is fine: Claude and ChatGPT call from their own
+//   servers, and server-to-server requests send none.
+// - claude.ai and chatgpt.com (their web apps), and this server itself.
+// - localhost only while developing (the MCP Inspector runs in a browser).
+// Checked BEFORE the token, so a page we don't allow learns nothing, not
+// even whether its token would have worked.
+function allowedOrigins(): string[] {
+  const self = new URL(env.BETTER_AUTH_URL).hostname;
+  const local = self === "localhost" || self === "127.0.0.1" ? localhostAllowedOrigins() : [];
+  return ["claude.ai", "chatgpt.com", self, ...local];
+}
 
 // /mcp only answers requests that carry a valid access token from our own
 // auth server: signature (our /jwks keys, read in-process), issuer, expiry,
@@ -135,7 +154,7 @@ export default {
     if (pathname.startsWith("/api/auth/") || pathname.startsWith("/.well-known/")) {
       return auth.handler(request);
     }
-    if (pathname === "/mcp") return protectedMcp(request);
+    if (pathname === "/mcp") return originValidationResponse(request, allowedOrigins()) ?? protectedMcp(request);
     return new Response("Not Found", { status: 404 });
   },
 } satisfies ExportedHandler<Env, ImportMessage | EventMessage>;

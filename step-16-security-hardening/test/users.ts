@@ -38,7 +38,9 @@ export async function tokenFor(
         aud: `${env.BETTER_AUTH_URL}/mcp`,
         sub: userId,
         azp: "https://claude.ai/test-client",
-        scope: "openid offline_access",
+        // Step 16: test users hold every stockroom scope; test/scopes.test.ts
+        // narrows it to prove each refusal.
+        scope: "openid offline_access stockroom:read stockroom:write stockroom:admin",
         [ORG_CLAIM]: orgId,
         ...overrides,
       },

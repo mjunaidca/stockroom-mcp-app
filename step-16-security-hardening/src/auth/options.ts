@@ -7,6 +7,7 @@ import type { BetterAuthOptions } from "better-auth";
 import { jwt, organization } from "better-auth/plugins";
 import { mcp } from "@better-auth/mcp";
 import { cimd } from "@better-auth/cimd";
+import { SCOPES } from "../scopes";
 import { allowedClientMetadataUrl, fetchAllowedClientMetadata } from "./client-allowlist";
 
 // One membership row: the company and the user's role in it.
@@ -169,7 +170,11 @@ export function authOptions({ baseURL, membershipsOf, registerTenant }: AuthSett
         // /mcp looks it up on every request, so a demotion bites at once.
         customAccessTokenClaims: ({ referenceId }) => ({ [ORG_CLAIM]: referenceId }),
         // offline_access lets Claude and ChatGPT get refresh tokens.
-        scopes: ["openid", "profile", "email", "offline_access"],
+        // Step 16: the three stockroom:* scopes say what the CLIENT may do
+        // (src/scopes.ts enforces them on /mcp). They are published in the
+        // protected resource metadata (scopes_supported), so Claude and
+        // ChatGPT ask for them when they connect.
+        scopes: ["openid", "profile", "email", "offline_access", ...Object.values(SCOPES)],
         // Only people sign in here. No client_credentials (machine-only)
         // tokens: neither Claude nor ChatGPT uses them, and every token must
         // belong to a user in a company.
