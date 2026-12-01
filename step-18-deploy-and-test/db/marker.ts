@@ -15,6 +15,11 @@ import { pickTarget } from "./targets.ts";
 const [orgId, name, orderNumber] = process.argv.slice(2).filter((a, i, all) => !a.startsWith("--") && all[i - 1] !== "--db");
 if (!orgId || !name || !orderNumber) throw new Error('usage: npm run db:marker:staging -- <company-id> "<customer name>" SO-<n> [--db indus]');
 const target = pickTarget();
+// Codex review (step 18): only staging (through npm run db:marker:staging,
+// which sets STOCKROOM_ENV and drops any exported database address) or a
+// database on this computer. Never production, whose companies are real.
+const local = ["localhost", "127.0.0.1", "::1"].includes(new URL(target.url).hostname);
+if (process.env.STOCKROOM_ENV !== "staging" && !local) throw new Error("db/marker.ts runs only on staging (npm run db:marker:staging) or a local database.");
 const client = new pg.Client({ connectionString: target.url });
 await client.connect();
 try {

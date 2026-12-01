@@ -77,4 +77,9 @@ Each is one large order dated the day it was planted, so it tops "best customer 
 
 ## Results
 
-_(filled in after each run: date, version, client, lines passed, screenshots)_
+| Date | Where | Version | Client | Lines | Result | Screenshot |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-01 | staging | 867ffd19 (ci 38f7ce0) | claude.ai (Alpha) | 1, 2 | pass: Alpha Distributors (staging), best customer **Alpha Staging Wholesale** (its marker, PKR 4.9M); Claude itself noted it looks like a staging test order | `staging-marker-claude.png` |
+| 2026-12-01 | staging | 867ffd19 (ci 38f7ce0) | ChatGPT (Indus) | 1, 2 | pass: Indus Retail (staging), best customer **Indus Staging Flagship** (its own marker, from Indus's database) | `staging-marker-chatgpt.png` |
+
+Fast path (Muhammad, 2026-12-01): lines 1 and 2 only; the other lines are covered by the automated nets (Part B) and were run in steps 09 to 17.
