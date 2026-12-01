@@ -88,11 +88,33 @@ export async function forTenant<T>(tenant: TenantRoute, access: Access, work: (t
   );
 }
 
-async function runTransaction<T>(tenant: TenantRoute, access: Access, work: (tx: TenantTx) => Promise<T>): Promise<T> {
+// Step 20: the one exception to "every transaction names a company". A
+// Stripe webhook arrives knowing only a Checkout session ID or a Stripe
+// customer ID. This opens a READ ONLY transaction in the SHARED database
+// (where billing lives) that names that key instead of a company; the
+// policies in 0017_billing.sql let it read exactly the one billing row that
+// key names, and nothing else (no company is set, so every other table is
+// empty to it). Used only by src/billing.ts, after Stripe's signature check.
+export type StripeKey = { kind: "session"; id: string } | { kind: "customer"; id: string };
+
+export async function forStripeLookup<T>(key: StripeKey, work: (tx: Pick<TenantTx, "query">) => Promise<T>): Promise<T> {
+  if (!key.id) throw new Error("forStripeLookup needs a key");
+  const setting = key.kind === "session" ? "app.stripe_session" : "app.stripe_customer";
+  return span("neon transaction", { "db.system.name": "postgresql", "db.operation.name": "stripe lookup" }, () =>
+    runTransaction({ orgId: "", tier: "shared", hyperdriveBinding: null }, "read", (tx) => work({ query: tx.query }), { setting, value: key.id }),
+  );
+}
+
+async function runTransaction<T>(
+  tenant: TenantRoute,
+  access: Access,
+  work: (tx: TenantTx) => Promise<T>,
+  lookup?: { setting: "app.stripe_session" | "app.stripe_customer"; value: string },
+): Promise<T> {
   const { orgId } = tenant;
   // An empty company would fail closed anyway (it matches no row), but a
   // caller without a company is a bug upstream, so say so loudly.
-  if (!orgId) throw new Error("forTenant needs a company");
+  if (!orgId && !lookup) throw new Error("forTenant needs a company");
 
   const client = new Client({
     // The tenant router. A dedicated database still gets set_config and
@@ -114,10 +136,18 @@ async function runTransaction<T>(tenant: TenantRoute, access: Access, work: (tx:
     await client.query(access === "read" ? "BEGIN READ ONLY" : "BEGIN");
     // One round trip names the company AND sets the time limit, both for
     // this transaction only. $1 is a bound parameter, never pasted text.
-    await client.query("SELECT set_config('app.tenant_id', $1, true), set_config('statement_timeout', $2, true)", [
-      orgId,
-      String(STATEMENT_TIMEOUT_MS),
-    ]);
+    if (lookup) {
+      // The setting name is one of two fixed strings (typed above), never input.
+      await client.query(`SELECT set_config('${lookup.setting}', $1, true), set_config('statement_timeout', $2, true)`, [
+        lookup.value,
+        String(STATEMENT_TIMEOUT_MS),
+      ]);
+    } else {
+      await client.query("SELECT set_config('app.tenant_id', $1, true), set_config('statement_timeout', $2, true)", [
+        orgId,
+        String(STATEMENT_TIMEOUT_MS),
+      ]);
+    }
     const result = await work({
       orgId,
       query: async <R extends QueryResultRow>(sql: string, params: unknown[] = []) => (await client.query<R>(sql, params)).rows,

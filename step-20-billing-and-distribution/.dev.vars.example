@@ -13,3 +13,8 @@ CONFIRM_KEY=replace-with-48-random-bytes-in-base64
 # Step 16: seals the webhook secrets clients give us (src/webhooks.ts). Its own
 # secret, used for nothing else. Generate: openssl rand -base64 48
 WEBHOOK_SEAL_KEY=replace-with-48-random-bytes-in-base64
+# Step 20: Stripe, TEST MODE ONLY (the server refuses any key not starting
+# sk_test_ or rk_test_). From the Stripe dashboard (Developers, API keys), and
+# for local webhooks the whsec_ secret `stripe listen` prints.
+STRIPE_SECRET_KEY=sk_test_replace-me
+STRIPE_WEBHOOK_SECRET=whsec_replace-me

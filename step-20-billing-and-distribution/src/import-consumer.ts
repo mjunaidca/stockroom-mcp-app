@@ -27,6 +27,7 @@
 import { forTenant, describeDbError, type TenantTx } from "./db";
 import type { ImportMessage, ImportOrder } from "./imports";
 import { currentTenant, logEvent, tenantRoute, type TenantEnvelope } from "./tenant";
+import { companyUsage, overPlanReason } from "./usage";
 
 export const RETRY_BASE_SECONDS = 30;
 
@@ -104,6 +105,10 @@ export async function processEnvelope(body: ImportMessage): Promise<EnvelopeResu
     return "dropped";
   }
 
+  // Step 20: the company's plan, now (a cancellation may have happened
+  // since the file was queued). Only asked when the person still may import.
+  const plan = now.ok && now.ctx.role === "admin" ? await companyUsage(route).withinPlan(route.orgId) : null;
+
   return forTenant(route, "write", async (db) => {
     // 2. The import, seen through this company's row-level security.
     const [job] = await db.query<{ started_by: string; stopped_reason: string | null }>(
@@ -117,11 +122,16 @@ export async function processEnvelope(body: ImportMessage): Promise<EnvelopeResu
     }
 
     const lost = !now.ok ? "is no longer a member of this company" : now.ctx.role !== "admin" ? "is no longer an admin of this company" : null;
-    if (lost || job.stopped_reason) {
-      const reason = job.stopped_reason ?? `Stopped: the person who started this import ${lost}, so the remaining orders were not written. A current admin can import the same file again; orders already saved are skipped.`;
+    const overPlan = plan && !plan.ok ? overPlanReason(plan.usage) : null;
+    if (lost || overPlan || job.stopped_reason) {
+      const reason =
+        job.stopped_reason ??
+        (lost
+          ? `Stopped: the person who started this import ${lost}, so the remaining orders were not written. A current admin can import the same file again; orders already saved are skipped.`
+          : `Stopped: ${overPlan}, so the remaining orders were not written. Import the same file again next month or after upgrading; orders already saved are skipped.`);
       await db.query("UPDATE imports SET stopped_reason = $3 WHERE org_id = $1 AND import_id = $2 AND stopped_reason IS NULL", [db.orgId, body.importId, reason]);
       await recordOutcomes(db, body.importId, body.orders.map((o) => ({ ref: o.ref, outcome: "refused", rows: o.rows, reason })));
-      log("import_envelope_refused", { reason: lost ?? "already_stopped" });
+      log("import_envelope_refused", { reason: lost ? lost : overPlan ? "over_plan" : "already_stopped" });
       return "refused";
     }
 

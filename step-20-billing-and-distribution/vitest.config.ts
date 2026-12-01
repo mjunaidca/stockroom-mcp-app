@@ -31,6 +31,13 @@ export default defineConfig(async () => {
             CONFIRM_KEY: "test-confirm-key-only-for-vitest-0123456789abcdef",
             // Step 16: seals webhook client secrets (src/webhooks.ts).
             WEBHOOK_SEAL_KEY: "test-webhook-seal-key-only-for-vitest-0123456789",
+            // Step 20: Stripe in tests. Never a real key: every Stripe API
+            // call in a test is answered by a fake (test/billing-helpers.ts),
+            // and webhooks are signed with this made-up endpoint secret.
+            STRIPE_SECRET_KEY: "sk_test_only_for_vitest",
+            STRIPE_WEBHOOK_SECRET: "whsec_test_only_for_vitest",
+            STRIPE_PRICE_PRO: "price_test_pro",
+            STRIPE_PRICE_TEAM: "price_test_team",
             TEST_MIGRATIONS: migrations,
             // Step 08: the test embedder (src/embed.ts), so no test calls
             // Workers AI or needs the network.
@@ -56,6 +63,10 @@ export default defineConfig(async () => {
       // The Worker bundles Better Auth, so the first request in a fresh
       // runtime can take a few seconds; 5 s (the default) timed out once.
       testTimeout: 15_000,
+      // Step 20: setup hooks that seed two companies in two databases took
+      // over 10 s once the whole suite ran at once (each new test company
+      // now also gets a plan row).
+      hookTimeout: 30_000,
       // Step 17: `npm run coverage`, a report to find untested code, not a
       // gate (no threshold: a target rewards tests that run lines without
       // checking anything). Istanbul is the provider the Workers integration

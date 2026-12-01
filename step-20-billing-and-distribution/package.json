@@ -36,7 +36,8 @@
     "embed:neon": "node --env-file=.env.neon db/embed.ts",
     "embed:staging": "env -u OWNER_DATABASE_URL -u OWNER_DATABASE_URL_INDUS -u APP_DATABASE_URL -u APP_DATABASE_URL_INDUS STOCKROOM_ENV=staging node --env-file=.env.staging db/embed.ts",
     "eval:retrieval": "node --env-file-if-exists=.env evals/retrieval.ts",
-    "evals": "node evals/run.ts"
+    "evals": "node evals/run.ts",
+    "stripe:setup": "node --env-file=.dev.vars scripts/stripe-setup.ts"
   },
   "dependencies": {
     "@better-auth/cimd": "1.7.28",
@@ -52,6 +53,7 @@
     "radix-ui": "1.8.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "stripe": "23.2.0",
     "zod": "4.6.7"
   },
   "devDependencies": {

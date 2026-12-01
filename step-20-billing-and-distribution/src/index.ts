@@ -28,6 +28,9 @@ import { registerDraftTools } from "./tools/draft";
 import { registerCompanyTools } from "./tools/company";
 import { registerKnowledgeTools } from "./tools/knowledge";
 import { registerDashboardTools } from "./tools/dashboard";
+import { billingRoutes } from "./billing-routes";
+import { meterTools } from "./usage";
+import { registerBillingTools } from "./tools/billing";
 
 // Request scope: the handler calls this factory for EVERY request, so each
 // request gets its own McpServer and nothing leaks from one caller to another.
@@ -55,6 +58,10 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
   // Step 16: every tool, resource read and extension method needs the right
   // OAuth scope in the token (src/scopes.ts). Also before any tool.
   requireToolScopes(server);
+  // Step 20: every tool call is checked against the company's plan and this
+  // month's usage, after the scope check (a refused call costs nothing) and
+  // before the tool runs (src/usage.ts). Before any tool, like the others.
+  meterTools(server, tenant);
   // Step 16: a confirmed action's result says it was confirmed (src/confirm.ts).
   reportConfirmations(server);
 
@@ -92,6 +99,7 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
   registerCompanyTools(server, tenant, confirmations);
   registerKnowledgeTools(server, tenant, confirmations);
   registerDashboardTools(server, tenant);
+  registerBillingTools(server, tenant);
 
   return server;
 }
@@ -169,6 +177,8 @@ const protectedMcp = requireMcpAuth(
 // Step 11: the Durable Object class must be exported from the Worker's main
 // module, so Cloudflare can find it by the class_name in wrangler.jsonc.
 export { UserState } from "./user-state";
+// Step 20: the company usage meter, bound as COMPANY_USAGE.
+export { CompanyUsage } from "./usage";
 // Step 13: the report Workflow class, bound as SALES_REPORT in wrangler.jsonc.
 export { SalesReportWorkflow } from "./sales-report";
 
@@ -189,8 +199,12 @@ export default {
       else await consumeImports(batch as MessageBatch<ImportMessage>);
     });
   },
-  fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> | Response {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const { pathname } = new URL(request.url);
+    // Step 20: the billing page's API and Stripe's webhook (src/billing-routes.ts).
+    if (pathname.startsWith("/api/billing/") || pathname === "/api/stripe/webhook") {
+      return (await billingRoutes(request)) ?? new Response("Not Found", { status: 404 });
+    }
     // Better Auth: its API (sign-in, OAuth authorize/token, JWKS) lives under
     // /api/auth, and the discovery documents MCP clients look for live at the
     // root: /.well-known/oauth-authorization-server and

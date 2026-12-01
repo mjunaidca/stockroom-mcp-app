@@ -26,7 +26,19 @@
 		"BETTER_AUTH_URL": "https://stockroom-mcp.mjunaidca.workers.dev",
 		// Step 08: which embedder the Worker uses. "workers-ai" = bge-m3 through
 		// the AI binding below. The tests set "test" (vitest.config.ts).
-		"EMBEDDINGS": "workers-ai"
+		"EMBEDDINGS": "workers-ai",
+		// Step 20: Stripe test-mode price IDs for the Pro and Team plans (not
+		// secrets; set them after creating the products, see NOTES.md). The
+		// keys are secrets: STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET.
+		"STRIPE_PRICE_PRO": "price_1UhvuLAALaqwFaR1wJraMUep",
+		"STRIPE_PRICE_TEAM": "price_1UhvuLAALaqwFaR1wZbgYwKZ",
+		// Stripe's customer-portal settings made by npm run stripe:setup
+		// (cancel, switch Pro/Team, card, invoices).
+		"STRIPE_PORTAL_CONFIG": "bpc_1UhvuMAALaqwFaR1sPmA5Q6L",
+		// The listing profile (DISCUSSION.md): "off" keeps every plan check
+		// and limit but never shows plans or upgrade links, for a deployment
+		// listed in a directory that forbids upsells (ChatGPT's).
+		"BILLING_UPSELL": "on"
 	},
 	// Step 08: Workers AI, for embeddings (@cf/baai/bge-m3, 1,024 numbers per
 	// text). There is no local model: npm run dev calls the real one on your
@@ -122,7 +134,12 @@
 	// (src/user-state.ts). The class is defined and exported by this same
 	// Worker (src/index.ts), so it runs right next to /mcp.
 	"durable_objects": {
-		"bindings": [{ "name": "USER_STATE", "class_name": "UserState" }]
+		"bindings": [
+			{ "name": "USER_STATE", "class_name": "UserState" },
+			// Step 20: each company's usage meter, one object per company,
+			// named org:<orgId> (src/usage.ts).
+			{ "name": "COMPANY_USAGE", "class_name": "CompanyUsage" }
+		]
 	},
 	// A Durable Object class is created through a migration, like a table.
 	// new_sqlite_classes = the SQLite-backed kind: each object gets its own
@@ -131,7 +148,11 @@
 	// order; never edit or remove a tag that has been deployed. This Worker
 	// lives through steps 13 to 20, so each later step ADDS a tag (v2, v3...)
 	// after these and never resets the list.
-	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserState"] }],
+	"migrations": [
+		{ "tag": "v1", "new_sqlite_classes": ["UserState"] },
+		// Step 20: the company usage meter.
+		{ "tag": "v2", "new_sqlite_classes": ["CompanyUsage"] }
+	],
 	// Step 12: background order imports. The SAME Worker is producer (the
 	// import_orders tool sends envelopes of rows) and consumer (its queue()
 	// handler writes them to Neon). A queue has exactly one consumer Worker, so
@@ -230,7 +251,11 @@
 		"staging": {
 			"vars": {
 				"BETTER_AUTH_URL": "https://stockroom-mcp-staging.mjunaidca.workers.dev",
-				"EMBEDDINGS": "workers-ai"
+				"EMBEDDINGS": "workers-ai",
+				"STRIPE_PRICE_PRO": "price_1UhvuLAALaqwFaR1wJraMUep",
+				"STRIPE_PRICE_TEAM": "price_1UhvuLAALaqwFaR1wZbgYwKZ",
+				"STRIPE_PORTAL_CONFIG": "bpc_1UhvuMAALaqwFaR1sPmA5Q6L",
+				"BILLING_UPSELL": "on"
 			},
 			"ai": { "binding": "AI", "remote": true },
 			// Own namespace ids, so staging's traffic never counts against
@@ -259,7 +284,10 @@
 			// Same class; the objects belong to this Worker, so they are a
 			// separate set from production's.
 			"durable_objects": {
-				"bindings": [{ "name": "USER_STATE", "class_name": "UserState" }]
+				"bindings": [
+					{ "name": "USER_STATE", "class_name": "UserState" },
+					{ "name": "COMPANY_USAGE", "class_name": "CompanyUsage" }
+				]
 			},
 			"queues": {
 				"producers": [

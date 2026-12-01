@@ -53,6 +53,11 @@ const READABLE_ANY = [
   "public.event_subscriptions",
   // Step 16: the audit log, empty until someone changes something.
   "public.audit_log",
+  // Step 20: billing, empty until a company pays (a company with no row is
+  // on Free).
+  "public.billing_accounts",
+  "public.billing_checkouts",
+  "public.stripe_events",
 ];
 
 // The connector role's own connection, the same address the Worker's
@@ -128,12 +133,13 @@ beforeAll(async () => {
 });
 
 describe("1. tables", () => {
-  it("finds the nineteen company tables", () => {
+  it("finds the twenty-three company tables", () => {
     // Step 10: company_playbook is the fourteenth. Step 12: imports and
     // import_outcomes are the fifteenth and sixteenth. Step 13: reports.
     // Step 15: events and event_subscriptions.
-    // Step 16: audit_log.
-    expect(companyTables).toHaveLength(20);
+    // Step 16: audit_log. Step 20: billing_accounts, billing_checkouts,
+    // stripe_events.
+    expect(companyTables).toHaveLength(23);
     for (const t of READABLE_ANY) expect(companyTables).toContain(t);
   });
 
@@ -280,10 +286,23 @@ describe("4. roles", () => {
       const policies = await db.query<{ t: string; permissive: string; qual: string | null; with_check: string | null }>(
         "SELECT schemaname || '.' || tablename AS t, permissive, qual, with_check FROM pg_policies WHERE schemaname IN ('public', 'staging')",
       );
+      // Step 20: the only extra policies anywhere: the Stripe webhook's
+      // narrow keys, SELECT only, each opening exactly the row whose Stripe
+      // ID equals a setting the webhook sets after checking the signature.
+      const LOOKUPS: Record<string, string> = {
+        "public.billing_checkouts": "(stripe_session_id = current_setting('app.stripe_session'::text, true))",
+        "public.billing_accounts": "(stripe_customer_id = current_setting('app.stripe_customer'::text, true))",
+      };
+      const lookups = await db.query<{ t: string; cmd: string; qual: string; with_check: string | null }>(
+        "SELECT schemaname || '.' || tablename AS t, cmd, qual, with_check FROM pg_policies WHERE policyname LIKE 'stripe_%'",
+      );
+      expect(lookups.rows.map((p) => p.t).sort()).toEqual(Object.keys(LOOKUPS).sort());
+      for (const p of lookups.rows) expect(p, p.t).toMatchObject({ cmd: "SELECT", qual: LOOKUPS[p.t], with_check: null });
       for (const table of companyTables) {
-        const own = policies.rows.filter((p) => p.t === table);
+        const own = policies.rows.filter((p) => p.t === table && !(table in LOOKUPS && p.qual === LOOKUPS[table]));
         // Permissive policies are OR'ed: one extra USING (true) would open
-        // the table, so each table has exactly one.
+        // the table, so each table has exactly one (plus, on two billing
+        // tables, the lookup key checked above).
         expect(own, table).toHaveLength(1);
         const rule = "(org_id = current_setting('app.tenant_id'::text, true))";
         expect(own[0]!.qual, table).toBe(rule);
@@ -311,6 +330,14 @@ describe("4. roles", () => {
         // Step 16: the audit log is append-only for the Worker.
         "public.audit_log INSERT",
         "public.audit_log SELECT",
+        // Step 20: billing rows are created and updated, never deleted;
+        // Stripe events are written once.
+        "public.billing_accounts INSERT",
+        "public.billing_accounts SELECT",
+        "public.billing_accounts UPDATE",
+        "public.billing_checkouts INSERT",
+        "public.billing_checkouts SELECT",
+        "public.billing_checkouts UPDATE",
         "public.categories SELECT",
         // Step 10: update_company_playbook upserts; no DELETE (an empty
         // playbook is simply not offered).
@@ -353,6 +380,8 @@ describe("4. roles", () => {
         "public.reports INSERT",
         "public.reports SELECT",
         "public.reports UPDATE",
+        "public.stripe_events INSERT",
+        "public.stripe_events SELECT",
         "staging.flat_sales SELECT",
       ]);
     });

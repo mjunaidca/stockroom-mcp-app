@@ -424,6 +424,16 @@
           "description": "The last month of the year to report on, as YYYY-MM: 2026-11 covers December 2025 to November 2026. Leave out for the 12 months ending this month.",
           "type": "string",
           "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+        },
+        "confirmation_code": {
+          "description": "Only when this tool's previous answer gave a confirmation_code: send it back unchanged, with the same other arguments.",
+          "type": "string",
+          "maxLength": 2000
+        },
+        "confirm_text": {
+          "description": "Only with confirmation_code: exactly what the USER typed to confirm. Ask the user; never fill this in yourself.",
+          "type": "string",
+          "maxLength": 254
         }
       }
     }
@@ -1214,6 +1224,49 @@
       "required": [
         "panel"
       ]
+    }
+  },
+  {
+    "name": "get_my_plan",
+    "title": "Show my plan and usage",
+    "description": "Plan and usage: shows the user's company plan (Free, Pro, Team or Enterprise), how many units and year-end reports it has used this month and of how many, and when the allowance starts again. Use it when the user asks about their plan, subscription, limits, usage, quota or billing, or after a usage limit was reached. Free to call: it uses no units. Every other call uses units (most 1, searches 2, a year-end report 20, imports 1 per 50 rows); calls that fail use none.",
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "widget": "ui://stockroom/plan-usage.html",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {}
+    }
+  },
+  {
+    "name": "upgrade_plan",
+    "title": "Upgrade the company's plan",
+    "description": "Upgrade plan: gives the user the link to upgrade their company to Pro or Team (or to manage or cancel a paid plan). Use it when the user asks to upgrade, buy more units, subscribe or change their plan. It changes nothing itself: the user pays on Stripe's page in their browser, and the plan changes once Stripe confirms. Only a company admin can complete it. Never ask the user for card details.",
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "plan": {
+          "default": "pro",
+          "description": "Which plan to open: pro (3,000 units a month) or team (15,000). Default pro.",
+          "type": "string",
+          "enum": [
+            "pro",
+            "team"
+          ]
+        }
+      }
     }
   }
 ]

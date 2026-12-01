@@ -21,6 +21,7 @@ import { forTenant, type TenantRoute, type TenantTx } from "./db";
 import { salesSummary, type SummaryResult } from "./orders";
 import type { Row } from "./sales";
 import { currentTenant, logEvent, tenantRoute, type TenantEnvelope } from "./tenant";
+import { companyUsage, overPlanReason } from "./usage";
 
 // What start_sales_report hands the run (prompt 4). The company and the
 // person come from the verified token, never from what the model typed.
@@ -80,6 +81,11 @@ const isRefusal = (value: unknown): value is Refusal =>
 async function starterRoute(params: ReportParams): Promise<TenantRoute | Refusal> {
   const now = await currentTenant(params.tenant.orgId, params.tenant.userId, params.tenant.requestId);
   if (!now.ok) return refuse("the person who asked for this report is no longer a member of the company, so it was not finished.");
+  // Step 20: and is the company still within its plan? A cancellation while
+  // the report waits stops it here, at the next step, instead of finishing
+  // on a plan the company no longer has.
+  const plan = await companyUsage(now.ctx).withinPlan(now.ctx.orgId);
+  if (!plan.ok) return refuse(`${overPlanReason(plan.usage)}, so it was not finished.`);
   return now.ctx;
 }
 

@@ -99,3 +99,14 @@ OpenAI's submission guidelines (section 5.1) say a listed plugin "must not displ
 - **Webhook trust (his):** both checks. We store the session ID against the company and set `client_reference_id` to our record's ID; both must match the stored record or the event is refused and logged.
 
 Waiting for his "go".
+
+## Prompt 3: questions (2026-12-01 23:20 PKT)
+
+- Why the checkout POST only accepts our own origin. His answer: "because we add our url as callback url in stripe". Corrected: the callback is the webhook (Stripe to us). The origin check is against cross-site request forgery: another site making his signed-in browser POST to `/api/billing/checkout` with his cookie; browsers send `Origin`, and we accept only ours.
+- A cancel created 10:01 arriving after a renewal created 10:05. His answer: ignored once the newer one was processed. Right; it is recorded in `stripe_events` as "stale".
+- He asked why products are needed in Stripe. A subscription is charged against a price, which belongs to a product; Checkout, the portal's plan switch and invoices use the price IDs. Offered: a setup script with lookup keys (pick) or the dashboard by hand. Waiting.
+
+## Prompts 4 and 5: questions (2026-12-01)
+
+- Why the report test cancels before the run starts. His answer: "because we don't want to process payment?". Corrected: determinism. A cancel at a random moment races the run (publish may happen first), so the test would pass or fail by timing; cancelling first makes the plan check run after the cancel every time. Rule: test the guard, not the race; races get their own tests built to hit them (20 calls at once).
+- What happens to an import's unwritten orders after an upgrade. His answer: it resumes, thanks to idempotency, when the user asks again. Half right: nothing resumes on its own; re-importing the same file writes only the missing orders, because (org_id, source_ref) is unique, so saved ones are skipped.

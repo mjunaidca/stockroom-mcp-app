@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="color-scheme" content="light dark" />
+<title>Stockroom privacy policy (draft)</title>
+<style>body{font:16px/1.6 system-ui,sans-serif;max-width:44rem;margin:2rem auto;padding:0 1rem}h1,h2{line-height:1.25}.note{border:1px solid;padding:.5rem 1rem;border-radius:8px}</style>
+</head>
+<body>
+<p class="note"><strong>Draft for a bootcamp project.</strong> Stockroom is a fictional company in a learning project; this text has not been reviewed by a lawyer and is not a real offer of service.</p>
+<h1>Stockroom privacy policy</h1>
+<p>Last updated: 1 December 2026.</p>
+<p>Stockroom is a sales assistant for small distributors and retailers, used from AI apps such as Claude and ChatGPT through a connector. This policy explains what we collect, why, where it is kept, who else sees it, how long we keep it and how to reach us.</p>
+<h2>What we collect</h2>
+<ul>
+<li><strong>Account:</strong> your name, email address and a hashed password; the companies you belong to and your role in each.</li>
+<li><strong>Your company's business data:</strong> customers, products, orders, imports, policies and settings that your company adds.</li>
+<li><strong>Usage:</strong> which tools were called, when, by whom and whether they succeeded (an audit log holding argument names, never argument values), and how many units your company used this month.</li>
+<li><strong>Billing:</strong> your company's plan, Stripe customer and subscription identifiers, and the Stripe events we processed. We never receive or store card numbers: payment happens on Stripe's own pages.</li>
+</ul>
+<p>We do not collect your conversations. The AI app sends us only the tool calls it makes, with their arguments.</p>
+<h2>How we use it</h2>
+<p>To answer your tool calls, to keep each company's data separate from every other company's, to enforce plan limits, to bill through Stripe, to keep the service secure (rate limits, audit log) and to fix problems. We do not sell personal data and do not use it for advertising or to train AI models.</p>
+<h2>Where it is stored</h2>
+<p>Sign-in data in Cloudflare D1, business and billing data in Neon Postgres, short-lived working state in Cloudflare Durable Objects, and logs in Cloudflare Workers Logs. Each company's business data is kept apart by row-level security in the database, or in its own database on the enterprise tier.</p>
+<h2>Who else processes it</h2>
+<ul>
+<li>Cloudflare (hosting, storage, logs, embeddings through Workers AI).</li>
+<li>Neon (database hosting).</li>
+<li>Stripe (payments and subscriptions; Stripe's own privacy policy applies to what you enter on its pages).</li>
+<li>The AI app you connect (Claude by Anthropic, ChatGPT by OpenAI) receives the tool results it asked for, under its own privacy policy.</li>
+</ul>
+<h2>How long we keep it</h2>
+<p>Business data for as long as your company has an account, and up to 30 days after it closes. Audit log entries for 12 months. Workers Logs for the period Cloudflare keeps them (days). Billing records as long as tax law requires.</p>
+<h2>Your choices</h2>
+<p>An admin can remove members and documents; you can ask us to export or delete your account or your company's data by writing to us. Disconnecting the connector in your AI app stops all access at once.</p>
+<h2>Contact</h2>
+<p>Write to the address in this project's repository for questions about this policy.</p>
+</body>
+</html>

@@ -40,6 +40,8 @@ describe("tools/list", () => {
       "get_company_settings",
       "show_sales_dashboard",
       "get_import_status",
+      // Step 20: plan and usage (free to call), and the upgrade link.
+      "get_my_plan",
       "get_report_status",
       "get_sales_summary",
       "invite_member",
@@ -57,6 +59,7 @@ describe("tools/list", () => {
       "start_sales_report",
       "submit_order_draft",
       "update_company_playbook",
+      "upgrade_plan",
       "view_order_draft",
       "update_company_settings",
     ].sort());

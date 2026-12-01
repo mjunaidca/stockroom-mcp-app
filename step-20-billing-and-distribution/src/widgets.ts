@@ -14,6 +14,7 @@ import orderFormHtml from "../widgets/dist/order-form.html?raw";
 import ordersTableHtml from "../widgets/dist/orders-table.html?raw";
 import salesChartHtml from "../widgets/dist/sales-chart.html?raw";
 import taskStatusHtml from "../widgets/dist/task-status.html?raw";
+import planUsageHtml from "../widgets/dist/plan-usage.html?raw";
 
 export type WidgetName = keyof typeof manifest;
 
@@ -23,6 +24,7 @@ const pages: Record<WidgetName, string> = {
   "orders-table": ordersTableHtml,
   "sales-chart": salesChartHtml,
   "task-status": taskStatusHtml,
+  "plan-usage": planUsageHtml,
 };
 
 // What each screen is, in the words a host (and a person reading
@@ -45,6 +47,10 @@ const about: Record<WidgetName, { title: string; description: string }> = {
   "task-status": {
     title: "Sales report status",
     description: "A year-end sales report as it is built (step by step), then its totals, revenue by month and top products and customers. Shown by start_sales_report and get_report_status.",
+  },
+  "plan-usage": {
+    title: "Plan and usage",
+    description: "The company's plan, units and year-end reports used this month, and when the allowance starts again; admins get a button that opens the billing page in the browser. No payment happens in it. Shown by get_my_plan.",
   },
   "order-form": {
     title: "Order form",

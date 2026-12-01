@@ -11,6 +11,8 @@ import { APPROVAL_WAIT, closeReport, findReport, REPORT_STAGES, reportPeriod, re
 import { clientSupportsTasks, taskFor } from "../tasks";
 import { readOnly, databaseUnavailable, adminOnly } from "./shared";
 import { confirmFirst, confirmFields, type Sealed } from "../confirm";
+import { chargeOf, NO_CHARGE } from "../usage";
+import { CONFIRM_SHARE, PLANS } from "../plans";
 import type { RequestStateCodec } from "@modelcontextprotocol/server";
 
 export function registerReportTools(server: McpServer, tenant: TenantContext, confirmations: RequestStateCodec<Sealed>): void {
@@ -75,6 +77,9 @@ export function registerReportTools(server: McpServer, tenant: TenantContext, co
           .regex(/^\d{4}-(0[1-9]|1[0-2])$/, "A month as YYYY-MM, such as 2026-11.")
           .optional()
           .describe("The last month of the year to report on, as YYYY-MM: 2026-11 covers December 2025 to November 2026. Leave out for the 12 months ending this month."),
+        // Step 20: when a report takes a big share of the plan, the server
+        // asks the user first; these carry the answer for clients without forms.
+        ...confirmFields,
       }),
       outputSchema: z.object({
         run_id: z.string().describe("Pass this to get_report_status."),
@@ -86,8 +91,22 @@ export function registerReportTools(server: McpServer, tenant: TenantContext, co
       // Step 14: the TaskStatus widget follows the report as it is built.
       _meta: { ui: { resourceUri: widget("task-status").uri } },
     },
-    async ({ year_ending }, ctx) => {
+    async ({ year_ending, confirmation_code, confirm_text }, ctx) => {
       const period = reportPeriod(year_ending ?? thisMonth())!;
+      // Step 20: a report is the costliest call (20 units). When that is a
+      // big share of the company's month (on Free, 10%), ask first, saying
+      // exactly what it uses. The meter already counted it; if the user says
+      // no (or the client just shows the question), the units come back.
+      const charge = chargeOf(ctx);
+      if (charge && charge.units / charge.usage.limit >= CONFIRM_SHARE) {
+        const u = charge.usage;
+        const decision = await confirmFirst(ctx, tenant, confirmations, "start_sales_report", { year_ending: year_ending ?? null }, { confirmation_code, confirm_text }, {
+          summary:
+            `This year-end report (${period.from} to ${period.to}) uses ${charge.units} of the ${u.limit} units your ${PLANS[u.plan].name} plan includes this month ` +
+            `(${Math.round((charge.units / u.limit) * 100)}%), leaving ${u.limit - u.used}, and ${u.reports} of ${u.reportLimit} year-end report${u.reportLimit === 1 ? "" : "s"}.`,
+        });
+        if (!decision.go) return decision.reply;
+      }
       // Step 14: a client that declared Tasks on THIS request gets a ticket
       // instead of a run_id. Everyone else gets the step 13 answer.
       const wantsTask = clientSupportsTasks(ctx.mcpReq.envelope);
@@ -109,6 +128,8 @@ export function registerReportTools(server: McpServer, tenant: TenantContext, co
         return {
           content: [{ type: "text", text: `A report for ${periodText} that ${whose} is already open (run_id ${started.runId}); nothing new was started. Check it with get_report_status.` }],
           structuredContent: { run_id: started.runId, period, already_running: true },
+          // Step 20: nothing was started, so nothing is charged.
+          _meta: { [NO_CHARGE]: true },
         };
       }
       // Recorded first, started second. The params carry the tenant

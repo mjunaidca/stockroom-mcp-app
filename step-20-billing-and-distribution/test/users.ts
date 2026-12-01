@@ -4,6 +4,8 @@
 import { env } from "cloudflare:workers";
 import { auth, membershipsOf } from "../src/auth/auth";
 import { ORG_CLAIM } from "../src/auth/options";
+import { withTestDb } from "./sales-db";
+import type { Plan } from "../src/plans";
 
 export interface TestUser {
   email: string;
@@ -16,13 +18,22 @@ let counter = 0;
 
 // Signs up a new user (which creates their personal company, with them as
 // admin) and returns a token for that company.
-export async function newUser(name = "user"): Promise<TestUser> {
+//
+// Step 20: every call now counts against the company's plan, and Free allows
+// 200 units and one year-end report a month. Tests from earlier steps make
+// many calls per company, so a test company starts on Enterprise unless the
+// test asks for another plan (the billing tests ask for Free).
+export async function newUser(name = "user", opts: { plan?: Plan } = {}): Promise<TestUser> {
   const email = `${name}-${Date.now()}-${counter++}@example.com`;
   const { user } = await auth.api.signUpEmail({
     body: { email, password: "correct-horse-battery", name },
   });
   const [membership] = await membershipsOf(user.id);
   if (!membership) throw new Error("sign-up did not create a personal company");
+  const plan = opts.plan ?? "enterprise";
+  if (plan !== "free") {
+    await withTestDb((db) => db.query("INSERT INTO billing_accounts (org_id, plan, status) VALUES ($1, $2, 'active')", [membership.organizationId, plan]));
+  }
   return { email, userId: user.id, orgId: membership.organizationId, token: await tokenFor(user.id, membership.organizationId) };
 }
 

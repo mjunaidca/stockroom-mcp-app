@@ -112,3 +112,13 @@ The live test found one real bug the automated suite could not: the company pick
 - `show_sales_dashboard` takes no company or user: its panels name data **sources** from a fixed list, and the server fills them inside one `forTenant` read transaction for the verified caller (row-level security on top; Indus's panels come from Indus's own database through the router).
 - `my_draft` reads the caller's own Durable Object (`org:<orgId>:user:<userId>`), `my_import` the caller's own imports, `latest_report` follows `get_report_status`'s viewer rules.
 - The drill-down (`get_dashboard_panel`, app-only) filters by an email or SKU the screen sends; the query still runs under the caller's company, so another company's email returns no rows. Tested in `test/dashboard.test.ts` (shared and dedicated tier, stranger company).
+
+## Step 20: plans, usage and billing per company
+
+| Touchpoint | How it stays per company |
+| --- | --- |
+| Plan (`billing_accounts`) | One row per company in the **shared** Neon database for every tier (control data, like the tenant registry), under the usual `one_company` policy |
+| Checkout sessions (`billing_checkouts`) | Created only for a company the signed-in person is an admin of (checked in D1 on the call); stored before the browser goes to Stripe |
+| Stripe webhook | Finds the company only from our stored session ID (plus the matching `client_reference_id`) or the Stripe customer we linked, through two SELECT-only policies keyed by `app.stripe_session` / `app.stripe_customer`; never from metadata; then writes as that company |
+| Usage meter | `CompanyUsage` Durable Object named `org:<orgId>` from the verified token; one company's units never count against another's (`test/billing-attacks.test.ts`) |
+| Background work | The import consumer and the report Workflow re-check the company's plan (within its allowance now?) before writing, next to the membership and role re-check |
