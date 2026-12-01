@@ -75,6 +75,7 @@ describe("2. the wrong company", () => {
     const fake = fakeStripe();
     await pagePost("/api/billing/checkout", await sessionCookie(a), { company: a.orgId, plan: "team" });
     const { id: sessionId, params } = fake.checkouts.at(-1)!;
+    fake.subscriptions.set("sub_testattack1", subscription({ id: "sub_testattack1", customer: "cus_testattack1", status: "active", price: env.STRIPE_PRICE_TEAM }));
     const res = await sendWebhook(
       stripeEvent(
         "checkout.session.completed",

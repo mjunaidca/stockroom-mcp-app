@@ -110,3 +110,8 @@ Waiting for his "go".
 
 - Why the report test cancels before the run starts. His answer: "because we don't want to process payment?". Corrected: determinism. A cancel at a random moment races the run (publish may happen first), so the test would pass or fail by timing; cancelling first makes the plan check run after the cancel every time. Rule: test the guard, not the race; races get their own tests built to hit them (20 calls at once).
 - What happens to an import's unwritten orders after an upgrade. His answer: it resumes, thanks to idempotency, when the user asks again. Half right: nothing resumes on its own; re-importing the same file writes only the missing orders, because (org_id, source_ref) is unique, so saved ones are skipped.
+
+## Live test questions (2026-12-02 00:30 PKT)
+
+- "How did the pop-up come if the server is stateless?" The pop-up is the response: the tool answers `input_required` (a question, or a link, plus a sealed `requestState`), the client shows it and calls the same tool again with the answer and the sealed note; the server checks the seal and acts. Memory travels in the request, sealed (2026-07-28 multi round-trip; step 16's confirmations).
+- He found the wrong-account billing page (see NOTES): fixed by showing only the linked company or saying plainly that this account isn't in it.

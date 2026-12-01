@@ -79,6 +79,9 @@ describe("the Stripe webhook", () => {
     const bought = await buyPlan(await sessionCookie(buyer), buyer.orgId, "pro", fake);
     expect(bought.response.status).toBe(200);
     expect(await billingRow(buyer.orgId)).toMatchObject({ plan: "pro", status: "active", stripe_customer_id: bought.customer });
+    // Found live: the renewal date comes from the subscription the server
+    // reads from Stripe, even when customer.subscription.created was lost.
+    expect((await billingRow(buyer.orgId))!.current_period_end).not.toBeNull();
     expect((await checkoutRow(bought.sessionId))!.completed_at).not.toBeNull();
   });
 
@@ -100,6 +103,26 @@ describe("the Stripe webhook", () => {
   it("asks Stripe to retry a subscription event that arrives before its checkout", async () => {
     const res = await sendWebhook(stripeEvent("customer.subscription.created", subscription({ id: newSubscriptionId(), customer: newCustomerId(), status: "active" })));
     expect(res.status).toBe(409);
+  });
+
+  it("the order seen live: subscription.created before its checkout gets 409, the checkout applies everything, the retry is stale", async () => {
+    const buyer = await newUser("live-order", { plan: "free" });
+    const fake = fakeStripe();
+    const cookie = await sessionCookie(buyer);
+    await pagePost("/api/billing/checkout", cookie, { company: buyer.orgId, plan: "pro" });
+    const { id: sessionId, params } = fake.checkouts.at(-1)!;
+    const customer = newCustomerId();
+    const sub = newSubscriptionId();
+    fake.subscriptions.set(sub, subscription({ id: sub, customer, status: "active" }));
+    const now = Math.floor(Date.now() / 1000);
+    const created = stripeEvent("customer.subscription.created", subscription({ id: sub, customer, status: "active" }), { created: now });
+    expect((await sendWebhook(created)).status).toBe(409);
+    const completed = stripeEvent("checkout.session.completed", completedSession({ sessionId, reference: params.get("client_reference_id"), customer, subscription: sub }), { created: now + 1 });
+    expect((await sendWebhook(completed)).status).toBe(200);
+    expect((await (await sendWebhook(created)).json()) as { outcome: string }).toMatchObject({ outcome: "stale" });
+    const row = await billingRow(buyer.orgId);
+    expect(row).toMatchObject({ plan: "pro", status: "active" });
+    expect(row!.current_period_end).not.toBeNull();
   });
 
   it("moves to Team when the subscription changes price, and back to Free when it is deleted", async () => {

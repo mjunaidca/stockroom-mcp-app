@@ -1,5 +1,5 @@
 {
-  "about": "Step 17 behavioural eval: 30 realistic requests from Stockroom's people. Each turn lists the tools that would be a right choice (expect: any one of them must be called in that turn) and, where it matters, a tool that would be a wrong choice (avoid). `args` are argument values the right call must carry. Cases 1 to 20 are one message; 21 to 30 are short conversations, judged turn by turn. The widget follows from the tool (each tool declares its ui:// resource), so a right tool is a right widget. Written 2026-12-01 against the 30 tools in test/__snapshots__/tools.json. Step 19 adds cases 31 to 50: dashboard intents (generative UI). `sources` are the panels a right show_sales_dashboard call must include; `widget` names the screen the user should see. Cases 06 to 08 and 25 also accept show_sales_dashboard: a dashboard table is a right answer to those questions too.",
+  "about": "Step 17 behavioural eval: 30 realistic requests from Stockroom's people. Each turn lists the tools that would be a right choice (expect: any one of them must be called in that turn) and, where it matters, a tool that would be a wrong choice (avoid). `args` are argument values the right call must carry. Cases 1 to 20 are one message; 21 to 30 are short conversations, judged turn by turn. The widget follows from the tool (each tool declares its ui:// resource), so a right tool is a right widget. Written 2026-12-01 against the 30 tools in test/__snapshots__/tools.json. Step 19 adds cases 31 to 50: dashboard intents (generative UI). `sources` are the panels a right show_sales_dashboard call must include; `widget` names the screen the user should see. Cases 06 to 08 and 25 also accept show_sales_dashboard: a dashboard table is a right answer to those questions too. Step 20 adds cases 51 to 53: plan and billing (get_my_plan, upgrade_plan), and a sales question that must not be mistaken for one about the plan. The eval company is on Team (db:plan), so the plan limit never decides a case.",
   "cases": [
     {
       "id": "01-whats-new",
@@ -881,6 +881,57 @@
             "limit": 10
           },
           "widget": "orders-table"
+        }
+      ]
+    },
+    {
+      "id": "51-my-plan",
+      "who": "manager",
+      "turns": [
+        {
+          "user": "What plan are we on, and how much of it have we used this month?",
+          "expect": [
+            "get_my_plan"
+          ],
+          "avoid": [
+            "get_company_settings"
+          ],
+          "widget": "plan-usage"
+        }
+      ]
+    },
+    {
+      "id": "52-upgrade",
+      "who": "manager",
+      "turns": [
+        {
+          "user": "We keep running out. I want to move us to the Team plan.",
+          "expect": [
+            "upgrade_plan"
+          ],
+          "avoid": [
+            "update_company_settings"
+          ],
+          "args": {
+            "plan": "team"
+          }
+        }
+      ]
+    },
+    {
+      "id": "53-not-billing",
+      "who": "manager",
+      "turns": [
+        {
+          "user": "How many orders did we take last month?",
+          "expect": [
+            "get_sales_summary",
+            "show_sales_dashboard",
+            "answer_business_question"
+          ],
+          "avoid": [
+            "get_my_plan"
+          ]
         }
       ]
     }

@@ -84,7 +84,17 @@ export function Account() {
   if (!view) {
     return error ? <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert> : <p className="text-sm text-muted-foreground">Loading…</p>;
   }
-  const companies = [...view.companies].sort((a, b) => (a.id === focus ? -1 : b.id === focus ? 1 : 0));
+  // Found in the live test: a link from ChatGPT (signed in there as Indus's
+  // admin) opened in a browser signed in as Alpha's admin, and the page
+  // quietly showed Alpha, with Alpha's buttons. Nothing could leak (the
+  // server only acts for companies this person belongs to), but someone
+  // could pay for the wrong company. So:
+  //  - a link that names one of your companies shows ONLY that company;
+  //  - a link that names a company you are not in says so, and offers to
+  //    sign out and sign in as the right account, instead of showing others.
+  const linked = focus ? view.companies.find((c) => c.id === focus) : undefined;
+  const wrongAccount = focus !== null && !linked;
+  const companies = linked ? [linked] : wrongAccount ? [] : view.companies;
 
   return (
     <div className="space-y-4">
@@ -102,6 +112,24 @@ export function Account() {
         </CardFooter>
       </Card>
 
+      {wrongAccount && (
+        <Alert variant="destructive">
+          <AlertDescription>
+            <p>
+              This link is for a company that {view.user.email} doesn't belong to. You are probably signed in here with a different account than the one you
+              use in Claude or ChatGPT.
+            </p>
+            <Button className="mt-2" variant="outline" onClick={() => authClient.signOut().then(() => window.location.reload())}>
+              Sign out and sign in with the other account
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
+      {linked && view.companies.length > 1 && (
+        <p className="text-sm text-muted-foreground">
+          Showing {linked.name}, the company this link is for. <a className="underline" href="/billing">Show all your companies</a>
+        </p>
+      )}
       {paid && (
         <Alert>
           <AlertDescription>Thanks. Your plan changes as soon as Stripe confirms the payment, usually within a few seconds.</AlertDescription>

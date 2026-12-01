@@ -62,7 +62,22 @@ if (!res.ok) throw new Error(`sign-in failed: ${res.status} ${await res.text()}`
 // 1b. The eval's fixture: Sana is a member of the eval company (cases
 // 17-invite and the remove-member conversation name her). Added through the
 // real invitation flow; skipped when she is already in.
-const invite = await call("/api/auth/organization/invite-member", json({ email: "sana@example.com", role: "member" }));
+// Step 20 (found when the eval's case 29 failed 0/3: Sana was never a
+// member): a FIRST sign-up has no active company in its browser session, so
+// the invitation was refused and the old `if (invite.ok)` skipped it
+// silently. Choose the eval company first, and fail loudly on anything but
+// "already a member".
+const companies = (await (await call("/api/auth/organization/list")).json()) as { id: string }[];
+if (!companies[0]) throw new Error("the eval account has no company");
+res = await call("/api/auth/organization/set-active", json({ organizationId: companies[0].id }));
+if (!res.ok) throw new Error(`could not choose the eval company: ${res.status} ${await res.text()}`);
+// resend: an invitation the eval itself left pending (case 17 invites Sana)
+// is reused instead of refused.
+const invite = await call("/api/auth/organization/invite-member", json({ email: "sana@example.com", role: "member", resend: true }));
+if (!invite.ok) {
+  const text = await invite.text();
+  if (!/already (a )?member/i.test(text)) throw new Error(`could not invite Sana: ${invite.status} ${text}`);
+}
 if (invite.ok) {
   const { id } = (await invite.json()) as { id: string };
   const evalCookie = cookie;

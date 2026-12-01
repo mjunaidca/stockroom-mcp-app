@@ -31,3 +31,7 @@ The `eval` job in `.github/workflows/step-18.yml`:
 3. Every case must pass. The report is kept as the run's `eval-report` artifact. Production waits for this job.
 
 `ci-signin.ts` also works on the laptop against `npm run dev`: it is how you can run the eval without `claude mcp login`.
+
+## Faster runs (step 20)
+
+`--parallel N` (default 3: one lane for the cases that share the order draft, N-1 for the rest). `--parallel 6` roughly halves a full run on a laptop. Past about 8, the Claude subscription's rate limit and the cases that change data (invite, remove, reports) start making results flaky. Two traps seen in step 20: never rebuild (`npm run deploy`, `npm run build`) while an eval runs (Vite restarts the local server under it), and if every case says "needs-auth" while the server answers a direct call, Claude Code has cached a failed sign-in: delete the `stockroom` key from `~/.claude/mcp-needs-auth-cache.json`.

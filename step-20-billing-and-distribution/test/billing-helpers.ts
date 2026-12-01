@@ -15,13 +15,15 @@ export const DEPLOYMENT = new URL(env.BETTER_AUTH_URL).host;
 export interface FakeStripe {
   checkouts: { id: string; params: URLSearchParams }[];
   portals: URLSearchParams[];
+  // Subscriptions Stripe "has", by ID (what GET /v1/subscriptions/:id returns).
+  subscriptions: Map<string, Record<string, unknown>>;
 }
 
 let n = 0;
 const nextId = (prefix: string) => `${prefix}_test${Date.now().toString(36)}${(n++).toString(36)}`;
 
 export function fakeStripe(): FakeStripe {
-  const fake: FakeStripe = { checkouts: [], portals: [] };
+  const fake: FakeStripe = { checkouts: [], portals: [], subscriptions: new Map() };
   const real = globalThis.fetch;
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
@@ -31,6 +33,11 @@ export function fakeStripe(): FakeStripe {
       const id = nextId("cs");
       fake.checkouts.push({ id, params });
       return Response.json({ id, object: "checkout.session", mode: "subscription", url: `https://checkout.stripe.com/c/pay/${id}` });
+    }
+    const sub = /^\/v1\/subscriptions\/(sub_[A-Za-z0-9]+)$/.exec(url.pathname);
+    if (sub && (init?.method ?? "GET") === "GET") {
+      const found = fake.subscriptions.get(sub[1]!);
+      return found ? Response.json(found) : Response.json({ error: { message: "No such subscription" } }, { status: 404 });
     }
     if (url.pathname === "/v1/billing_portal/sessions") {
       fake.portals.push(params);
@@ -92,7 +99,7 @@ export async function sendWebhook(event: Record<string, unknown>, secret: string
 
 // The company's billing row and stored checkouts, read as the database owner.
 export const billingRow = (orgId: string) =>
-  withTestDb(async (db) => (await db.query<{ plan: string; status: string; stripe_customer_id: string | null; last_event_at: Date | null }>(`SELECT plan, status, stripe_customer_id, last_event_at FROM billing_accounts WHERE org_id = $1`, [orgId])).rows[0]);
+  withTestDb(async (db) => (await db.query<{ plan: string; status: string; stripe_customer_id: string | null; last_event_at: Date | null; current_period_end: Date | null }>(`SELECT plan, status, stripe_customer_id, last_event_at, current_period_end FROM billing_accounts WHERE org_id = $1`, [orgId])).rows[0]);
 
 export const checkoutRow = (sessionId: string) =>
   withTestDb(async (db) => (await db.query<{ id: string; org_id: string; plan: string; completed_at: Date | null }>(`SELECT id, org_id, plan, completed_at FROM billing_checkouts WHERE stripe_session_id = $1`, [sessionId])).rows[0]);
@@ -117,6 +124,8 @@ export async function buyPlan(cookie: Headers, orgId: string, plan: "pro" | "tea
   const reference = params.get("client_reference_id");
   const customer = newCustomerId();
   const sub = newSubscriptionId();
+  // What Stripe would hold once the checkout is paid.
+  fake.subscriptions.set(sub, subscription({ id: sub, customer, status: "active", price: params.get("line_items[0][price]") ?? env.STRIPE_PRICE_PRO }));
   const response = await sendWebhook(stripeEvent("checkout.session.completed", completedSession({ sessionId, reference, customer, subscription: sub })));
   return { sessionId, reference, customer, subscription: sub, response };
 }

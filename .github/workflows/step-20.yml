@@ -178,6 +178,9 @@ jobs:
           echo "MCP_CONFIG=$(node -e 'console.log(JSON.parse(process.argv[1]).config)' "$OUT")" >> "$GITHUB_ENV"
           npm run db:seed -- "$ORG"
           npm run embed -- "$ORG" --policies alpha
+          # Step 20: the eval measures tool choice, not plan limits: 150 runs
+          # would use up Free's 200 units, so the eval company is on Team.
+          npm run db:plan -- "$ORG" team
       - name: Behavioural eval (30 cases, 3 runs each, must all pass)
         if: steps.run.outputs.eval == 'true'
         env:

@@ -252,13 +252,32 @@ async function checkoutCompleted(event: Stripe.Event, session: Stripe.Checkout.S
   }
   const customer = typeof session.customer === "string" ? session.customer : session.customer?.id;
   const subscription = typeof session.subscription === "string" ? session.subscription : session.subscription?.id;
+  // Found in the live test (NOTES.md): Stripe sent customer.subscription.created
+  // BEFORE this event; we answered "not yet" (409), applied this one, and
+  // the retry then arrived older than what we had applied, so it was
+  // (rightly) recorded as stale, and the renewal date it carried was lost.
+  // So the completed checkout reads the subscription itself from Stripe
+  // (by the ID in this signed event) and saves everything at once. If Stripe
+  // can't be reached, this throws: we answer 500 and Stripe retries.
+  const sub = subscription ? await stripe().subscriptions.retrieve(subscription) : null;
+  const item = sub?.items.data[0];
   const outcome = await applyOnce(row.org_id, event, async (tx) => {
     await tx.query(
       `UPDATE billing_accounts
-          SET plan = $2, status = 'active', stripe_customer_id = COALESCE($3, stripe_customer_id),
-              stripe_subscription_id = COALESCE($4, stripe_subscription_id), cancel_at_period_end = false, updated_at = now()
+          SET plan = $2, status = $5, stripe_customer_id = COALESCE($3, stripe_customer_id),
+              stripe_subscription_id = COALESCE($4, stripe_subscription_id),
+              current_period_end = $6, cancel_at_period_end = $7, updated_at = now()
         WHERE org_id = $1`,
-      [tx.orgId, row.plan, customer ?? null, subscription ?? null],
+      [
+        tx.orgId,
+        // The plan this checkout was for (our row); the price only confirms it.
+        planForPrice(item?.price.id) ?? row.plan,
+        customer ?? null,
+        subscription ?? null,
+        sub?.status ?? "active",
+        item?.current_period_end ? new Date(item.current_period_end * 1000) : null,
+        sub?.cancel_at_period_end ?? false,
+      ],
     );
     await tx.query(`UPDATE billing_checkouts SET completed_at = now() WHERE id = $1 AND org_id = $2`, [row.id, tx.orgId]);
   });
