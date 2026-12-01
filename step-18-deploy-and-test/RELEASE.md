@@ -15,7 +15,7 @@ How a change reaches Stockroom's customers, and how it is undone. The pipeline i
 2. **deploy-staging**: deploys `stockroom-mcp-staging`, then the live check (`scripts/smoke.ts`).
 3. **eval**: the evidence gate (or the CI eval when `EVAL_IN_CI=true`).
 4. Run CROSS-CLIENT-TEST-PLAN.md part A on **staging** (the ★ lines at least, in Claude and ChatGPT).
-5. **Approve** in GitHub (Actions → the run → Review deployments → production). This is the release decision.
+5. **Approve** in GitHub (Actions → the run → Review deployments → production → Approve and deploy). This is the release decision. Admins cannot skip it (`can_admins_bypass: false` on the environment, set after the first release went out through the bypass).
 6. **deploy-production**, then the live check on production.
 7. The ★ lines again on **production**.
 
@@ -50,7 +50,10 @@ Why it is safe:
 
 ## Practice rollback
 
-See NOTES.md for each practice: date, from which version to which, how long it took, and the check after.
+| Date | From | To | Time | Check after |
+| --- | --- | --- | --- | --- |
+| 2026-12-01 | 6fb71628 (ci cad6e78) | 9a5aeeb8 (step 17) | 8 s | live check 4/4 |
+| 2026-12-01 | 9a5aeeb8 | 6fb71628 (roll forward) | 7 s | live check 4/4 |
 
 ## Alerting
 

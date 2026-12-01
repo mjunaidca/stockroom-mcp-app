@@ -15,8 +15,8 @@ The plan from step 18, prompt 2, decided with Muhammad on 2026-12-01 (DISCUSSION
 | URL | `http://localhost:8787` | `https://stockroom-mcp-staging.mjunaidca.workers.dev` | `https://stockroom-mcp.mjunaidca.workers.dev` |
 | Sign-in database (D1) | local D1 | `stockroom-mcp-staging-auth` (new) | `stockroom-mcp-auth` (kept) |
 | Settings cache (KV) | local | new namespace | step 07's namespace (kept) |
-| Neon, shared tier | local Postgres | new schema-only branch `staging` of the shared project, seeded with demo companies | the step 07 branch (kept) |
-| Neon, Indus (enterprise) | local Postgres | new schema-only branch `staging` of the Indus project | Indus project (kept) |
+| Neon, shared tier | local Postgres | Neon project `stockroom-staging`, database `neondb`, built by our 16 migrations, demo companies seeded | the step 07 branch (kept) |
+| Neon, Indus (enterprise) | local Postgres | same project, database `stockroom_indus` (same `stockroom_app` role) | Indus project (kept) |
 | Hyperdrive | `localConnectionString` | two new configs, caching off, as `stockroom_app` | step 07's two configs (kept) |
 | Queues | local | `stockroom-mcp-staging-order-imports`, `-events` and their DLQs | `stockroom-mcp-*` (kept) |
 | Workflow | local | `stockroom-mcp-staging-sales-report` (names are account-wide) | `stockroom-mcp-sales-report` (kept) |
@@ -27,9 +27,9 @@ The plan from step 18, prompt 2, decided with Muhammad on 2026-12-01 (DISCUSSION
 
 ## Decisions
 
-1. **Staging data: schema-only branches plus seeded demo companies.** No customer row reaches staging. Staging's sign-ins create new company IDs anyway, so a copy of production's rows would not line up.
+1. **Staging data: a new empty Neon project (`stockroom-staging`) built by our migrations, plus seeded demo companies and one marker customer each.** (First planned as schema-only branches; those would lose `schema_migrations` and the demo rows, see DISCUSSION.md.) No customer row reaches staging. Staging's sign-ins create new company IDs anyway, so a copy of production's rows would not line up.
 2. **No custom domain yet.** Production's address is the token issuer and the MCP resource; changing it reconnects every client. Both stay on `workers.dev`.
-3. **The first real change through the pipeline:** one Neon connection per request instead of one per `forTenant` (step 17's trace: about 240 of `add_to_order_draft`'s 311 ms are two connects). Staging first, compare traces, then production, then a practice rollback.
+3. **The first real change through the pipeline** (planned; moved to the backlog on the fast path, 2026-12-01): one Neon connection per request instead of one per `forTenant` (step 17's trace: about 240 of `add_to_order_draft`'s 311 ms are two connects). Staging first, compare traces, then production, then a practice rollback.
 
 ## Rules that keep rollbacks safe
 
@@ -39,4 +39,4 @@ The plan from step 18, prompt 2, decided with Muhammad on 2026-12-01 (DISCUSSION
 
 ## Not decided here
 
-Alerting (prompt 6), the CI gate's details (prompt 4).
+Alerting: deferred (NOTES.md backlog). The CI gate: `.github/workflows/step-18.yml` and RELEASE.md.

@@ -1,14 +1,16 @@
 # Step 18 notes
 
-Live `/mcp` URL: https://stockroom-mcp.mjunaidca.workers.dev/mcp (production; the staging URL is added in prompt 3)
+Live `/mcp` URL: https://stockroom-mcp.mjunaidca.workers.dev/mcp (production)
+
+Staging: https://stockroom-mcp-staging.mjunaidca.workers.dev/mcp
 
 From step 13 to step 20 every step deploys to this one stable Worker.
 
 ## In my words
 
-**Done when:** _(Muhammad writes this)_
+**Done when:** we now have seperate staging envvironemnt to test each change before we move new updates to production that impact all customers.
 
-**What I learned:** _(Muhammad writes this at the end)_
+**What I learned:** i leanred how to seyp production and stagin envrionmnts
 
 ## Local setup
 
@@ -34,3 +36,15 @@ From step 13 to step 20 every step deploys to this one stable Worker.
 - Re-run after the token edit (run 46670737021): `deploy-staging` **passed** (staging deployed from CI, message `ci 38f7ce0`, live check green). `eval` reached the model and stopped there: every case said `Failed to authenticate. API Error: 401 Invalid bearer token`. Everything before it worked in CI: Postgres, migrations, local D1, the local server with remote Workers AI, the headless sign-in, seeding. Cause: the `CLAUDE_CODE_OAUTH_TOKEN` secret is not a valid token (likely a copy problem: `claude setup-token` prints a long token that wraps). Production stayed skipped: the gate held. `evals/run.ts` now reports a Claude Code sign-in failure as an **error**, not 30 fails.
 - Fast path chosen (Muhammad, 2026-12-01 15:05): short manual pass (2 lines per client), the speed fix moved to the backlog, practice rollback on the live version, alerting deferred.
 - Laptop eval, 2026-12-01 15:06: 30/30 pass, every case 3 of 3, Sonnet 5.5, $1.97 of subscription usage, signed in with `evals/ci-signin.ts` (no `claude mcp login`). Report `evals/results/2026-12-01-15-06-claude-sonnet-5-5.md` carries tool contract e2d4be32bbdb60d3, so the gate opens for this wording.
+- Decisions (Muhammad, 2026-12-01 15:12): `claude.png` and `chatgpt.png` are the staging marker screenshots (copies of `staging-marker-*.png`): after the approved release production runs the same commit. The staging `neondb_owner` password pasted in chat is **not** reset: staging is temporary demo data (accepted risk; reset it if staging ever holds anything real).
+- First release through the pipeline, 2026-12-01 15:17: run 7 (`cad6e78`): test, eval gate, staging and production all green; production version **6fb71628** (`ci cad6e78`), live check 4/4 (`pipeline-first-release.png`). The older waiting run (`cbbfabe`) was cancelled. Finding from the screenshot: GitHub said "The pending deployment protection rules have been skipped": the release went out through the **admin bypass**, not the Approve button, because a repository admin may skip an environment's rules. Fixed: the `production` environment now has `can_admins_bypass: false`, so even the owner must press Approve.
+- Practice rollback, 2026-12-01: `npx wrangler rollback 9a5aeeb8… --name stockroom-mcp --message "practice rollback (step 18)"` took **8 s**; production answered on 9a5aeeb8 (live check 4/4). Rolled forward with `npx wrangler rollback 6fb71628…` in **7 s**, live check 4/4. No build, no data touched, schema unchanged (migrations additive). Production now 6fb71628.
+
+## Backlog (not step 18 work)
+
+- **Speed fix:** one Neon connection per request instead of one per `forTenant` (step 17 trace: about 240 of `add_to_order_draft`'s 311 ms are two connects). Moved out of step 18 on the fast path; a good first real change for step 19.
+- **Alerting:** none yet (deferred): a Cloudflare notification on the Worker's error rate, or an OpenTelemetry backend.
+- **CI eval:** switch on with `EVAL_IN_CI=true` once a valid `CLAUDE_CODE_OAUTH_TOKEN` is stored in the `eval` environment; widen the eval fingerprint to the cases, runner, prompt, model and run count (CODEX-REVIEW.md #2).
+- **Staging in its own Cloudflare account** to give it a token that cannot touch production (CODEX-REVIEW.md #3).
+- **`npm audit`:** `cross-spawn` 7.0.6 (critical, Windows only, dev-time) via `@modelcontextprotocol/ext-apps`; update when ext-apps ships a fix.
+- Carried from step 17: re-send failed events, `audit_log` retention, webhook DNS check, consent tick boxes, delivery-note field in the order form.
