@@ -77,11 +77,30 @@ export type Decision = { go: true } | { go: false; reply: Refusal | InputRequire
 
 const refusal = (text: string): Refusal => ({ content: [{ type: "text", text }], isError: true });
 
-// A stable fingerprint of the arguments: keys sorted, so the same arguments
-// always give the same hash, and any change to them gives another.
+// A stable fingerprint of the arguments: keys sorted at EVERY level, so the
+// same arguments always give the same hash, and any change to them, however
+// deep, gives another.
+//
+// Review fix (step 20, a bug since step 16): this used to be
+// JSON.stringify(args, Object.keys(args).sort()). A key list passed to
+// JSON.stringify is an allow-list applied at every depth, so nested objects
+// lost every key not also used at the top level: an order's `items` hashed
+// as [{}, {}], and changing a confirmed order's quantities kept the same
+// fingerprint.
+export function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+  if (value !== null && typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, v]) => v !== undefined)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`).join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+}
+
 async function fingerprint(args: Record<string, unknown>): Promise<string> {
-  const canonical = JSON.stringify(args, Object.keys(args).sort());
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical));
+  const canonicalArgs = canonical(args);
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonicalArgs));
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 

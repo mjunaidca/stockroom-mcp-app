@@ -65,7 +65,12 @@ export function registerImportTools(server: McpServer, tenant: TenantContext): v
         );
       } catch (error) {
         logEvent(tenant, "import_queue_failed", { importId, kind: error instanceof Error ? error.name : "unknown" });
-        await forTenant(tenant, "write", (db) => stopImport(db, importId, "The orders could not be queued for writing. Nothing was written; run the import again.")).catch(() => {});
+        // Review fix (step 20): if this fails too, say so in the log instead
+        // of swallowing it; get_import_status then reports the import as
+        // stalled after 15 minutes (src/imports.ts).
+        await forTenant(tenant, "write", (db) => stopImport(db, importId, "The orders could not be queued for writing. Nothing was written; run the import again.")).catch((stopError: unknown) =>
+          logEvent(tenant, "import_stop_failed", { importId, kind: stopError instanceof Error ? stopError.name : "unknown" }),
+        );
         return { content: [{ type: "text", text: `Import ${importId} could not be queued just now. Nothing was written. Try the same call again in a moment.` }], isError: true };
       }
       logEvent(tenant, "import_started", { importId, rows: parsed.rowCount, orders: parsed.orders.length, rejected: parsed.rejected.length, batches: envelopes.length });

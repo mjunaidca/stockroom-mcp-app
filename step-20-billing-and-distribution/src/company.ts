@@ -118,18 +118,24 @@ export async function removeMember(ctx: TenantContext, email: string): Promise<R
     .first<{ memberId: string; role: string; userId: string; name: string }>();
   if (!target) return { ok: false, message: `${normalized} is not a member of this company. Nothing was changed.` };
 
-  if (target.role.split(",").includes("admin")) {
-    const admins = await env.DB.prepare(
-      `SELECT count(*) AS n FROM "member" WHERE "organizationId" = ? AND ',' || "role" || ',' LIKE '%,admin,%'`,
-    )
-      .bind(ctx.orgId)
-      .first<{ n: number }>();
-    if ((admins?.n ?? 0) <= 1) {
-      return { ok: false, message: `${normalized} is this company's only admin. Make someone else an admin first. Nothing was changed.` };
-    }
+  // Review fix (step 20, a race since step 07): the "is this the last
+  // admin?" count and the delete used to be two statements, so two admins
+  // removing each other at the same moment could both see "2 admins" and
+  // leave the company with none. Now it is ONE statement: delete this
+  // member only if they are not an admin, or another admin remains. D1 runs
+  // one statement at a time, so the second removal sees the first one's
+  // result and deletes nothing.
+  const removed = await env.DB.prepare(
+    `DELETE FROM "member"
+      WHERE "id" = ? AND "organizationId" = ?
+        AND (',' || "role" || ',' NOT LIKE '%,admin,%'
+             OR (SELECT count(*) FROM "member" o
+                  WHERE o."organizationId" = ? AND o."id" <> ? AND ',' || o."role" || ',' LIKE '%,admin,%') >= 1)`,
+  )
+    .bind(target.memberId, ctx.orgId, ctx.orgId, target.memberId)
+    .run();
+  if ((removed.meta.changes ?? 0) === 0) {
+    return { ok: false, message: `${normalized} is this company's only admin. Make someone else an admin first. Nothing was changed.` };
   }
-
-  const { adapter } = await auth.$context;
-  await adapter.delete({ model: "member", where: [{ field: "id", value: target.memberId }] });
   return { ok: true, email: normalized, name: target.name };
 }

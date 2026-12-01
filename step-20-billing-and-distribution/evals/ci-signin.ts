@@ -59,36 +59,6 @@ let res = await call("/api/auth/sign-in/email", json({ email: EVAL_EMAIL, passwo
 if (!res.ok) res = await call("/api/auth/sign-up/email", json({ email: EVAL_EMAIL, password: PASSWORD, name: "Eval" }));
 if (!res.ok) throw new Error(`sign-in failed: ${res.status} ${await res.text()}`);
 
-// 1b. The eval's fixture: Sana is a member of the eval company (cases
-// 17-invite and the remove-member conversation name her). Added through the
-// real invitation flow; skipped when she is already in.
-// Step 20 (found when the eval's case 29 failed 0/3: Sana was never a
-// member): a FIRST sign-up has no active company in its browser session, so
-// the invitation was refused and the old `if (invite.ok)` skipped it
-// silently. Choose the eval company first, and fail loudly on anything but
-// "already a member".
-const companies = (await (await call("/api/auth/organization/list")).json()) as { id: string }[];
-if (!companies[0]) throw new Error("the eval account has no company");
-res = await call("/api/auth/organization/set-active", json({ organizationId: companies[0].id }));
-if (!res.ok) throw new Error(`could not choose the eval company: ${res.status} ${await res.text()}`);
-// resend: an invitation the eval itself left pending (case 17 invites Sana)
-// is reused instead of refused.
-const invite = await call("/api/auth/organization/invite-member", json({ email: "sana@example.com", role: "member", resend: true }));
-if (!invite.ok) {
-  const text = await invite.text();
-  if (!/already (a )?member/i.test(text)) throw new Error(`could not invite Sana: ${invite.status} ${text}`);
-}
-if (invite.ok) {
-  const { id } = (await invite.json()) as { id: string };
-  const evalCookie = cookie;
-  cookie = "";
-  res = await call("/api/auth/sign-in/email", json({ email: "sana@example.com", password: PASSWORD }));
-  if (!res.ok) res = await call("/api/auth/sign-up/email", json({ email: "sana@example.com", password: PASSWORD, name: "Sana" }));
-  res = await call("/api/auth/organization/accept-invitation", json({ invitationId: id }));
-  if (!res.ok) throw new Error(`Sana could not accept the invitation: ${res.status} ${await res.text()}`);
-  cookie = evalCookie;
-}
-
 // 2. Ask for a code as Claude Code would (PKCE, for our /mcp only).
 const verifier = randomBytes(32).toString("base64url");
 const challenge = createHash("sha256").update(verifier).digest("base64url");
@@ -141,6 +111,33 @@ if (!token.access_token) throw new Error(`token exchange failed: ${res.status}`)
 // The company the token is for (the eval account has exactly one).
 const claims = JSON.parse(Buffer.from(token.access_token.split(".")[1]!, "base64url").toString()) as Record<string, unknown>;
 const orgId = String(claims.org_id ?? ""); // ORG_CLAIM in src/auth/options.ts
+
+// 5. The eval's fixture: Sana is a member of the eval company (cases
+// 17-invite and the remove-member conversation name her). Added through the
+// real invitation flow: the invite_member TOOL (review fix, step 20:
+// Better Auth's own invite route is closed, so invitations come only from
+// our tool, with its audit log and 48-hour expiry), then Sana accepts on the
+// same endpoint our accept page uses. "Already a member" is fine; anything
+// else fails loudly (a silent skip once cost a 0/3 case, see NOTES.md).
+const inviteReply = await fetch(new URL("/mcp", BASE), {
+  method: "POST",
+  headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${token.access_token}` },
+  body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "invite_member", arguments: { email: "sana@example.com", role: "member" } } }),
+});
+const inviteText = await inviteReply.text();
+const inviteJson = inviteText.includes("data: ") ? inviteText.split("\n").find((l) => l.startsWith("data: "))!.slice(6) : inviteText;
+const invited = JSON.parse(inviteJson) as { result?: { isError?: boolean; content?: { text?: string }[]; structuredContent?: { acceptUrl?: string } } };
+const acceptUrl = invited.result?.structuredContent?.acceptUrl;
+if (acceptUrl) {
+  const invitationId = new URL(acceptUrl).searchParams.get("id")!;
+  cookie = "";
+  res = await call("/api/auth/sign-in/email", json({ email: "sana@example.com", password: PASSWORD }));
+  if (!res.ok) res = await call("/api/auth/sign-up/email", json({ email: "sana@example.com", password: PASSWORD, name: "Sana" }));
+  res = await call("/api/auth/organization/accept-invitation", json({ invitationId }));
+  if (!res.ok) throw new Error(`Sana could not accept the invitation: ${res.status} ${await res.text()}`);
+} else if (!/already a member/i.test(invited.result?.content?.[0]?.text ?? "")) {
+  throw new Error(`could not invite Sana: ${inviteText.slice(0, 300)}`);
+}
 
 const dir = mkdtempSync(join(tmpdir(), "stockroom-eval-auth-"));
 const config = join(dir, "mcp.json");

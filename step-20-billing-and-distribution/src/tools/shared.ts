@@ -20,14 +20,24 @@ export const addsRecord = { readOnlyHint: false, destructiveHint: false, idempot
 // The log line holds the tool, the company and the Postgres error code only
 // (book lesson 19.10, gap 6): never rows, SQL, parameters or the connection
 // string, because logs are read by more people than the data is.
+//
+// Review fix (step 20, since step 06): not every database error is worth a
+// retry. Postgres error classes 22 (data exception: a value out of range, a
+// bad date) and 23 (integrity: a duplicate key, a missing reference, a check
+// that failed) will fail again with the same input, so they say to change
+// the input instead. Everything else (connection, timeout, a server that is
+// waking up) still says to retry.
 export function databaseUnavailable(tool: string, tenant: TenantContext, error: unknown) {
-  logEvent(tenant, "database_call_failed", { tool, ...describeDbError(error) });
-  return {
-    content: [
-      { type: "text" as const, text: "The sales database could not be reached just now. Nothing was changed. Try the same call again in a moment." },
-    ],
-    isError: true,
-  };
+  const described = describeDbError(error);
+  logEvent(tenant, "database_call_failed", { tool, ...described });
+  const code = described.code ?? "";
+  const text =
+    code.startsWith("23")
+      ? "The database refused this change because it conflicts with data already there (for example a duplicate or a missing reference). Nothing was changed. Retrying the same call will fail the same way: check the values and change them."
+      : code.startsWith("22")
+        ? "The database refused one of the values (for example a number out of range or an impossible date). Nothing was changed. Retrying the same call will fail the same way: correct the value and call again."
+        : "The sales database could not be reached just now. Nothing was changed. Try the same call again in a moment.";
+  return { content: [{ type: "text" as const, text }], isError: true };
 }
 
 // The MCP version of HTTP 403: the caller is known, but not allowed. A tool

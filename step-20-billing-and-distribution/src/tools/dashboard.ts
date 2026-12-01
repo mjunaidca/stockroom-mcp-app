@@ -23,6 +23,9 @@ import { databaseUnavailable, isoDate, readOnly } from "./shared";
 
 // "Last quarter" when the model gives no period: the last three complete
 // calendar months before today.
+// Review fix (step 20): the longest period a dashboard shows, in months.
+export const MAX_PERIOD_MONTHS = 36;
+
 export function defaultPeriod(today: string): { from: string; to: string } {
   const t = new Date(`${today}T00:00:00Z`);
   const start = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() - 3, 1));
@@ -78,6 +81,12 @@ export function registerDashboardTools(server: McpServer, tenant: TenantContext)
       const period = from || to ? { from: from ?? defaultPeriod(today).from, to: to ?? today } : defaultPeriod(today);
       if (period.from > period.to) {
         return { content: [{ type: "text", text: `The period is empty: from (${period.from}) is after to (${period.to}). Swap them or pick another range.` }], isError: true };
+      }
+      // Review fix (step 20): monthly charts hold at most 36 months, so a
+      // longer period is refused plainly instead of silently losing months.
+      const months = (Number(period.to.slice(0, 4)) - Number(period.from.slice(0, 4))) * 12 + Number(period.to.slice(5, 7)) - Number(period.from.slice(5, 7)) + 1;
+      if (months > MAX_PERIOD_MONTHS) {
+        return { content: [{ type: "text", text: `The period covers ${months} months; a dashboard shows at most ${MAX_PERIOD_MONTHS}. Pick a shorter range (from and to).` }], isError: true };
       }
       try {
         const dashboard = await buildDashboard(tenant, { title, ...period, compare, panels }, today);

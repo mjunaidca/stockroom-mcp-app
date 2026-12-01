@@ -52,7 +52,10 @@ export interface DraftChange {
 export type DraftUpdate = { ok: true; draft: Draft } | { ok: false; message: string };
 
 // The pure rule, kept out of the class so it is easy to read and test.
-export function applyChange(current: Draft | null, change: DraftChange, now: number): DraftUpdate {
+// `lastVersion` is the highest version this person's draft ever had (review
+// fix, step 20): versions never start again at 1 after a clear, so a slow
+// submit holding "version 1" can't clear a NEW draft that also reached 1.
+export function applyChange(current: Draft | null, change: DraftChange, now: number, lastVersion = 0): DraftUpdate {
   const lines = new Map((current?.lines ?? []).map((l) => [l.sku, { ...l }]));
   for (const line of change.lines ?? []) {
     const before = lines.get(line.sku)?.quantity ?? 0;
@@ -71,7 +74,7 @@ export function applyChange(current: Draft | null, change: DraftChange, now: num
     draft: {
       customer: change.customer ?? current?.customer ?? null,
       lines: [...lines.values()],
-      version: (current?.version ?? 0) + 1,
+      version: Math.max(current?.version ?? 0, lastVersion) + 1,
       updatedAt: now,
     },
   };
@@ -114,6 +117,8 @@ export const DRAFT_TTL_MS = 24 * 60 * 60 * 1000;
 
 const DRAFT = "draft";
 const WRITES = "writes";
+// The highest draft version handed out (never reset by a clear).
+const DRAFT_SEQ = "draft-seq";
 
 export class UserState extends DurableObject<Env> {
   // Methods below are called over RPC (stub.getDraft(), stub.changeDraft(...)).
@@ -140,8 +145,9 @@ export class UserState extends DurableObject<Env> {
   }
 
   async changeDraft(change: DraftChange): Promise<DraftUpdate> {
-    const result = applyChange(await this.getDraft(), change, Date.now());
+    const result = applyChange(await this.getDraft(), change, Date.now(), (await this.ctx.storage.get<number>(DRAFT_SEQ)) ?? 0);
     if (!result.ok) return result;
+    await this.ctx.storage.put(DRAFT_SEQ, result.draft.version);
     if (result.draft.lines.length === 0 && !result.draft.customer) await this.ctx.storage.delete(DRAFT);
     else await this.ctx.storage.put(DRAFT, result.draft);
     // Every change pushes the clean-up back to 24 hours from now. An object
@@ -166,7 +172,9 @@ export class UserState extends DurableObject<Env> {
     const now = Date.now();
     let draft = await this.getDraft();
     if (draft && now - draft.updatedAt >= DRAFT_TTL_MS) {
-      await this.ctx.storage.delete(DRAFT);
+      // A day old: no submit can still be in flight, so the version counter
+      // goes with it.
+      await this.ctx.storage.delete([DRAFT, DRAFT_SEQ]);
       draft = null;
     }
     const bucket = await this.ctx.storage.get<Bucket>(WRITES);

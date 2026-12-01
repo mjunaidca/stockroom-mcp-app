@@ -49,7 +49,16 @@ export function authOptions({ baseURL, membershipsOf, registerTenant }: AuthSett
     // The jwt plugin's /token route hands a session a JWT. MCP clients get
     // their tokens from /oauth2/token instead, so this door stays shut
     // (Better Auth's MCP docs say the same).
-    disabledPaths: ["/token"],
+    //
+    // Review fix (step 20, open since step 04): Better Auth's own
+    // "invite a member" route is closed too. Invitations come only from our
+    // invite_member tool (admin check in D1, audit log, 48-hour expiry, one
+    // live link per person). Accepting stays open: our accept page uses it,
+    // and Better Auth checks the signed-in email matches the invitation.
+    // What this does NOT prove is that the person owns that email (no email
+    // service, so no verification): see SECURITY.md, "Invitations without
+    // email verification", an accepted risk.
+    disabledPaths: ["/token", "/organization/invite-member"],
 
     // Slow down password guessing. Counts live in D1 (the rateLimit table),
     // so every copy of the Worker shares them and they survive restarts;

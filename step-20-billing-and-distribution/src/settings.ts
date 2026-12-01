@@ -29,7 +29,14 @@ export const DEFAULT_SETTINGS: CompanySettings = {
 };
 
 // How long a cached copy may live even if no update clears it.
-const CACHE_TTL_SECONDS = 300;
+//
+// Review fix (step 20, since step 07): this was 300 s while the header said
+// "about a minute". The update deletes the cache, but a read that fetched
+// the OLD row just before the update committed can put it back afterwards,
+// and that stale copy then lived for the whole TTL. 60 s is the shortest
+// TTL Workers KV allows, so the worst case is now what the header promises:
+// about a minute (KV's own spread between locations is about that too).
+export const CACHE_TTL_SECONDS = 60;
 
 type Tenant = TenantRoute & Pick<TenantContext, "userId">;
 

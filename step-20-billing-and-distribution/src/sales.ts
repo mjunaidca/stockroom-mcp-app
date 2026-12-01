@@ -141,14 +141,35 @@ const inRange = "($2::date IS NULL OR o.order_date >= $2::date) AND ($3::date IS
 
 const SPECS: Record<Question | SummaryQuery, QuestionSpec> = {
   monthly_revenue: {
-    about: "Revenue, order count and units per calendar month (PKR).",
-    sql: `SELECT to_char(date_trunc('month', o.order_date), 'YYYY-MM') AS month,
-                 count(DISTINCT o.order_id)::int AS orders,
-                 sum(i.quantity)::int AS units,
-                 round(sum(i.quantity * i.unit_price), 2)::float8 AS revenue
-            FROM orders o JOIN order_items i USING (org_id, order_id)
-           WHERE o.org_id = $1 AND ${inRange}
-           GROUP BY 1 ORDER BY 1 LIMIT $4`,
+    about: "Revenue, order count and units per calendar month (PKR); months with no sales show 0.",
+    // Review fix (step 20, a bug since step 19): every month of the range is
+    // listed, sales or not (generate_series), so a finished month with no
+    // sales is a 0, never missing (the projection treated a missing month as
+    // not finished). The range ends at this month at the latest, and the
+    // limit keeps the NEWEST months (it used to keep the oldest).
+    sql: `WITH agg AS (
+            SELECT date_trunc('month', o.order_date)::date AS m,
+                   count(DISTINCT o.order_id)::int AS orders,
+                   sum(i.quantity)::int AS units,
+                   sum(i.quantity * i.unit_price) AS revenue
+              FROM orders o JOIN order_items i USING (org_id, order_id)
+             WHERE o.org_id = $1 AND ${inRange}
+             GROUP BY 1
+          ), bounds AS (
+            SELECT COALESCE(date_trunc('month', $2::date)::date, min(m)) AS lo,
+                   LEAST(COALESCE(date_trunc('month', $3::date)::date, max(m)), date_trunc('month', current_date)::date) AS hi
+              FROM agg
+          ), months AS (
+            SELECT generate_series(lo, hi, interval '1 month')::date AS m FROM bounds WHERE lo IS NOT NULL AND lo <= hi
+          )
+          SELECT month, orders, units, revenue FROM (
+            SELECT to_char(months.m, 'YYYY-MM') AS month,
+                   COALESCE(agg.orders, 0)::int AS orders,
+                   COALESCE(agg.units, 0)::int AS units,
+                   COALESCE(round(agg.revenue, 2), 0)::float8 AS revenue
+              FROM months LEFT JOIN agg USING (m)
+             ORDER BY months.m DESC LIMIT $4
+          ) newest ORDER BY month`,
   },
   top_products: {
     about: "Products ranked by revenue, with units sold (PKR).",

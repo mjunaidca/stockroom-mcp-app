@@ -285,6 +285,9 @@ export const FAILED_EXAMPLES = 10;
 // an envelope delivered twice can't count twice. Only imports this person
 // started, in this company (row-level security does the company part).
 // importId omitted = their most recent import.
+// How long an import may show nothing written before it counts as stalled.
+export const STALLED_AFTER_MS = 15 * 60 * 1000;
+
 export async function importStatus(db: TenantTx, userId: string, importId?: number): Promise<ImportStatus | null> {
   const [job] = await db.query<{ import_id: number; started_at: string; row_count: number; order_count: number; stopped_reason: string | null }>(
     `SELECT import_id, to_char(started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS started_at, row_count, order_count, stopped_reason
@@ -324,11 +327,21 @@ export async function importStatus(db: TenantTx, userId: string, importId?: numb
   );
   const recorded = counts.reduce((sum, c) => sum + c.n, 0);
   const waiting = Math.max(0, job.order_count - recorded);
+  // Review fix (step 20, since step 12): if the queue send failed AND
+  // marking the import stopped failed too, the import used to say "in
+  // progress" forever. The queue retries an envelope within minutes (5
+  // tries, 30 s apart) and the dead-letter consumer records the ones that
+  // give up, so an import with NOTHING recorded after STALLED_AFTER_MS never
+  // reached the queue: say so, with what to do.
+  const stalled =
+    !job.stopped_reason && waiting > 0 && recorded === 0 && Date.now() - Date.parse(job.started_at) > STALLED_AFTER_MS
+      ? "Stopped: no order of this import was written within 15 minutes, so it most likely never reached the queue. Nothing from it is saved; run the same file again (orders already saved are skipped)."
+      : null;
   return {
     import_id: job.import_id,
     started_at: job.started_at,
-    state: job.stopped_reason ? "stopped" : waiting === 0 ? "finished" : "in_progress",
-    stopped_reason: job.stopped_reason,
+    state: job.stopped_reason || stalled ? "stopped" : waiting === 0 ? "finished" : "in_progress",
+    stopped_reason: job.stopped_reason ?? stalled,
     rows: job.row_count,
     orders: job.order_count,
     imported: n("imported"),

@@ -241,6 +241,8 @@ export interface StartedReport {
   // year: nothing new was started, this is the one already going.
   alreadyRunning: boolean;
   startedBy: string;
+  // Only when alreadyRunning: when that open report was started.
+  startedAt?: Date;
 }
 
 // The report row comes first, the run second (as step 12 saved the import
@@ -257,15 +259,32 @@ export async function startReport(db: TenantTx, userId: string, period: { from: 
     [db.orgId, runId, userId, period.from, period.to],
   );
   if (created) return { reportId: created.report_id, runId, alreadyRunning: false, startedBy: userId };
-  const [open] = await db.query<{ report_id: number; run_id: string; started_by: string }>(
-    `SELECT report_id, run_id, started_by FROM reports
+  const [open] = await db.query<{ report_id: number; run_id: string; started_by: string; started_at: Date }>(
+    `SELECT report_id, run_id, started_by, started_at FROM reports
       WHERE org_id = $1 AND period_from = $2 AND period_to = $3 AND stage IN ('collecting', 'awaiting_approval')`,
     [db.orgId, period.from, period.to],
   );
   // The other report finished between our INSERT and this SELECT: rare; the
   // caller asks the user to try again.
   if (!open) throw new Error("report_race");
-  return { reportId: open.report_id, runId: open.run_id, alreadyRunning: true, startedBy: open.started_by };
+  return { reportId: open.report_id, runId: open.run_id, alreadyRunning: true, startedBy: open.started_by, startedAt: new Date(open.started_at) };
+}
+
+// Review fix (step 20, a bug since step 13): an open report row whose
+// Workflow run has died (errored, terminated, finished without closing the
+// row, or gone) used to block its period forever: start_sales_report kept
+// answering "already running" while get_report_status told the user to
+// start again. A run that can't be found is only called dead after a minute,
+// so a run another call created a moment ago (not visible yet) is left alone.
+export const MISSING_RUN_GRACE_MS = 60_000;
+
+export async function runIsDead(runId: string, startedAt: Date, now = Date.now()): Promise<boolean> {
+  try {
+    const s = await (await env.SALES_REPORT.get(runId)).status();
+    return s.status === "errored" || s.status === "terminated" || s.status === "complete";
+  } catch {
+    return now - startedAt.getTime() > MISSING_RUN_GRACE_MS;
+  }
 }
 
 export type ReportStage = "collecting" | "awaiting_approval" | "published" | "refused" | "expired" | "failed" | "cancelled";

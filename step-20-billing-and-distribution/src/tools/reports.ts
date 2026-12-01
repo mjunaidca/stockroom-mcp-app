@@ -7,7 +7,7 @@ import { z } from "zod";
 import { forTenant } from "../db";
 import { span } from "../spans";
 import { widget } from "../widgets";
-import { APPROVAL_WAIT, closeReport, findReport, REPORT_STAGES, reportPeriod, reportText, reportView, runStatus, sendApproval, startReport, type ApprovalPayload, type ReportParams, type ReportRow } from "../sales-report";
+import { APPROVAL_WAIT, runIsDead, closeReport, findReport, REPORT_STAGES, reportPeriod, reportText, reportView, runStatus, sendApproval, startReport, type ApprovalPayload, type ReportParams, type ReportRow } from "../sales-report";
 import { clientSupportsTasks, taskFor } from "../tasks";
 import { readOnly, databaseUnavailable, adminOnly } from "./shared";
 import { confirmFirst, confirmFields, type Sealed } from "../confirm";
@@ -113,6 +113,14 @@ export function registerReportTools(server: McpServer, tenant: TenantContext, co
       let started;
       try {
         started = await forTenant(tenant, "write", (db) => startReport(db, tenant.userId, period));
+        // Review fix (step 20): an open report whose run has died no longer
+        // blocks its year. Close it as failed (with the reason), then start
+        // a fresh one.
+        if (started.alreadyRunning && (await runIsDead(started.runId, started.startedAt ?? new Date()))) {
+          await closeReport(tenant.orgId, started.reportId, "failed", "Failed: its background run stopped before finishing. A new report for the same year was started in its place.");
+          logEvent(tenant, "report_dead_run_closed", { runId: started.runId, reportId: started.reportId });
+          started = await forTenant(tenant, "write", (db) => startReport(db, tenant.userId, period));
+        }
       } catch (error) {
         return databaseUnavailable("start_sales_report", tenant, error);
       }

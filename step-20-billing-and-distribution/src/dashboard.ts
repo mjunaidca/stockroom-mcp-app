@@ -415,14 +415,17 @@ export async function buildDashboard(tenant: TenantContext, spec: DashboardSpec,
   checkSpec(spec.panels);
   const compare = spec.compare ? previousPeriod(spec.from, spec.to) : null;
   const later: Ctx["later"] = [];
-  const panels = await forTenant(tenant, "read", async (db) => {
+  const { panels, currency } = await forTenant(tenant, "read", async (db) => {
     const ctx: Ctx = { db, tenant, from: spec.from, to: spec.to, compare, today, later };
     const out: Panel[] = [];
     for (const [i, p] of spec.panels.entries()) out.push(await buildPanel(ctx, p, `p${i + 1}`));
-    return out;
+    // Review fix (step 20, since step 19): the labels name the company's own
+    // currency (company_settings, step 07), read in the same transaction.
+    const [row] = await db.query<{ currency: string }>("SELECT currency FROM company_settings WHERE org_id = $1", [db.orgId]);
+    return { panels: out, currency: row?.currency ?? "PKR" };
   });
   for (const fill of later) await fill();
-  return { title: spec.title, period: { from: spec.from, to: spec.to }, compare, panels };
+  return { title: spec.title, period: { from: spec.from, to: spec.to }, compare, panels: currency === "PKR" ? panels : panels.map((p) => inCurrency(p, currency)) };
 }
 
 // The drill-down (pick B2): the orders behind one bar, for the app-only tool.
@@ -459,4 +462,12 @@ export function dashboardText(d: Dashboard): string {
   }
   lines.push("The dashboard is on screen where the chat can draw one: give the headline and what stands out, not every number.");
   return lines.join("\n");
+}
+
+// The panels are built with "(PKR)" in their money labels and notes; a
+// company that set another currency sees its own code there instead. Only
+// label and note texts change; the numbers are the same (stored as charged).
+function inCurrency(panel: Panel, currency: string): Panel {
+  const swap = (text: string) => text.replace(/\(PKR\)/g, `(${currency})`).replace(/ PKR\b/g, ` ${currency}`);
+  return JSON.parse(JSON.stringify(panel), (key, value) => ((key === "label" || key === "note" || key === "title") && typeof value === "string" ? swap(value) : value)) as Panel;
 }

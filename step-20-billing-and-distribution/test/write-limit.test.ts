@@ -58,16 +58,22 @@ describe("the limit on real tool calls", () => {
     await seedCompany(colleague.orgId);
   });
 
-  it("refuses the 11th quick change with a wait the model can act on, and changes nothing", async () => {
-    for (let i = 0; i < WRITE_BURST; i++) {
-      const ok = (await callTool("add_to_order_draft", { items: [{ sku: "OIL-CAN-5", quantity: 1 }] }, rep)).result!;
-      expect(ok.isError, `call ${i + 1}`).toBeFalsy();
-    }
+  // Review fix (step 20): this test used to make 10 real calls and expect the
+  // 11th to be refused. Under a full, busy test run those 10 calls sometimes
+  // took over 6 seconds, a token refilled, and the 11th passed: the test
+  // depended on the machine's speed. Now it starts from a bucket with
+  // exactly ONE token whose refill clock starts in the future, so the second
+  // call is refused however slow the run is. (The burst of 10 itself is
+  // proven by the pure spendToken tests above, with fixed clocks.)
+  it("refuses the next quick change with a wait the model can act on, and changes nothing", async () => {
+    await runInDurableObject(userState(rep), (_i, state) => state.storage.put("writes", { tokens: 1, at: Date.now() + 120_000 } satisfies Bucket));
+    const ok = (await callTool("add_to_order_draft", { items: [{ sku: "OIL-CAN-5", quantity: 1 }] }, rep)).result!;
+    expect(ok.isError).toBeFalsy();
     const refused = (await callTool("add_to_order_draft", { items: [{ sku: "OIL-CAN-5", quantity: 1 }] }, rep)).result!;
     expect(refused.isError).toBe(true);
     expect(JSON.stringify(refused.content)).toMatch(/Rate limit reached \(429\).*Nothing was changed.*Wait [1-6] seconds?/);
     const lines = (await callTool("view_order_draft", {}, rep)).result!.structuredContent?.lines as { quantity: number }[];
-    expect(lines[0]!.quantity).toBe(WRITE_BURST);
+    expect(lines[0]!.quantity).toBe(1);
   });
 
   it("does not limit read-only tools", async () => {
@@ -124,9 +130,12 @@ describe("every write tool is limited (guard)", () => {
   });
 
   it("refuses every write tool once the bucket is empty, and nothing reaches Neon", async () => {
-    await drain(admin);
     const before = await orderCount(admin.orgId);
     for (const [tool, args] of Object.entries(sample)) {
+      // Drained right before EACH call (review fix, step 20): drained once,
+      // a slow run of 13 calls lasted over 6 seconds, a token refilled and
+      // one tool got through.
+      await drain(admin);
       const reply = await callTool(tool, args, admin);
       expect(reply.error, `${tool}: ${JSON.stringify(reply.error)}`).toBeUndefined();
       expect(JSON.stringify(reply.result!.content), tool).toContain("Rate limit reached (429)");

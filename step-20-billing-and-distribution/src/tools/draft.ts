@@ -214,15 +214,22 @@ export function registerDraftTools(server: McpServer, tenant: TenantContext, con
       }
       if (!result.ok) return { content: [{ type: "text", text: `${result.message} Your draft was kept as it is.` }], isError: true };
       await publishEvents(tenant, result.eventIds);
-      // Clear only AFTER Neon has the order, and only the version we
-      // submitted. If clearing fails, the order still stands, and a second
-      // submit is caught by create_order's duplicate check.
-      const draft_cleared = await stub.clearDraft(draft.version).then((r) => r.cleared, () => false);
       const o = result.order;
+      // Clear only AFTER Neon has a NEW order, and only the version we
+      // submitted. Review fix (step 20, a bug since step 11): when the order
+      // counts as a duplicate, nothing new was recorded, so the draft is kept
+      // (it used to be cleared, losing a deliberate repeat order). A person
+      // who really wants the same order again records it with create_order
+      // and allow_duplicate, which the reply says.
+      const draft_cleared = o.duplicate ? false : await stub.clearDraft(draft.version).then((r) => r.cleared, () => false);
       const head = o.duplicate
         ? `Not recorded again: ${o.order_number} for ${o.customer} on ${o.order_date} is the same order, recorded a few minutes ago.`
         : `Recorded ${o.order_number} for ${o.customer} (${o.city}) on ${o.order_date}.`;
-      const tail = draft_cleared ? "The draft is cleared." : "The draft changed while the order was being saved (or could not be cleared), so it was kept: check it with view_order_draft.";
+      const tail = o.duplicate
+        ? "The draft was kept. If the user confirms they want this same order a second time, record it with create_order and allow_duplicate: true, then clear the draft."
+        : draft_cleared
+          ? "The draft is cleared."
+          : "The draft changed while the order was being saved (or could not be cleared), so it was kept: check it with view_order_draft.";
       const text = `${head}\n${o.lines.map((l) => `- ${l.quantity} x ${l.name} (${l.sku}) at ${l.unit_price} = ${l.line_total} PKR`).join("\n")}\nTotal: ${o.total} PKR. ${tail}`;
       return { content: [{ type: "text", text }], structuredContent: { ...o, draft_cleared } };
     },
