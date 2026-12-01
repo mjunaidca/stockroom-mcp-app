@@ -9,7 +9,8 @@ import { auth } from "./auth/auth";
 import { limitWrites } from "./write-limit";
 import { requireToolScopes } from "./scopes";
 import { confirmationCodec } from "./confirm";
-import { requestIdFor, resolveTenant, tenantFrom, toAuthInfo, type AccessTokenClaims, type TenantContext } from "./tenant";
+import { auditTools } from "./audit";
+import { logEvent, requestIdFor, resolveTenant, tenantFrom, tenantKey, toAuthInfo, type AccessTokenClaims, type TenantContext } from "./tenant";
 import { consumeImports } from "./import-consumer";
 import { registerTasks } from "./tasks";
 import { registerEvents } from "./event-methods";
@@ -37,6 +38,9 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
   // a changed, expired or someone else's confirmation never reaches our code.
   const confirmations = confirmationCodec(tenant);
   const server = new McpServer({ name: "stockroom-mcp", version: "1.0.0" }, { requestState: { verify: confirmations.verify } });
+  // Step 16: the audit log (src/audit.ts), installed FIRST so the write
+  // limit and the scopes wrap it: a call they refuse is still recorded.
+  auditTools(server, tenant, authInfo?.clientId ?? "unknown");
   // Step 11: from here on, every tool that changes something checks the
   // caller's write limit first (src/write-limit.ts). Must run before any
   // tool is registered.
@@ -127,6 +131,19 @@ const protectedMcp = requireMcpAuth(
           : "This company's account is not set up on this server yet. Contact Stockroom support.";
       console.error(JSON.stringify({ event: "tenant_refused", reason: resolved.reason, requestId }));
       return Response.json({ jsonrpc: "2.0", error: { code: -32003, message }, id: null }, { status: 403 });
+    }
+    // Step 16: a ceiling on ALL calls per person (reads included), against
+    // a runaway script or a stolen token. Cloudflare's rate-limiting binding:
+    // counted per Cloudflare location, so it is approximate, which is fine
+    // for "stop a flood"; the exact per-person write limit (step 11) and the
+    // AI search limit (src/tools/knowledge.ts) sit under it.
+    const { success } = await env.MCP_CALLS.limit({ key: tenantKey(resolved.ctx, "user", resolved.ctx.userId, "mcp-calls") });
+    if (!success) {
+      logEvent(resolved.ctx, "rate_limited", { scope: "mcp_calls" });
+      return Response.json(
+        { jsonrpc: "2.0", error: { code: -32029, message: "Rate limit reached (429): at most 300 calls a minute per person. Wait a minute, then try again." }, id: null },
+        { status: 429, headers: { "Retry-After": "60" } },
+      );
     }
     const token = request.headers.get("Authorization")?.replace(/^Bearer\s+/i, "") ?? "";
     return handler.fetch(request, { authInfo: toAuthInfo(token, claims as AccessTokenClaims, resolved.ctx) });

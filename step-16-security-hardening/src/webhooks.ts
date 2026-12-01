@@ -153,11 +153,13 @@ const unb64 = (text: string) => Uint8Array.from(atob(text), (c) => c.charCodeAt(
 // The client's secret has to be stored (we sign every later delivery with
 // it), but a copy of the database alone must not be enough to forge
 // letters to the client. So it is encrypted (AES-GCM) with a key derived
-// from the Worker's own secret (HKDF with a label of its own, so this key
-// is useless for anything else, and the auth secret itself is never used
-// directly). No new secret to manage.
+// (HKDF, with a label of its own) from WEBHOOK_SEAL_KEY.
+// Step 16: its own Wrangler secret, used for nothing else (one secret, one
+// job). Until step 15 it was derived from BETTER_AUTH_SECRET, so rotating
+// the auth secret would have silently broken every webhook. Rotating this
+// key means re-sealing the stored client secrets first (SECURITY.md).
 async function sealingKey(): Promise<CryptoKey> {
-  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.BETTER_AUTH_SECRET), "HKDF", false, ["deriveKey"]);
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.WEBHOOK_SEAL_KEY), "HKDF", false, ["deriveKey"]);
   return crypto.subtle.deriveKey(
     { name: "HKDF", hash: "SHA-256", salt: new TextEncoder().encode("stockroom-mcp"), info: new TextEncoder().encode("webhook secrets v1") },
     base,

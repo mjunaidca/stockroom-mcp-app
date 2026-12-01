@@ -51,6 +51,8 @@ const READABLE_ANY = [
   "public.reports",
   "public.events",
   "public.event_subscriptions",
+  // Step 16: the audit log, empty until someone changes something.
+  "public.audit_log",
 ];
 
 // The connector role's own connection, the same address the Worker's
@@ -130,7 +132,8 @@ describe("1. tables", () => {
     // Step 10: company_playbook is the fourteenth. Step 12: imports and
     // import_outcomes are the fifteenth and sixteenth. Step 13: reports.
     // Step 15: events and event_subscriptions.
-    expect(companyTables).toHaveLength(19);
+    // Step 16: audit_log.
+    expect(companyTables).toHaveLength(20);
     for (const t of READABLE_ANY) expect(companyTables).toContain(t);
   });
 
@@ -305,6 +308,9 @@ describe("4. roles", () => {
           WHERE grantee = 'stockroom_app' ORDER BY 1, 2`,
       );
       expect(grants.rows.map((g) => `${g.t} ${g.privilege_type}`)).toEqual([
+        // Step 16: the audit log is append-only for the Worker.
+        "public.audit_log INSERT",
+        "public.audit_log SELECT",
         "public.categories SELECT",
         // Step 10: update_company_playbook upserts; no DELETE (an empty
         // playbook is simply not offered).
@@ -424,7 +430,7 @@ describe("5. through the tools", () => {
   });
 
   it("every statement that touches a company table names the caller's company as $1 (the query check)", () => {
-    const business = /\b(events|event_subscriptions|reports|imports|import_outcomes|company_playbook|company_settings|policy_documents|policy_passages|categories|products|customers|orders|order_items|flat_sales|order_lines_1nf|orders_2nf|products_2nf|order_items_2nf)\b/;
+    const business = /\b(audit_log|events|event_subscriptions|reports|imports|import_outcomes|company_playbook|company_settings|policy_documents|policy_passages|categories|products|customers|orders|order_items|flat_sales|order_lines_1nf|orders_2nf|products_2nf|order_items_2nf)\b/;
     const touching = statements.filter((s) => business.test(s.sql));
     expect(touching.length).toBeGreaterThan(20);
     for (const { sql, params } of touching) {

@@ -40,6 +40,16 @@
 	"observability": {
 		"enabled": true
 	},
+	// Step 16: rate limits for every call, reads included (src/index.ts), and
+	// a tighter one for the searches that call Workers AI (each call costs
+	// neurons). Cloudflare's rate-limiting binding: counters live at each
+	// Cloudflare location, so limits are approximate; good for stopping a
+	// flood, not for billing. namespace_id is any number unique in this
+	// account (not a secret). period is 10 or 60 seconds.
+	"ratelimits": [
+		{ "name": "MCP_CALLS", "namespace_id": "1601", "simple": { "limit": 300, "period": 60 } },
+		{ "name": "SEARCH_CALLS", "namespace_id": "1602", "simple": { "limit": 30, "period": 60 } }
+	],
 	// The sales database: Neon Postgres, reached through Hyperdrive, which
 	// keeps a pool of warm connections to Neon near the Worker. The code reads
 	// env.HYPERDRIVE.connectionString and connects with pg as usual.

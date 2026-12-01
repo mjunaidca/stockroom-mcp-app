@@ -7,6 +7,8 @@ import { inviteMember, listCompanyMembers, listMyCompanies, MEMBER_LIST_LIMIT, r
 import { getSettings, updateSettings, type CompanySettings } from "../settings";
 import { getPlaybook, isEmpty as isPlaybookEmpty, PLAYBOOK_LIMITS, playbookSection, replacePlaybook, type Playbook } from "../playbook";
 import { fence } from "../untrusted";
+import { AUDIT_PAGE_MAX, listAudit } from "../audit";
+import { env } from "cloudflare:workers";
 import { readOnly, databaseUnavailable, adminOnly } from "./shared";
 import { confirmFirst, confirmFields, type Sealed } from "../confirm";
 import type { RequestStateCodec } from "@modelcontextprotocol/server";
@@ -345,6 +347,67 @@ export function registerCompanyTools(server: McpServer, tenant: TenantContext, c
       } catch (error) {
         logEvent(tenant, "company_directory_failed", { tool: "remove_member", kind: (error as Error)?.name });
         return { content: [{ type: "text", text: "The member could not be removed just now. Nothing was changed. Try again in a moment." }], isError: true };
+      }
+    },
+  );
+
+  // Step 16: the audit log (src/audit.ts). Admins only: it names people.
+  // Read-only, and itself audited (admin tools are), so looking leaves a trace too.
+  server.registerTool(
+    "list_audit_log",
+    {
+      title: "Show the audit log",
+      description:
+        "Admins only. Shows who did what in the user's company, newest first: each change, each admin action and each refusal (no permission, rate limited, confirmation asked or refused), " +
+        "with the time (UTC), the person's email, the tool, the outcome and which arguments were given (names only, never values). " +
+        `Use it for questions like 'who removed Ali?' or 'what changed this week?'. Filter by tool or outcome; at most ${AUDIT_PAGE_MAX} rows.`,
+      inputSchema: z.object({
+        tool: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/, "A tool name, such as remove_member.").optional().describe("Only this tool, such as remove_member."),
+        outcome: z.enum(["ok", "error", "forbidden", "rate_limited", "confirmation_asked", "confirmation_refused"]).optional().describe("Only this outcome."),
+        limit: z.number().int().min(1).max(AUDIT_PAGE_MAX).default(20).describe(`Rows, 1 to ${AUDIT_PAGE_MAX}. Default 20.`),
+      }),
+      outputSchema: z.object({
+        entries: z.array(
+          z.object({
+            at: z.string().describe("When, ISO 8601 UTC."),
+            who: z.string().describe("The person's email, or their user ID if they are no longer in the auth database."),
+            client: z.string().nullable().describe("The app they used."),
+            tool: z.string(),
+            outcome: z.string(),
+            arguments: z.array(z.string()).describe("Names of the arguments given; values are never stored."),
+            request_id: z.string(),
+          }),
+        ),
+      }),
+      annotations: readOnly,
+    },
+    async ({ tool, outcome, limit }) => {
+      if (tenant.role !== "admin") return adminOnly("read the audit log");
+      try {
+        const rows = await listAudit(tenant, { tool, outcome, limit });
+        const ids = [...new Set(rows.map((r) => r.user_id))];
+        const emails = new Map<string, string>();
+        if (ids.length) {
+          const { results } = await env.DB.prepare(`SELECT "id", "email" FROM "user" WHERE "id" IN (${ids.map(() => "?").join(", ")})`)
+            .bind(...ids)
+            .all<{ id: string; email: string }>();
+          for (const r of results) emails.set(r.id, r.email);
+        }
+        const entries = rows.map((r) => ({
+          at: r.at,
+          who: emails.get(r.user_id) ?? r.user_id,
+          client: r.client_id,
+          tool: r.tool,
+          outcome: r.outcome,
+          arguments: r.arg_names,
+          request_id: r.request_id,
+        }));
+        const text = entries.length
+          ? entries.map((e) => `- ${e.at} ${e.who}: ${e.tool} -> ${e.outcome}${e.arguments.length ? ` (${e.arguments.join(", ")})` : ""}`).join("\n")
+          : "No audit entries match.";
+        return { content: [{ type: "text", text }], structuredContent: { entries } };
+      } catch (error) {
+        return databaseUnavailable("list_audit_log", tenant, error);
       }
     },
   );

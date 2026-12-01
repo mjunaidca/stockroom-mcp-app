@@ -154,3 +154,26 @@ Claude made these picks while he slept (step 15, prompt 2). The trade-offs were 
 **Pattern:** validate at the edge, encode at the output, and never let the model be the only guard (the same idea as SQL parameters and HTML escaping, applied to a model's context).
 - **Q: why does the fence still clean values that already passed the check?** His answer: because it can contain prompt injections or bad bash commands. Half: injections yes, shell commands no (nothing here runs a shell; the danger is text that closes our quotes or fakes a heading of ours). The real reason: the check only runs on NEW text through the tool. Names created before step 16, and any row written another way (a script, a future tool, the database owner), never passed it. The fence is the last place we control, so it doesn't trust that earlier checks happened.
 - **Q: why a database rule when the tool already checks the note?** His answer: because the delivery column gets its own rules. That says what, not why. Why: the tool's check only guards that one door. Any other writer (a future tool that forgets to validate, an import, a script, a bug) goes straight past it, and the database rule still holds for all of them. Two independent guards for one rule (book lesson 18.4), the same idea as row-level security behind the tools' own company checks.
+
+## Prompt 6: secrets, rate limits, audit log (2026-12-01)
+
+**The problems.** (1) `BETTER_AUTH_SECRET` did three jobs, so a leak meant breaking sign-ins, token keys and webhooks at once, and no rotation was written down. (2) Only writes were limited; every AI search costs money and a script could call it thousands of times. (3) "Who removed Ali, and when?" had no answer beyond log lines kept for days.
+
+**Decisions (his picks).** (1) Cloudflare's rate-limiting binding for reads (approximate, free, no extra round trip) over the Durable Object bucket (exact, a round trip on every read). (2) An append-only Neon table for the audit log over logs only or Analytics Engine. (3) Webhooks get their own secret now, while there are 0 subscriptions to re-seal.
+
+**He asked how webhook sealing works** (answered in the thread): the client gives us a secret so it can check our letters are real; we must keep it, so we encrypt it (AES-GCM) before storing; the key was cut (HKDF, "one master secret + a label") from the auth secret, so rotating the auth secret would have silently broken every webhook. Now its own key: one secret, one job.
+
+**What was built, and why this way.**
+- The audit wrapper is installed BEFORE the write limit and the scopes, so they wrap it and a call they refuse is still recorded as rate_limited or forbidden. Like the write limit, one place covers every tool.
+- It records writes, admin tools (even read-only ones: looking at the member list is worth a trace) and refusals, not members' plain reads (they change nothing and would bury what matters).
+- Argument NAMES only: a removal shows `email, confirm_text, confirmation_code`, never the email or the code.
+- Best effort: the audit row is written after the action; a failed audit write is logged loudly but doesn't turn a done action into an error the model would retry.
+- Append-only is enforced by the database grants (INSERT and SELECT only), tested by trying UPDATE and DELETE as the Worker's role.
+- The 300-a-minute ceiling answers HTTP 429 before any tool runs; the AI search ceiling is a tool error the model can explain.
+
+**Pattern:** least privilege applied to secrets (one job each) and to the Worker's own database role (it can add history, never rewrite it).
+
+### Teach-back on prompt 6 (2026-12-01)
+
+- **Q: why install the audit wrapper before the write limit?** His answer: because the audit is not counted. Not quite. Installing it first puts it on the OUTSIDE when a call runs: the write limit's check sits inside it. A call the limit refuses still passes through the audit on its way out and is recorded as `rate_limited`. Installed after, the limit would answer first and the audit would never see the call, so a runaway script hammering `remove_member` would leave no trace: exactly the rows an investigation needs.
+- **Q: why names, never values? One value that must never be in the log.** His answer: not sure. Logs are read by more people (operators, support, a log service) and kept longer than the data deserves, so they must hold nothing that is worth stealing. Examples from our own tools: the `confirmation_code` (a live, sealed approval), a customer's or member's email (personal data), the playbook or a policy's full text (business data), a delivery note with an injected instruction (we would be storing the attack and showing it to admins). The name `email` tells the investigator what kind of call it was; the value stays in the business tables, under their own rules.

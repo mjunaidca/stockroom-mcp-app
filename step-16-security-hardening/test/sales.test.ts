@@ -41,6 +41,8 @@ describe("tools/list", () => {
       "get_report_status",
       "get_sales_summary",
       "invite_member",
+      // Step 16: the audit log (admin only).
+      "list_audit_log",
       "list_company_members",
       "list_my_companies",
       "list_orders",

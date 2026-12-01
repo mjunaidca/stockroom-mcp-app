@@ -27,6 +27,7 @@ export type Scope = (typeof SCOPES)[keyof typeof SCOPES];
 // code also checks the role (adminOnly); this is the client-side guard.
 export const ADMIN_TOOLS: ReadonlySet<string> = new Set([
   "list_company_members",
+  "list_audit_log",
   "invite_member",
   "remove_member",
   "update_company_settings",

@@ -1,6 +1,6 @@
 // Step 08: search by meaning, and the policy documents behind it.
 // Registered for ONE caller: `tenant` comes from the verified token (src/tenant.ts).
-import { logEvent, type TenantContext } from "../tenant";
+import { logEvent, tenantKey, type TenantContext } from "../tenant";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
@@ -13,6 +13,19 @@ import { confirmFirst, confirmFields, type Sealed } from "../confirm";
 import type { RequestStateCodec } from "@modelcontextprotocol/server";
 
 export function registerKnowledgeTools(server: McpServer, tenant: TenantContext, confirmations: RequestStateCodec<Sealed>): void {
+  // Step 16: each search embeds the question with Workers AI, which costs
+  // neurons, so searches have their own per-person ceiling (30 a minute,
+  // wrangler.jsonc). Approximate (counted per Cloudflare location): enough
+  // to stop a script from running up the bill.
+  const searchAllowed = async () => (await env.SEARCH_CALLS.limit({ key: tenantKey(tenant, "user", tenant.userId, "search") })).success;
+  const searchLimited = (tool: string) => {
+    logEvent(tenant, "rate_limited", { scope: "search", tool });
+    return {
+      content: [{ type: "text" as const, text: "Rate limit reached (429): at most 30 searches a minute per person. Nothing was searched. Wait a minute, then try again; answer from results you already have meanwhile." }],
+      isError: true as const,
+    };
+  };
+
   // The title of one policy document, or null if this company has none with
   // that id. Asked before replacing or removing, so the question can name it.
   const documentTitle = (documentId: string) =>
@@ -57,6 +70,7 @@ export function registerKnowledgeTools(server: McpServer, tenant: TenantContext,
       annotations: readOnly,
     },
     async ({ question }) => {
+      if (!(await searchAllowed())) return searchLimited("search_sales_policy");
       try {
         const result = await searchPolicies(tenant, embedderFor(env), question);
         if (result.abstained) {
@@ -112,6 +126,7 @@ export function registerKnowledgeTools(server: McpServer, tenant: TenantContext,
       annotations: readOnly,
     },
     async ({ description, limit }) => {
+      if (!(await searchAllowed())) return searchLimited("find_products");
       try {
         const result = await findProducts(tenant, embedderFor(env), description, limit);
         if (result.abstained) {
