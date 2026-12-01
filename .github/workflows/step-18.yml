@@ -2,7 +2,9 @@
 #
 #   every push        test            380+ tests (cross-tenant suite included), retrieval set
 #   push to main      deploy-staging  only if test passed; then a live check of staging
-#   push to main      eval            only if a tool's wording changed since it was last measured
+#   push to main      eval            if a tool's wording changed since it was last measured:
+#                                     runs the eval in CI when EVAL_IN_CI=true, otherwise
+#                                     fails until a laptop report for that wording is committed
 #   push to main      deploy-production  waits for Muhammad's Approve (GitHub environment
 #                                        "production"), only if staging is green and the eval
 #                                        passed or was not needed; then a live check
@@ -137,8 +139,20 @@ jobs:
           path: step-18-deploy-and-test/evals/results
           key: eval-pass-${{ steps.check.outputs.contract }}
           lookup-only: true
+      # The CI run is behind a switch: repository variable EVAL_IN_CI=true
+      # (Settings > Secrets and variables > Actions > Variables). Off by
+      # default since 2026-12-01 (Muhammad: the CI Claude Code token could not
+      # be set up yet). Off, the job is an EVIDENCE gate: unmeasured wording
+      # fails here, and the fix is to run `npm run evals` on the laptop and
+      # commit the report (it carries the fingerprint).
       - id: run
-        run: echo "eval=${{ steps.check.outputs.needed == 'true' && steps.cache.outputs.cache-hit != 'true' }}" >> "$GITHUB_OUTPUT"
+        run: |
+          pending=${{ steps.check.outputs.needed == 'true' && steps.cache.outputs.cache-hit != 'true' }}
+          if [ "$pending" = "true" ] && [ "${{ vars.EVAL_IN_CI }}" != "true" ]; then
+            echo "::error::Tool wording ${{ steps.check.outputs.contract }} has not been measured. Run 'npm run evals' on the laptop and commit the report in evals/results/ (or set EVAL_IN_CI=true)."
+            exit 1
+          fi
+          echo "eval=$pending" >> "$GITHUB_OUTPUT"
       - if: steps.run.outputs.eval == 'true'
         uses: actions/setup-node@v5
         with:

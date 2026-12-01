@@ -110,6 +110,10 @@ function runTurn(text: string, resumeId?: string): Promise<{ calls: Call[]; repl
         if (typeof event.total_cost_usd === "number") costUsd = event.total_cost_usd;
       }
       if (!out.trim()) error = `claude printed nothing: ${err.slice(0, 300)}`;
+      // Step 18: Claude Code itself could not reach the model (bad or expired
+      // CLAUDE_CODE_OAUTH_TOKEN). That is a broken setup, not a wrong choice
+      // by the model, so report it as an error instead of 30 fails.
+      if (!calls.length && /Failed to authenticate|API Error: 40[13]/.test(reply)) error = `Claude Code could not sign in to the model: ${reply.slice(0, 120)}`;
       done({ calls, reply, sessionId, error, costUsd });
     });
   });

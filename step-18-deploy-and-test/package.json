@@ -28,6 +28,7 @@
     "db:seed": "node --env-file=.env db/seed.ts",
     "db:seed:neon": "node --env-file=.env.neon db/seed.ts",
     "db:seed:staging": "node --env-file=.env.staging db/seed.ts",
+    "db:marker:staging": "node --env-file=.env.staging db/marker.ts",
     "db:app-role": "node --env-file=.env db/app-role.ts",
     "db:app-role:neon": "node --env-file=.env.neon db/app-role.ts",
     "db:app-role:staging": "DB_ENV_FILE=.env.staging node --env-file=.env.staging db/app-role.ts",
