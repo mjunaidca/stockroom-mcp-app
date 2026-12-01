@@ -63,3 +63,30 @@ Claude made these picks while he slept (step 15, prompt 2). The trade-offs were 
 | 2 | Poll and webhook built, push documented (not all three) | yes | No client we target uses any of the three today (proved live in ChatGPT); push needs a Durable Object holding an open connection per listener, a running cost for nobody | a target client starts using push | build for the clients you have |
 | 3 | Webhook subscriptions in a Neon table (not each user's `UserState`) | yes | Delivery asks "who in this company subscribed?", one query here; per-user objects can't be searched without a second index. Already built and unused, so no further spend | many subscribers, or per-user delivery state outgrows a row | store data where the main question is one read |
 | 4 | The playbook's monthly target, once a month (not several levels) | yes | The company already owns this number; levels mean a new setting and more events nobody asked for | a client asks for early warnings | reuse a number the business already owns |
+
+## Prompt 2: the threat model (2026-12-01)
+
+**The problem.** Without a list of what we protect and from whom, hardening means fixing whatever we happen to notice. Indus's questionnaire asks for exactly this list.
+
+**How it was built.** Four questions, in order: what is worth stealing or breaking (assets), who could try (attackers, from an outsider with no token to the model itself), where they can touch the server (every entry point, including queues and the Workflow), and what already stops them (with the test). Whatever is left is a risk, ranked by impact times likelihood.
+
+**What surprised us.**
+- The README's example, "an injected instruction in an order note", has no surface here: orders have no free-text field. The real outsider-controlled text is a user's **display name**: anyone can sign up with any name, and an admin's model reads it in `list_company_members`.
+- The consent page sends no anti-framing header, which the spec makes a MUST.
+- The official pages never mention elicitation or `requestState`; that part of the step comes from the elicitation and multi round-trip pages.
+
+**Pattern:** STRIDE-style thinking without the acronym: assets, actors, entry points, existing controls, residual risks. The ranking decides the order of the next prompts.
+
+### Teach-back on the threat model (2026-12-01)
+
+- **Q: the display name is an outsider's text, but an admin's model reads it. Why is that worse than a member reading it?** His answer: user data prompt injections and similar. Half: that names the attack, not why the reader matters. An injection borrows the power of whoever's model reads it. A member's model can only do member things; an admin's model can remove members, replace policies and publish reports. So the attacker aims their text at the screens admins look at.
+- **Q: why doesn't row-level security help against R1?** His answer: all (each risk needs its own hardening). Not quite. Row-level security answers "which company's rows?". A model tricked into `remove_member` acts inside the caller's own company, with the caller's own valid token and role, so every database check passes. Only something outside the data layer (a person confirming) can tell a wanted delete from an injected one.
+
+### His questions
+
+- **Are scopes defined in Better Auth or here?** Both, with different jobs. Better Auth is the authorization server: it declares the scopes it can grant, shows them on the consent page and writes the granted ones into the token's `scope` claim. Our MCP server is the resource server: it announces which scopes it understands (protected resource metadata), checks the right scope before each tool runs, and answers 403 `insufficient_scope` naming the missing one, so the client can ask the user for more. Issuing and enforcing are separate, like a hotel desk that programs a key card and the door that reads it.
+- **What is HMAC, and why does the MCP SDK ship one?** HMAC is a fingerprint of some data computed with a secret key. Anyone can read the data, but only the holder of the key can produce a matching fingerprint, and changing one character breaks it. A stateless server asking "type SO-1180 to confirm" sends its notes (`requestState`) to the client and gets them back on the retry; between the two calls the client, the model or anyone in between could edit them ("remove member X" becomes "remove member Y"). With an HMAC the server detects any change without storing anything. It is not encryption: the contents stay readable, so no secrets go in it. The SDK ships `createRequestStateCodec` because every stateless server needs this and hand-written versions get the details wrong (comparison timing, binding, expiry).
+
+### Decision: the injection surface (2026-12-01)
+
+**Add a delivery note to orders** (his pick): realistic for a distributor ("deliver after 5 pm, gate 2"), and a real field where outsider-influenced text lands in tool results. The display name (R2) gets the same treatment in prompt 5.
