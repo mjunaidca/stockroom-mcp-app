@@ -5,8 +5,8 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { callConfirmed, callTool, modernRpc } from "./helpers";
 import { seedCompany } from "./sales-db";
 import { joinCompany, newUser, type TestUser } from "./users";
-import { companyUsage, unitsFor } from "../src/usage";
-import { PLANS } from "../src/plans";
+import { companyUsage, unitsFor } from "../src/platform/billing/usage";
+import { PLANS } from "../src/platform/plans";
 import { buyPlan, fakeStripe } from "./billing-helpers";
 import { sessionCookie } from "./users";
 

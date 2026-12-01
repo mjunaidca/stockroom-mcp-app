@@ -12,7 +12,7 @@ export type TestDb = "shared" | "indus";
 export async function withTestDb<T>(work: (db: Client) => Promise<T>, which: TestDb = "shared"): Promise<T> {
   const urls = env as unknown as { TEST_OWNER_DATABASE_URL: string; TEST_OWNER_DATABASE_URL_INDUS: string };
   const client = new Client({ connectionString: which === "indus" ? urls.TEST_OWNER_DATABASE_URL_INDUS : urls.TEST_OWNER_DATABASE_URL });
-  // See src/db.ts: the last error when a Workers socket closes is expected.
+  // See src/platform/db.ts: the last error when a Workers socket closes is expected.
   client.on("error", () => {});
   await client.connect();
   try {
@@ -39,8 +39,8 @@ import alphaReturns from "../policies/alpha/returns.md?raw";
 import indusCredit from "../policies/indus/credit-terms.md?raw";
 import indusDiscounts from "../policies/indus/discounts.md?raw";
 import indusReturns from "../policies/indus/returns.md?raw";
-import { testEmbedder, toPgVector } from "../src/embed";
-import { replaceDocument } from "../src/policies";
+import { testEmbedder, toPgVector } from "../src/sales/embed";
+import { replaceDocument } from "../src/sales/policies";
 import { PRODUCT_DESCRIPTIONS } from "../db/product-descriptions";
 
 export const POLICY_FILES = {

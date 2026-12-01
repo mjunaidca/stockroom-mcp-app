@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { modernRpc, rpc } from "./helpers";
 import { newUser } from "./users";
-import { SOURCE_NAMES } from "../src/dashboard";
+import { SOURCE_NAMES } from "../src/sales/dashboard";
 import reviewSkill from "../skills/monthly-sales-review/SKILL.md?raw";
 import reviewWidgets from "../skills/monthly-sales-review/references/widgets.md?raw";
 

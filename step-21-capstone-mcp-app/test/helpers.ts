@@ -1,6 +1,6 @@
 import { exports } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
-import { userState } from "../src/user-state";
+import { userState } from "../src/sales/user-state";
 import { expect } from "vitest";
 import { newUser, type TestUser } from "./users";
 
@@ -118,7 +118,7 @@ export async function refillWrites(...users: { orgId: string; userId: string }[]
   await Promise.all(users.map((u) => runInDurableObject(userState(u), (_i, state) => state.storage.delete("writes"))));
 }
 
-// Step 16: a destructive tool asks first (src/confirm.ts). These tests speak
+// Step 16: a destructive tool asks first (src/platform/confirm.ts). These tests speak
 // the older protocol revision, which carries no elicitation capability, so
 // the server answers with the two-call fallback: a confirmation_code and what
 // to type. This helper plays a user who agrees: it sends the code back with

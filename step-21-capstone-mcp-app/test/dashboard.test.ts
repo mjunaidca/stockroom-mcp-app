@@ -7,8 +7,8 @@ import { callTool, refillWrites, rpc, type ToolResult } from "./helpers";
 import { seedCompany, setTier } from "./sales-db";
 import { newUser, type TestUser } from "./users";
 import { ORDER, ORDER_TOTAL } from "./event-helpers";
-import { checkSpec, previousPeriod, project, SpecError } from "../src/dashboard";
-import { defaultPeriod } from "../src/tools/dashboard";
+import { checkSpec, previousPeriod, project, SpecError } from "../src/sales/dashboard";
+import { defaultPeriod } from "../src/sales/tools/dashboard";
 import type { Dashboard, Panel } from "../widgets/shared/dashboard-types";
 
 type Kpi = Extract<Panel, { part: "kpi" }>;

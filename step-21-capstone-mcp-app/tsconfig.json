@@ -11,7 +11,7 @@
     // db/*.ts also runs directly in Node (node db/migrate.ts), and Node needs
     // the .ts extension on imports. TypeScript allows it because nothing is emitted.
     "allowImportingTsExtensions": true,
-    // Step 09: src/widgets.ts reads widgets/dist/manifest.json.
+    // Step 09: src/sales/widgets.ts reads widgets/dist/manifest.json.
     "resolveJsonModule": true,
     "skipLibCheck": true,
     // Lets the shadcn CLI resolve "@/..." (the alias Vite uses for web/).

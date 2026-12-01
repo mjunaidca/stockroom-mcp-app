@@ -13,9 +13,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { callConfirmed, callTool, modernRpc, refillWrites, rpc } from "./helpers";
 import { seedCompany } from "./sales-db";
 import { joinCompany, newUser, tokenFor, type TestUser } from "./users";
-import { ADMIN_TOOLS, METHOD_SCOPES, scopeForTool, SCOPES } from "../src/scopes";
-import { withDefaultScopes } from "../src/auth/default-scopes";
-import { deliver, fanOut, type EventMessage } from "../src/webhooks";
+import { ADMIN_TOOLS, METHOD_SCOPES, scopeForTool, SCOPES } from "../src/platform/scopes";
+import { withDefaultScopes } from "../src/platform/auth/default-scopes";
+import { deliver, fanOut, type EventMessage } from "../src/sales/webhooks";
 import { captureQueue, ORDER, receiver } from "./event-helpers";
 
 // A raw POST to /mcp, so we can see the HTTP status and headers.

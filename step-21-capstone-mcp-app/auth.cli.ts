@@ -6,7 +6,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { betterAuth } from "better-auth";
-import { authOptions } from "./src/auth/options";
+import { authOptions } from "./src/platform/auth/options";
 
 const database = new DatabaseSync(":memory:");
 for (const file of readdirSync("migrations").filter((f) => f.endsWith(".sql")).sort()) {

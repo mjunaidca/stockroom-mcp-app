@@ -6,10 +6,10 @@ Stockroom's server is one Worker, `stockroom-inventory`. Everything below is in 
 
 | What | Where it comes from | Holds |
 | --- | --- | --- |
-| **One line per tool call** (`event: "tool_call"`) | `src/telemetry.ts` | tool, orgId, userId, requestId, client, durationMs, outcome (`ok`, `error`, `forbidden`, `rate_limited`, `confirmation_asked`, `confirmation_refused`, `threw`), errorType, argNames. Level: info when ok, warn when the tool answered with an error, error when it threw |
-| **Named events** (`event: "report_failed"`, `"events_publish_failed"`, ...) | `logEvent` in `src/tenant.ts`, used across the code | the event plus orgId, userId, requestId and a few safe fields |
+| **One line per tool call** (`event: "tool_call"`) | `src/platform/telemetry.ts` | tool, orgId, userId, requestId, client, durationMs, outcome (`ok`, `error`, `forbidden`, `rate_limited`, `confirmation_asked`, `confirmation_refused`, `threw`), errorType, argNames. Level: info when ok, warn when the tool answered with an error, error when it threw |
+| **Named events** (`event: "report_failed"`, `"events_publish_failed"`, ...) | `logEvent` in `src/platform/tenant.ts`, used across the code | the event plus orgId, userId, requestId and a few safe fields |
 | **One line per queue batch** (`event: "queue_batch"`) | `src/index.ts` | queue, size, and the requestIds that sent its messages |
-| **Traces** | Cloudflare, automatically, plus our spans (`src/spans.ts`) | per request: `tool <name>` → `neon transaction`, `queue send`, `workflow start`; per queue batch: `queue consume`; D1, KV, Durable Object and fetch calls by Cloudflare itself |
+| **Traces** | Cloudflare, automatically, plus our spans (`src/platform/spans.ts`) | per request: `tool <name>` → `neon transaction`, `queue send`, `workflow start`; per queue batch: `queue consume`; D1, KV, Durable Object and fetch calls by Cloudflare itself |
 | **Invocation logs and metrics** | Cloudflare | every request's status, CPU and wall time; requests, errors and CPU per Worker |
 
 **Never recorded:** argument values, tool output, emails, names, tokens, secrets, SQL or its parameters, and the query string of any URL (`redact_query_string`, because OAuth sign-in URLs carry one-time codes). `test/telemetry.test.ts` checks the tool-call line has exactly the fields above and that a full call leaks no value, email, token or secret.

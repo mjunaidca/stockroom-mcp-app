@@ -5,12 +5,12 @@ import { introspectWorkflow } from "cloudflare:test";
 import { describe, expect, it, vi } from "vitest";
 import { callTool, refillWrites } from "./helpers";
 import { joinCompany, newUser, sessionCookie } from "./users";
-import { removeMember } from "../src/company";
-import { databaseUnavailable } from "../src/tools/shared";
-import { currentTenant } from "../src/tenant";
+import { removeMember } from "../src/platform/company";
+import { databaseUnavailable } from "../src/platform/server";
+import { currentTenant } from "../src/platform/tenant";
 import { seedCompany, withTestDb } from "./sales-db";
-import { canonical } from "../src/confirm";
-import { userState } from "../src/user-state";
+import { canonical } from "../src/platform/confirm";
+import { userState } from "../src/sales/user-state";
 
 describe("confirmations cover nested arguments (since step 16)", () => {
   it("the canonical form keeps every nested key and sorts keys at every level", () => {

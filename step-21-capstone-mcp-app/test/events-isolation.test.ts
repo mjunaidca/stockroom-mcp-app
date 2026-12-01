@@ -16,7 +16,7 @@ import { callTool, modernRpc, refillWrites, type ToolResult } from "./helpers";
 import { seedCompany, setTier } from "./sales-db";
 import { joinCompany, newUser, type TestUser } from "./users";
 import { captureQueue, eventsOf, ORDER, poll, receiver, setTarget, type Receiver } from "./event-helpers";
-import { deliver, fanOut, type EventMessage } from "../src/webhooks";
+import { deliver, fanOut, type EventMessage } from "../src/sales/webhooks";
 
 type Recent = { events: { event_id: string; name: string; data: Record<string, unknown>; next_action: { tool: string } }[] };
 const recent = async (as: TestUser) => ((await callTool("list_recent_events", {}, as)).result as ToolResult).structuredContent as Recent;

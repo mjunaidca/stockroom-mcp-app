@@ -3,7 +3,7 @@
 // remove. Admin-only tools refuse members, and nothing crosses companies.
 import { env, exports } from "cloudflare:workers";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { auth } from "../../src/auth/auth";
+import { auth } from "../../src/platform/auth/auth";
 import { callConfirmed, callTool, refillWrites } from "../helpers";
 import { seedCompany, setTier, withTestDb } from "../sales-db";
 import { joinCompany, newUser, sessionCookie, tokenFor, type TestUser } from "../users";

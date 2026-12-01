@@ -4,7 +4,7 @@
 import { env } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { userState } from "../../src/user-state";
+import { userState } from "../../src/sales/user-state";
 import { rpc } from "../helpers";
 import { newUser } from "../users";
 

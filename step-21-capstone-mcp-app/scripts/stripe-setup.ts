@@ -9,7 +9,7 @@
 //
 //   npm run stripe:setup -- --webhook https://<server>/api/stripe/webhook
 //       Also creates the webhook endpoint for that server (the four events
-//       src/billing.ts handles) if it doesn't exist yet. Stripe shows an
+//       src/platform/billing/billing.ts handles) if it doesn't exist yet. Stripe shows an
 //       endpoint's signing secret only once, when it is created, so in this
 //       mode the script prints THAT SECRET ALONE on standard output (all
 //       messages go to standard error), for a pipe straight into Wrangler,
@@ -28,7 +28,7 @@ const stripe = new Stripe(key);
 const log = (line: string) => console.error(line);
 
 // What we sell. Amounts in cents (Stripe's smallest unit). Keep in step with
-// src/plans.ts (names and prices shown to people).
+// src/platform/plans.ts (names and prices shown to people).
 const PLANS = [
   { plan: "pro", name: "Stockroom Pro", amount: 2900, lookupKey: "stockroom_pro_monthly", description: "3,000 units a month, 10 year-end reports" },
   { plan: "team", name: "Stockroom Team", amount: 9900, lookupKey: "stockroom_team_monthly", description: "15,000 units a month, 50 year-end reports" },

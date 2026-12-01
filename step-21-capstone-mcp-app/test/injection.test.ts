@@ -9,11 +9,11 @@
 //   for a member it stops at the role check.
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
-import { auth } from "../src/auth/auth";
+import { auth } from "../src/platform/auth/auth";
 import { callTool, modernRpc, refillWrites, type ToolResult } from "./helpers";
 import { seedCompany, withTestDb } from "./sales-db";
 import { joinCompany, newUser, type TestUser } from "./users";
-import { fence, quoteValue } from "../src/untrusted";
+import { fence, quoteValue } from "../src/platform/untrusted";
 
 const CUSTOMER = "orders@alnoor-mart.pk";
 let admin: TestUser;

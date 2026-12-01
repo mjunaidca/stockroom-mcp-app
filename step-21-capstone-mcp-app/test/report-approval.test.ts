@@ -12,7 +12,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { callConfirmed, callTool, refillWrites } from "./helpers";
 import { seedCompany, withTestDb } from "./sales-db";
 import { joinCompany, newUser, type TestUser } from "./users";
-import { APPROVAL_EVENT, type ReportParams } from "../src/sales-report";
+import { APPROVAL_EVENT, type ReportParams } from "../src/sales/sales-report";
 
 const FROM = "2025-12-01";
 const TO = "2026-11-30";

@@ -10,7 +10,7 @@ const SCOPE_TEXT: Record<string, string> = {
   profile: "See your name",
   email: "See your email address",
   offline_access: "Stay connected without asking you to sign in again",
-  // Step 16: what the app may do in Stockroom (src/scopes.ts enforces them).
+  // Step 16: what the app may do in Stockroom (src/platform/scopes.ts enforces them).
   "stockroom:read": "Read your company's sales data",
   "stockroom:write": "Record orders and start imports and reports for you",
   "stockroom:admin": "Manage your company (members, settings, playbook, policies, approvals). Only works if you are an admin",

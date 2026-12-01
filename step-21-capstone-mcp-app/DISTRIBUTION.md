@@ -30,7 +30,7 @@ Checked against the official pages on 2026-12-01:
 | Read and write split into separate tools (no catch-all) | ✅ | One tool per action; no tool takes a method or a path |
 | Tool names 64 characters or fewer | ✅ | Longest is 24 |
 | Descriptions say what the tool does and when; no prompt-injection patterns | ✅ with a note | Descriptions describe; a few route ("use X instead") between our own tools, which is allowed (they don't call other software). Review once more before submitting |
-| Actionable errors, never a bare "Internal Server Error" | ✅ | Database, search, rate-limit and plan-limit errors all say what happened and what to do (`src/tools/shared.ts`, `src/usage.ts`) |
+| Actionable errors, never a bare "Internal Server Error" | ✅ | Database, search, rate-limit and plan-limit errors all say what happened and what to do (`src/platform/server.ts`, `src/platform/billing/usage.ts`) |
 | Responses sized for the task | ✅ | Pagination, `limit` arguments, summaries (steps 6, 19) |
 | No collecting conversation data beyond the tool's need | ✅ | We receive tool calls only; the audit log keeps argument names, not values |
 | Not money transfer, not AI media generation | ✅ | We sell our own subscription through Stripe Checkout; no transfers, no image/audio/video generation |

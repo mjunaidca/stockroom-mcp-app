@@ -15,9 +15,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { callTool, refillWrites } from "./helpers";
 import { seedCompany, setTier, withTestDb } from "./sales-db";
 import { joinCompany, newUser, type TestUser } from "./users";
-import type { ImportMessage } from "../src/imports";
+import type { ImportMessage } from "../src/sales/imports";
 // The same function the Worker's queue() entry point calls (src/index.ts).
-import { consumeImports } from "../src/import-consumer";
+import { consumeImports } from "../src/sales/import-consumer";
 
 const HEADER = "order_ref,order_date,customer_email,sku,quantity,unit_price";
 const GOOD = [

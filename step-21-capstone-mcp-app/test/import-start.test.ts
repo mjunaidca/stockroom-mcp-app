@@ -7,7 +7,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { callTool, refillWrites } from "./helpers";
 import { seedCompany, withTestDb } from "./sales-db";
 import { joinCompany, newUser, type TestUser } from "./users";
-import { packEnvelopes, parseImport, ROWS_PER_ENVELOPE, type ImportMessage, type ImportOrder } from "../src/imports";
+import { packEnvelopes, parseImport, ROWS_PER_ENVELOPE, type ImportMessage, type ImportOrder } from "../src/sales/imports";
 
 const HEADER = "order_ref,order_date,customer_email,sku,quantity,unit_price";
 const TODAY = "2026-11-30";

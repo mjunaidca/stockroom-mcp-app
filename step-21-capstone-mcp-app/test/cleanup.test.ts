@@ -5,7 +5,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { callTool, refillWrites } from "./helpers";
 import { seedCompany } from "./sales-db";
 import { newUser, type TestUser } from "./users";
-import { DRAFT_TTL_MS, userState, type Bucket, type Draft } from "../src/user-state";
+import { DRAFT_TTL_MS, userState, type Bucket, type Draft } from "../src/sales/user-state";
 
 const DAY = DRAFT_TTL_MS;
 const storageOf = (who: TestUser) =>

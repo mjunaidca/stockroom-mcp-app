@@ -1,7 +1,7 @@
 // The fixes from the security review (prompt 8).
 import { exports } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { allowedClientMetadataUrl, fetchAllowedClientMetadata } from "../src/auth/client-allowlist";
+import { allowedClientMetadataUrl, fetchAllowedClientMetadata } from "../src/platform/auth/client-allowlist";
 
 describe("client allowlist", () => {
   it("accepts only /oauth/ documents on claude.ai and chatgpt.com", () => {

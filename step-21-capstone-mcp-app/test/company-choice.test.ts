@@ -1,8 +1,8 @@
-// Step 17: which company a sign-in connects (src/auth/company-choice.ts).
+// Step 17: which company a sign-in connects (src/platform/auth/company-choice.ts).
 // Found by the coverage report: tests mint tokens directly, so this logic,
 // which decides the company inside every token, had never run in a test.
 import { describe, expect, it } from "vitest";
-import { companyForConsent, needsCompanyPicker } from "../src/auth/company-choice";
+import { companyForConsent, needsCompanyPicker } from "../src/platform/auth/company-choice";
 
 const alpha = { organizationId: "org-alpha", role: "admin" };
 const beta = { organizationId: "org-beta", role: "member" };

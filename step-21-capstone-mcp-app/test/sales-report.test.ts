@@ -16,7 +16,7 @@ import { introspectWorkflowInstance } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { seedCompany, setTier, withTestDb, type TestDb } from "./sales-db";
 import { newUser, type TestUser } from "./users";
-import type { ReportParams, ReportSummary } from "../src/sales-report";
+import type { ReportParams, ReportSummary } from "../src/sales/sales-report";
 
 const FROM = "2025-12-01";
 const TO = "2026-11-30";

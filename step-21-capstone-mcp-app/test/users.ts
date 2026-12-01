@@ -2,10 +2,10 @@
 // own Better Auth keys, exactly like one from the OAuth flow, so /mcp checks
 // it the same way (signature, issuer, audience, expiry).
 import { env } from "cloudflare:workers";
-import { auth, membershipsOf } from "../src/auth/auth";
-import { ORG_CLAIM } from "../src/auth/options";
+import { auth, membershipsOf } from "../src/platform/auth/auth";
+import { ORG_CLAIM } from "../src/platform/auth/options";
 import { withTestDb } from "./sales-db";
-import type { Plan } from "../src/plans";
+import type { Plan } from "../src/platform/plans";
 
 export interface TestUser {
   email: string;

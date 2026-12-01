@@ -17,8 +17,8 @@ import { callConfirmed, callTool, refillWrites, type ToolResult } from "./helper
 import { seedCompany } from "./sales-db";
 import { joinCompany, newUser, type TestUser } from "./users";
 import { captureQueue, eventsOf, ORDER, setTarget } from "./event-helpers";
-import { nextAction, type EventName } from "../src/events";
-import type { EventData } from "../src/events";
+import { nextAction, type EventName } from "../src/sales/events";
+import type { EventData } from "../src/sales/events";
 
 let admin: TestUser;
 beforeEach(async () => {

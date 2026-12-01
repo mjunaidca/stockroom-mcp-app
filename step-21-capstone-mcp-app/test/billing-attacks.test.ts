@@ -27,11 +27,11 @@ import {
   stripeEvent,
   subscription,
 } from "./billing-helpers";
-import { companyUsage } from "../src/usage";
-import { PLANS } from "../src/plans";
-import { consumeImports } from "../src/import-consumer";
-import type { ImportMessage } from "../src/imports";
-import { APPROVAL_EVENT, type ReportParams } from "../src/sales-report";
+import { companyUsage } from "../src/platform/billing/usage";
+import { PLANS } from "../src/platform/plans";
+import { consumeImports } from "../src/sales/import-consumer";
+import type { ImportMessage } from "../src/sales/imports";
+import { APPROVAL_EVENT, type ReportParams } from "../src/sales/sales-report";
 
 afterEach(() => vi.restoreAllMocks());
 

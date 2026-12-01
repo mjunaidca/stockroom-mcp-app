@@ -64,7 +64,7 @@
 		"run_worker_first": ["/mcp", "/api/*", "/.well-known/*"]
 	},
 	// Step 17: Workers Logs (every console line, JSON lines indexed by key)
-	// and traces (each request's path, with our custom spans, src/spans.ts),
+	// and traces (each request's path, with our custom spans, src/platform/spans.ts),
 	// both kept and searchable in the dashboard. Every request is sampled
 	// (1 = 100%): our volume is small; lower it if logs grow costly.
 	// redact_query_string: OAuth sign-in URLs carry one-time codes and
@@ -137,13 +137,13 @@
 	],
 	// Step 11: per-user state (draft order, write limit), one Durable Object
 	// per signed-in person in one company, named org:<orgId>:user:<userId>
-	// (src/user-state.ts). The class is defined and exported by this same
+	// (src/sales/user-state.ts). The class is defined and exported by this same
 	// Worker (src/index.ts), so it runs right next to /mcp.
 	"durable_objects": {
 		"bindings": [
 			{ "name": "USER_STATE", "class_name": "UserState" },
 			// Step 20: each company's usage meter, one object per company,
-			// named org:<orgId> (src/usage.ts).
+			// named org:<orgId> (src/platform/billing/usage.ts).
 			{ "name": "COMPANY_USAGE", "class_name": "CompanyUsage" }
 		]
 	},
@@ -169,7 +169,7 @@
 	"queues": {
 		"producers": [
 			{ "binding": "ORDER_IMPORTS", "queue": "stockroom-inventory-imports" },
-			// Step 15: webhook delivery of events (src/webhooks.ts). Created with
+			// Step 15: webhook delivery of events (src/sales/webhooks.ts). Created with
 			//   npx wrangler queues create stockroom-inventory-events
 			//   npx wrangler queues create stockroom-inventory-events-dlq
 			{ "binding": "EVENTS", "queue": "stockroom-inventory-events" }
@@ -221,7 +221,7 @@
 	},
 	// Step 13: the year-end sales report runs as a Cloudflare Workflow: a job
 	// of saved steps that survives crashes and redeploys, retries a failed
-	// step on its own, and can wait days for an approval (src/sales-report.ts).
+	// step on its own, and can wait days for an approval (src/sales/sales-report.ts).
 	// The class is defined and exported by this same Worker (src/index.ts),
 	// next to /mcp. `name` is unique in the whole Cloudflare account, so it
 	// carries this Worker's name. No command needed: deploying creates it.

@@ -1,6 +1,6 @@
 // Unit tests for the tenant-scoped names every later step builds on.
 import { describe, expect, it } from "vitest";
-import { tenantKey, tenantObjectName, toEnvelope, type TenantContext } from "../../src/tenant";
+import { tenantKey, tenantObjectName, toEnvelope, type TenantContext } from "../../src/platform/tenant";
 
 const ctx: TenantContext = {
   orgId: "org_A",

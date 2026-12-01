@@ -1,8 +1,8 @@
 // Step 09: the chat widgets. The build's promises, checked on what the Worker
-// really bundles (src/widgets.ts), and the MCP Apps wiring, checked through
+// really bundles (src/sales/widgets.ts), and the MCP Apps wiring, checked through
 // the real /mcp endpoint the way Claude and ChatGPT see it.
 import { beforeAll, describe, expect, it } from "vitest";
-import { widget, widgets } from "../src/widgets";
+import { widget, widgets } from "../src/sales/widgets";
 import { callTool, rpc } from "./helpers";
 import { seedCompany } from "./sales-db";
 import { newUser, type TestUser } from "./users";

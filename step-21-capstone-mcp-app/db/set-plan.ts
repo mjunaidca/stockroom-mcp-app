@@ -10,7 +10,7 @@
 //
 // Billing lives in the SHARED database for every company (0017_billing.sql),
 // so there is no --db option: even Indus Retail's plan is set here.
-// The company's meter re-reads the plan within 5 minutes (src/usage.ts).
+// The company's meter re-reads the plan within 5 minutes (src/platform/billing/usage.ts).
 import pg from "pg";
 import { pickTarget } from "./targets.ts";
 

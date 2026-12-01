@@ -5,7 +5,7 @@ import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { callConfirmed, callTool, refillWrites } from "./helpers";
 import { seedCompany, withTestDb } from "./sales-db";
 import { newUser, type TestUser } from "./users";
-import { applyChange, userState, type Draft } from "../src/user-state";
+import { applyChange, userState, type Draft } from "../src/sales/user-state";
 
 let rep: TestUser;
 let other: TestUser;

@@ -17,8 +17,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { callTool, modernRpc, refillWrites, type ToolResult } from "./helpers";
 import { seedCompany, withTestDb } from "./sales-db";
 import { newUser, type TestUser } from "./users";
-import { EVENTS_EXTENSION, type EventOccurrence, type PollResult } from "../src/events";
-import { consumeEvents, deliver, fanOut, signature, webhookIdFor, type EventMessage } from "../src/webhooks";
+import { EVENTS_EXTENSION, type EventOccurrence, type PollResult } from "../src/sales/events";
+import { consumeEvents, deliver, fanOut, signature, webhookIdFor, type EventMessage } from "../src/sales/webhooks";
 import { captureQueue, eventsOf, ORDER, ORDER_TOTAL, poll, receiver, setTarget, type Receiver } from "./event-helpers";
 
 let admin: TestUser;

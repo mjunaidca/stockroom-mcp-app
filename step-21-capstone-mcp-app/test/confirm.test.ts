@@ -1,4 +1,4 @@
-// Step 16, prompt 4: destructive tools ask first (src/confirm.ts). What must hold:
+// Step 16, prompt 4: destructive tools ask first (src/platform/confirm.ts). What must hold:
 // - a client that can show a form gets input_required (the question and a
 //   sealed requestState); nothing happens until the person answers;
 // - the right answer with the same arguments does it, once;

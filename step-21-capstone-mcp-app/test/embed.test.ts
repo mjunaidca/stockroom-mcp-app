@@ -2,8 +2,8 @@
 // model is replaced by a fake AI binding, and the test embedder is plain code.
 import { describe, expect, it } from "vitest";
 import alphaDiscounts from "../policies/alpha/discounts.md?raw";
-import { checkVectors, EMBEDDING_DIMENSIONS, EmbeddingError, lexiconVector, testEmbedder, workersAiEmbedder } from "../src/embed";
-import { MAX_DOCUMENT_CHARS, PolicyFormatError, splitPolicy, textToEmbed } from "../src/policies";
+import { checkVectors, EMBEDDING_DIMENSIONS, EmbeddingError, lexiconVector, testEmbedder, workersAiEmbedder } from "../src/sales/embed";
+import { MAX_DOCUMENT_CHARS, PolicyFormatError, splitPolicy, textToEmbed } from "../src/sales/policies";
 
 const cosine = (a: number[], b: number[]) => a.reduce((s, x, i) => s + x * b[i]!, 0) / (Math.hypot(...a) * Math.hypot(...b));
 const ones = (n: number) => new Array<number>(n).fill(0.5);

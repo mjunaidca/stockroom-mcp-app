@@ -4,7 +4,7 @@
 // month's usage. Admins get "Upgrade" (to Stripe Checkout) and "Manage
 // billing" (Stripe's customer portal). No card field anywhere: payment only
 // happens on Stripe's own pages, and the plan only changes when Stripe's
-// signed webhook tells the server (src/billing.ts).
+// signed webhook tells the server (src/platform/billing/billing.ts).
 //
 // /billing?company=<id>&plan=pro is the link the chat gives you: it puts that
 // company first and highlights that plan. The link alone does nothing; the

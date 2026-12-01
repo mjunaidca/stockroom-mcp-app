@@ -5,8 +5,8 @@ import { vi } from "vitest";
 import { modernRpc } from "./helpers";
 import { withTestDb } from "./sales-db";
 import type { TestUser } from "./users";
-import { EVENTS_EXTENSION, type EventOccurrence, type PollResult } from "../src/events";
-import { signature, type EventMessage } from "../src/webhooks";
+import { EVENTS_EXTENSION, type EventOccurrence, type PollResult } from "../src/sales/events";
+import { signature, type EventMessage } from "../src/sales/webhooks";
 
 export const ORDER = { customer_email: "orders@alnoor-mart.pk", order_date: "2026-11-20", items: [{ sku: "OIL-CAN-5", quantity: 3 }, { sku: "TEA-GRN-25", quantity: 10 }] };
 export const ORDER_TOTAL = 3 * 2690 + 10 * 380;

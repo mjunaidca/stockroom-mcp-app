@@ -5,7 +5,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { callTool, rpc } from "./helpers";
 import { seedCompany } from "./sales-db";
 import { newUser, type TestUser } from "./users";
-import { QUESTIONS } from "../src/sales";
+import { QUESTIONS } from "../src/sales/sales";
 
 let owner: TestUser;
 type Row = Record<string, string | number | null>;

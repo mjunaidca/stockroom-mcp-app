@@ -25,8 +25,8 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import pg from "pg";
-import { type Embedder, restEmbedder, testEmbedder, toPgVector } from "../src/embed.ts";
-import { replaceDocument } from "../src/policies.ts";
+import { type Embedder, restEmbedder, testEmbedder, toPgVector } from "../src/sales/embed.ts";
+import { replaceDocument } from "../src/sales/policies.ts";
 import { PRODUCT_DESCRIPTIONS } from "./product-descriptions.ts";
 import { pickTarget } from "./targets.ts";
 

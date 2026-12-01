@@ -8,7 +8,7 @@
 // Every attempt must fail. Each company carries a unique marker (a customer,
 // an email and an order number) so any leak shows up in a plain string search.
 import { env, exports } from "cloudflare:workers";
-import { widgets } from "../../src/widgets";
+import { widgets } from "../../src/sales/widgets";
 import { Client } from "pg";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { callConfirmed, callTool, modernRpc, rpc } from "../helpers";

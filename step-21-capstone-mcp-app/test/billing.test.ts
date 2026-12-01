@@ -18,7 +18,7 @@ import {
   subscription,
 } from "./billing-helpers";
 import { joinCompany, newUser, sessionCookie, type TestUser } from "./users";
-import { forStripeLookup } from "../src/db";
+import { forStripeLookup } from "../src/platform/db";
 
 let admin: TestUser;
 let cookie: Headers;

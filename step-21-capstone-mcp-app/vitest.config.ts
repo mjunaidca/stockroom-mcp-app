@@ -27,9 +27,9 @@ export default defineConfig(async () => {
           bindings: {
             BETTER_AUTH_URL: "http://localhost:8787",
             BETTER_AUTH_SECRET: "test-secret-only-for-vitest-0123456789abcdef",
-            // Step 16: the key that seals confirmations (src/confirm.ts).
+            // Step 16: the key that seals confirmations (src/platform/confirm.ts).
             CONFIRM_KEY: "test-confirm-key-only-for-vitest-0123456789abcdef",
-            // Step 16: seals webhook client secrets (src/webhooks.ts).
+            // Step 16: seals webhook client secrets (src/sales/webhooks.ts).
             WEBHOOK_SEAL_KEY: "test-webhook-seal-key-only-for-vitest-0123456789",
             // Step 20: Stripe in tests. Never a real key: every Stripe API
             // call in a test is answered by a fake (test/billing-helpers.ts),
@@ -39,7 +39,7 @@ export default defineConfig(async () => {
             STRIPE_PRICE_PRO: "price_test_pro",
             STRIPE_PRICE_TEAM: "price_test_team",
             TEST_MIGRATIONS: migrations,
-            // Step 08: the test embedder (src/embed.ts), so no test calls
+            // Step 08: the test embedder (src/sales/embed.ts), so no test calls
             // Workers AI or needs the network.
             EMBEDDINGS: "test",
             // The OWNER's address of the local test sales database (rebuilt

@@ -110,7 +110,7 @@ if (!token.access_token) throw new Error(`token exchange failed: ${res.status}`)
 
 // The company the token is for (the eval account has exactly one).
 const claims = JSON.parse(Buffer.from(token.access_token.split(".")[1]!, "base64url").toString()) as Record<string, unknown>;
-const orgId = String(claims.org_id ?? ""); // ORG_CLAIM in src/auth/options.ts
+const orgId = String(claims.org_id ?? ""); // ORG_CLAIM in src/platform/auth/options.ts
 
 // 5. The eval's fixture: Sana is a member of the eval company (cases
 // 17-invite and the remove-member conversation name her). Added through the

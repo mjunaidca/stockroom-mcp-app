@@ -22,16 +22,16 @@
 //
 // It ranks in memory with the same cosine maths pgvector uses, the same
 // splitter, the same "Title: rule" text and the same threshold as the
-// Worker (src/policies.ts, src/thresholds.ts). The database side of search
+// Worker (src/sales/policies.ts, src/sales/thresholds.ts). The database side of search
 // (company scoping, row-level security) is covered by the tests instead.
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { PRODUCT_DESCRIPTIONS } from "../db/product-descriptions.ts";
-import { BGE_M3, type Embedder, restEmbedder, testEmbedder } from "../src/embed.ts";
-import { splitPolicy, textToEmbed } from "../src/policies.ts";
-import { POLICY_RESULTS, thresholdFor } from "../src/thresholds.ts";
+import { BGE_M3, type Embedder, restEmbedder, testEmbedder } from "../src/sales/embed.ts";
+import { splitPolicy, textToEmbed } from "../src/sales/policies.ts";
+import { POLICY_RESULTS, thresholdFor } from "../src/sales/thresholds.ts";
 
 type Expect = { document: string; line: number } | "abstain";
 interface QuestionSet {

@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { callTool, rpc } from "./helpers";
 import { seedCompany, withTestDb } from "./sales-db";
 import { newUser, type TestUser } from "./users";
-import { spendToken, userState, WRITE_BURST, WRITE_REFILL_MS, type Bucket } from "../src/user-state";
+import { spendToken, userState, WRITE_BURST, WRITE_REFILL_MS, type Bucket } from "../src/sales/user-state";
 
 const orderCount = (orgId: string) =>
   withTestDb(async (db) => (await db.query<{ n: number }>("SELECT count(*)::int AS n FROM orders WHERE org_id = $1", [orgId])).rows[0]!.n);

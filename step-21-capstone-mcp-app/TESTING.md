@@ -46,7 +46,7 @@ Every one of the 30 tools is called by name in at least two test files.
 ### What prompt 3 found
 
 - Contract rules: all 30 tools already pass (every input bounded by a limit, pattern or enum; annotations complete; destructive tools confirm).
-- Coverage (2026-12-01): 91% of statements, 84% of branches. Read for holes, not for the number. The hole that mattered: which company a sign-in connects (`src/auth/company-choice.ts`) had never run in a test, because tests mint tokens directly. Now tested. Other low spots are error paths already covered by name in other tests (database down, webhook retries) or Better Auth wiring that only runs in the browser flow (checked by hand in each client).
+- Coverage (2026-12-01): 91% of statements, 84% of branches. Read for holes, not for the number. The hole that mattered: which company a sign-in connects (`src/platform/auth/company-choice.ts`) had never run in a test, because tests mint tokens directly. Now tested. Other low spots are error paths already covered by name in other tests (database down, webhook retries) or Better Auth wiring that only runs in the browser flow (checked by hand in each client).
 
 ## The behavioural eval (prompt 4)
 

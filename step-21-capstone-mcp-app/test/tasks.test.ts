@@ -23,7 +23,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { callConfirmed, callTool, modernRpc, refillWrites, type ToolResult } from "./helpers";
 import { seedCompany, withTestDb } from "./sales-db";
 import { joinCompany, newUser, type TestUser } from "./users";
-import { TASKS_EXTENSION, type DetailedTask } from "../src/tasks";
+import { TASKS_EXTENSION, type DetailedTask } from "../src/sales/tasks";
 
 const TASKS = { extensions: { [TASKS_EXTENSION]: {} } };
 

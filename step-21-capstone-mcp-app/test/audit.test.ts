@@ -11,9 +11,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { callConfirmed, callTool, modernRpc, refillWrites, type ToolResult } from "./helpers";
 import { seedCompany, withTestDb } from "./sales-db";
 import { joinCompany, newUser, type TestUser } from "./users";
-import { outcomeOf } from "../src/audit";
-import { rateLimited } from "../src/write-limit";
-import { deliver, fanOut, type EventMessage } from "../src/webhooks";
+import { outcomeOf } from "../src/platform/audit";
+import { rateLimited } from "../src/sales/write-limit";
+import { deliver, fanOut, type EventMessage } from "../src/sales/webhooks";
 import { captureQueue, ORDER, receiver } from "./event-helpers";
 
 let admin: TestUser;

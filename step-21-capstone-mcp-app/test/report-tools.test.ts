@@ -12,7 +12,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { callTool, refillWrites } from "./helpers";
 import { seedCompany, withTestDb } from "./sales-db";
 import { joinCompany, newUser, type TestUser } from "./users";
-import { reportPeriod } from "../src/sales-report";
+import { reportPeriod } from "../src/sales/sales-report";
 
 type Status = { run_id: string; stage: string; summary: { totals: { orders: number }; months: unknown[]; top_products: unknown[] } | null; started_by_you: boolean };
 

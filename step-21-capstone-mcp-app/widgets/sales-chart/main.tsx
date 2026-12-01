@@ -32,7 +32,7 @@ function summaryFrom(result: ToolResult): Summary | null {
 }
 
 // The label for one bar, from the columns each grouping returns
-// (src/sales.ts: monthly_revenue, top_products, best_customers).
+// (src/sales/sales.ts: monthly_revenue, top_products, best_customers).
 function labelOf(row: Row, by: Summary["group_by"]): string {
   if (by === "month") return String(row.month);
   if (by === "product") return `${row.name} (${row.sku})`;

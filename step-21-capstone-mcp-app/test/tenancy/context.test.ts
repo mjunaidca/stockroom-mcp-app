@@ -2,7 +2,7 @@
 // company and tries to get more than its token allows. Each must fail.
 import { env, exports } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
-import { auth } from "../../src/auth/auth";
+import { auth } from "../../src/platform/auth/auth";
 import { callTool, rpc } from "../helpers";
 import { seedCompany } from "../sales-db";
 import { joinCompany, newUser, type TestUser } from "../users";

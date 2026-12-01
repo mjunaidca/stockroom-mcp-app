@@ -1,4 +1,4 @@
-// Step 17: the tool-call log line (src/telemetry.ts). It must be there for
+// Step 17: the tool-call log line (src/platform/telemetry.ts). It must be there for
 // every call, carry what we need to answer "what happened to this call?",
 // and never carry what must not leave the server: argument values, emails,
 // names, tokens or secrets.
@@ -6,7 +6,7 @@ import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { callTool } from "./helpers";
 import { joinCompany, newUser, type TestUser } from "./users";
-import type { ToolCallLine } from "../src/telemetry";
+import type { ToolCallLine } from "../src/platform/telemetry";
 
 const KEYS = ["argNames", "client", "durationMs", "event", "orgId", "outcome", "requestId", "tool", "userId"];
 
