@@ -27,6 +27,7 @@ import { registerReportTools } from "./tools/reports";
 import { registerDraftTools } from "./tools/draft";
 import { registerCompanyTools } from "./tools/company";
 import { registerKnowledgeTools } from "./tools/knowledge";
+import { registerDashboardTools } from "./tools/dashboard";
 
 // Request scope: the handler calls this factory for EVERY request, so each
 // request gets its own McpServer and nothing leaks from one caller to another.
@@ -90,6 +91,7 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
   registerDraftTools(server, tenant, confirmations);
   registerCompanyTools(server, tenant, confirmations);
   registerKnowledgeTools(server, tenant, confirmations);
+  registerDashboardTools(server, tenant);
 
   return server;
 }

@@ -99,3 +99,8 @@ Muhammad: baseline "commit" (7616759, local; push blocked for Claude, he pushes)
 
 1. *Why is a click through the chat app safer than the widget having its own address?* Muhammad: "you answer." Answer: through the host, the click carries the same signed-in token to the same `/mcp`, so the server checks who you are and which company you belong to exactly as for the model. A widget with its own address would need its own credential inside the page, a second door to guard, and that credential could be read or replayed by anything that runs in the page.
 2. *Why does the projected bar look different?* Muhammad: "because it's a prediction, while the others show data that is present." Right. The look is the honesty: a note can be missed or cropped out of a screenshot, the hatching travels with the bar.
+
+## Prompt 4 teach-back (2026-12-01 16:33, Muhammad: "answer yourself")
+
+1. *What goes wrong if both tools claim every sales question?* The model picks one at random from turn to turn, so the same question gets a chart one day and a dashboard the next, and the eval can't pin a right answer. Each tool's description owns a kind of question: `get_sales_summary` one breakdown, `show_dashboard` an overview, several views or a projection. The eval cases check that line.
+2. *Skip a month that "looks" incomplete, or count by the calendar?* Calendar. "Looks incomplete" means guessing from the data, and a genuinely bad month looks exactly like missing data: skipping it would hide the very drop a manager needs to see. The demo data ending on 18 November is a demo problem, not a rule problem; the note under the chart names the months used, so a person can judge.

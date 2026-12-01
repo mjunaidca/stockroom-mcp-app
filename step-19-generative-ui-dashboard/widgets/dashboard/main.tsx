@@ -103,7 +103,7 @@ function PanelCard({ panel, app, period }: { panel: Panel; app: App | null; peri
   if (panel.part === "kpi") return <PanelBody panel={panel} />;
 
   return (
-    <section className="rounded-md border p-3" aria-busy={busy}>
+    <section className="rounded-md border p-3" aria-busy={busy} data-drilled={drilled ? "" : undefined}>
       {panel.part !== "chart" && panel.part !== "table" && <h2 className="m-0 mb-2 text-sm font-medium">{panel.title}</h2>}
       {drilled ? (
         <div className="space-y-2">
@@ -153,7 +153,9 @@ function DashboardView() {
           reports take the full width. */}
       <div className="grid gap-3 md:grid-cols-2">
         {dashboard.panels.map((panel) => (
-          <div key={panel.id} className={panel.part === "kpi" || panel.part === "report" || panel.part === "table" ? "md:col-span-2" : ""}>
+          // A chart opened into its orders takes the full width too (the table
+          // needs the room); has-[] follows the panel's own state.
+          <div key={panel.id} className={panel.part === "kpi" || panel.part === "report" || panel.part === "table" ? "md:col-span-2" : "has-[section[data-drilled]]:md:col-span-2"}>
             <PanelCard panel={panel} app={app ?? null} period={dashboard.period} />
           </div>
         ))}

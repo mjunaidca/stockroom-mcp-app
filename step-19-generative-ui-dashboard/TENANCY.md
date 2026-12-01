@@ -106,3 +106,9 @@ The live test found one real bug the automated suite could not: the company pick
 - **Same guards:** forced row-level security (USING and WITH CHECK on `app.tenant_id`), searches only through `forTenant`, `WHERE org_id = $1` in every query, the company only from the token. The search tools take only text.
 - **Vector index:** HNSW filters by company after walking the graph, so each search sets `hnsw.iterative_scan = strict_order` for its transaction.
 - **Proof (cross-tenant suite):** the same discount question gives Alpha its 10% rule and Indus its 5% rule; a copy of Alpha's policies planted inside Indus's database never reaches Indus; with every `org_id = $1` stripped from the SQL, row-level security alone still keeps each company's search to its own passages. The data matrix found the two new tables on its own.
+
+## Step 19: the dashboard
+
+- `show_dashboard` takes no company or user: its panels name data **sources** from a fixed list, and the server fills them inside one `forTenant` read transaction for the verified caller (row-level security on top; Indus's panels come from Indus's own database through the router).
+- `my_draft` reads the caller's own Durable Object (`org:<orgId>:user:<userId>`), `my_import` the caller's own imports, `latest_report` follows `get_report_status`'s viewer rules.
+- The drill-down (`get_dashboard_panel`, app-only) filters by an email or SKU the screen sends; the query still runs under the caller's company, so another company's email returns no rows. Tested in `test/dashboard.test.ts` (shared and dedicated tier, stranger company).

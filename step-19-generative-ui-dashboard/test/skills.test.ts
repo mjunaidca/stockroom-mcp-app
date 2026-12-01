@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { modernRpc, rpc } from "./helpers";
 import { newUser } from "./users";
+import { SOURCE_NAMES } from "../src/dashboard";
 import reviewSkill from "../skills/monthly-sales-review/SKILL.md?raw";
 import reviewWidgets from "../skills/monthly-sales-review/references/widgets.md?raw";
 
@@ -67,7 +68,8 @@ describe("the shared monthly-sales-review skill", () => {
     const tools = new Set(((await rpc<{ tools: { name: string }[] }>("tools/list")).result?.tools ?? []).map((t) => t.name));
     // Every `snake_case_name` in backticks that is not a parameter value.
     const named = new Set([...(reviewSkill + reviewWidgets).matchAll(/`([a-z]+(?:_[a-z]+)+)`/g)].map((m) => m[1]!));
-    const values = new Set(["lapsed_customers", "unsold_products", "group_by"]);
+    // Step 19: dashboard source names (show_dashboard panels) are values too.
+    const values = new Set(["lapsed_customers", "unsold_products", "group_by", ...SOURCE_NAMES]);
     const toolNames = [...named].filter((n) => !values.has(n));
     expect(toolNames.length).toBeGreaterThan(4);
     for (const name of toolNames) expect(tools.has(name), name).toBe(true);

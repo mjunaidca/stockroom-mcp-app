@@ -163,8 +163,10 @@ const SPECS: Record<Question | SummaryQuery, QuestionSpec> = {
            GROUP BY p.sku, p.name, c.name ORDER BY revenue DESC, p.sku LIMIT $4`,
   },
   best_customers: {
-    about: "Customers ranked by revenue, with their city, order count and last order date (PKR).",
-    sql: `SELECT cu.name AS customer, cu.city,
+    about: "Customers ranked by revenue, with their city, email, order count and last order date (PKR).",
+    // Step 19: the email is the customer's key, so a dashboard bar can open
+    // exactly that customer's orders (names are not unique).
+    sql: `SELECT cu.name AS customer, cu.city, cu.email,
                  count(DISTINCT o.order_id)::int AS orders,
                  to_char(max(o.order_date), 'YYYY-MM-DD') AS last_order,
                  round(sum(i.quantity * i.unit_price), 2)::float8 AS revenue
@@ -172,7 +174,7 @@ const SPECS: Record<Question | SummaryQuery, QuestionSpec> = {
             JOIN customers cu USING (org_id, customer_id)
             JOIN order_items i USING (org_id, order_id)
            WHERE o.org_id = $1 AND ${inRange}
-           GROUP BY cu.customer_id, cu.name, cu.city ORDER BY revenue DESC, cu.name LIMIT $4`,
+           GROUP BY cu.customer_id, cu.name, cu.city, cu.email ORDER BY revenue DESC, cu.name LIMIT $4`,
   },
   revenue_by_category: {
     about: "Revenue per product category, with the category's buyer and its share of the total (PKR, percent).",
