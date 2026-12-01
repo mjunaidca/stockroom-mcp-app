@@ -57,6 +57,8 @@ export interface Receiver {
 }
 
 let receivers = 0;
+const handlers = new Map<string, (init?: RequestInit) => Promise<Response>>();
+const realFetch = globalThis.fetch;
 
 export function receiver(host = `hooks-${receivers++}.example.com`): Receiver {
   const r: Receiver = {
@@ -69,11 +71,7 @@ export function receiver(host = `hooks-${receivers++}.example.com`): Receiver {
     events: [],
   };
   const seen = new Set<string>();
-  const real = globalThis.fetch;
-  const previous = vi.isMockFunction(globalThis.fetch) ? globalThis.fetch : null;
-  vi.spyOn(globalThis, "fetch").mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    if (!url.startsWith(r.url)) return previous ? previous(input, init) : real(input, init);
+  handlers.set(r.url, async (init) => {
     const headers = new Headers(init?.headers);
     const body = String(init?.body ?? "");
     const webhookId = headers.get("webhook-id") ?? "";
@@ -92,6 +90,15 @@ export function receiver(host = `hooks-${receivers++}.example.com`): Receiver {
       r.events.push(parsed);
     }
     return new Response(null, { status: 204 });
+  });
+  // One fetch stand-in for every receiver: it routes by URL and lets every
+  // other request through. Installed again on each call because a test's
+  // mocks are reset between tests; the URLs are unique, so the shared map
+  // never sends one test's letters to another test's receiver.
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const handler = [...handlers.entries()].find(([prefix]) => url.startsWith(prefix))?.[1];
+    return handler ? handler(init) : realFetch(input, init);
   });
   return r;
 }

@@ -44,6 +44,8 @@ describe("tools/list", () => {
       "list_company_members",
       "list_my_companies",
       "list_orders",
+      // Step 15: the events fallback for clients without the Events extension.
+      "list_recent_events",
       "prepare_order",
       "remove_member",
       "remove_policy_document",
