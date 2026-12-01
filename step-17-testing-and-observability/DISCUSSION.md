@@ -68,3 +68,13 @@ Claude: right. And we wrote the 30 cases knowing the tools, so the requests lean
 **Q2. Why must the eval's system prompt never name a tool?**
 Muhammad: because it's intent testing; naming the tool would hand over the call.
 Claude: right. A prompt that says "use list_recent_events for what's new" would pass case 01 even with a bad description, so the eval would measure the prompt, not the thing we change and ship.
+
+## After prompt 5: teach-back
+
+**Q1. Why log only argument names, when values would make debugging easier?**
+Muhammad: we would leak data in traces.
+Claude: right. Logs leave our database for Cloudflare's, anyone with dashboard access can read them, they may be exported later, and a customer's email there is personal data we can't delete on request. Names tell us enough to debug (which fields were sent); the values stay in Neon, under row-level security.
+
+**Q2. Why are the audit log and the tool-call log two different things?**
+Muhammad: audit is about actions taken by users; tracing tracks all the steps (spans) in a call.
+Claude: right, and the deeper split is who reads it and how long it lives. The audit log is a business record: per company, read by that company's admins, kept in Neon. The tool-call log and traces are for us, the operator: every call, every company, and they expire.
