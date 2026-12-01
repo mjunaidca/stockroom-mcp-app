@@ -1,0 +1,56 @@
+# Step 16 CI: the tests and the retrieval question set, on every push or pull
+# request that touches step 16. Runs only in this fork (learner-owned file).
+#
+# Needs no secret: the tests use the test embedder, and the retrieval eval
+# uses bge-m3 vectors recorded in step-16-security-hardening/evals/fixtures,
+# so the real model is measured without calling it.
+name: step-16
+
+on:
+  push:
+    paths: ["step-16-security-hardening/**", ".github/workflows/step-15.yml"]
+  pull_request:
+    paths: ["step-16-security-hardening/**", ".github/workflows/step-15.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: step-16-security-hardening
+    services:
+      # Postgres 17 with pgvector, the same major versions as the laptop.
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          # Like the laptop: connections are trusted, so the connector role
+          # needs no password (the tests never use a real one).
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TEST_OWNER_URL: postgres://postgres@localhost:5432/stockroom_step16_test
+      TEST_OWNER_URL_INDUS: postgres://postgres@localhost:5432/stockroom_step16_indus_test
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-16-security-hardening/package-lock.json
+      - run: npm ci
+      - name: Create the two test databases
+        run: |
+          psql postgres://postgres@localhost:5432/postgres -c "CREATE DATABASE stockroom_step16_test"
+          psql postgres://postgres@localhost:5432/postgres -c "CREATE DATABASE stockroom_step16_indus_test"
+      - name: Tests (includes the cross-tenant suite)
+        run: npm test
+      - name: Retrieval question set (recorded bge-m3 vectors)
+        run: npm run eval:retrieval
