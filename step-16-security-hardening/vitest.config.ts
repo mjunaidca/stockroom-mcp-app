@@ -4,6 +4,13 @@ import { TEST_APP_URL, TEST_APP_URL_INDUS, TEST_OWNER_URL, TEST_OWNER_URL_INDUS 
 
 // Runs the tests inside the real Workers runtime (workerd), not in Node,
 // using the same wrangler.jsonc as `wrangler dev` and `wrangler deploy`.
+//
+// A passing run still prints about 12 "uncaught exception" lines from the
+// runtime itself. Each is a test doing something on purpose: cancelling a
+// report run ("User called terminate"), a database that stays down until the
+// run fails ("Neon is down"), and an approval wait that runs out
+// (WorkflowTimeoutError). A refusal (a removed or demoted person) is no
+// longer one of them: it ends the run normally (src/sales-report.ts).
 export default defineConfig(async () => {
   // Read the D1 migrations here (in Node) and hand them to the test setup
   // file, which applies them to the test copy of the auth database.

@@ -17,7 +17,6 @@
 // The `reports` row in Neon (0012) is what people read; each step writes its
 // name there as `progress`.
 import { env, WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep, type WorkflowStepConfig } from "cloudflare:workers";
-import { NonRetryableError } from "cloudflare:workflows";
 import { forTenant, type TenantRoute, type TenantTx } from "./db";
 import { salesSummary, type SummaryResult } from "./orders";
 import type { Row } from "./sales";
@@ -61,26 +60,32 @@ export interface ApprovalPayload {
   requestId: string;
 }
 
-// A run that must stop for good, without retries: the person lost the right,
-// or the report row isn't there. The message carries REFUSED: so the catch
-// below can tell it from a step that simply kept failing.
-const REFUSED = "REFUSED: ";
-function refuse(reason: string): never {
-  throw new NonRetryableError(REFUSED + reason, "ReportRefused");
+// A run that must stop for good: the person lost the right, or the report
+// row isn't there. That is an expected answer, not a crash, so a step RETURNS
+// it instead of throwing. Two reasons: a throw would be retried (wrong: the
+// person is still removed on the next try) and Cloudflare would record the
+// run as errored, which tells an operator something broke when nothing did.
+// The run reads the refusal, closes the report and ends normally, with
+// stage "refused" in its output.
+export interface Refusal {
+  refused: string;
 }
+const refuse = (reason: string): Refusal => ({ refused: reason });
+const isRefusal = (value: unknown): value is Refusal =>
+  typeof value === "object" && value !== null && "refused" in value;
 
 // Authority NOW, before the step touches data: is the person who asked for
 // the report still a member of the company? The run can last days (the
 // approval wait), and they may have been removed since (AGENTS.md).
-async function starterRoute(params: ReportParams): Promise<TenantRoute> {
+async function starterRoute(params: ReportParams): Promise<TenantRoute | Refusal> {
   const now = await currentTenant(params.tenant.orgId, params.tenant.userId, params.tenant.requestId);
-  if (!now.ok) refuse("the person who asked for this report is no longer a member of the company, so it was not finished.");
+  if (!now.ok) return refuse("the person who asked for this report is no longer a member of the company, so it was not finished.");
   return now.ctx;
 }
 
 // Writes the step's name as progress. Idempotent: setting the same words
 // twice leaves the row as it was. Only while the report is still collecting.
-async function markProgress(route: TenantRoute, reportId: number, progress: string): Promise<void> {
+async function markProgress(route: TenantRoute, reportId: number, progress: string): Promise<Refusal | null> {
   const updated = await forTenant(route, "write", (db) =>
     db.query<{ report_id: number }>(
       `UPDATE reports SET progress = $3, updated_at = now()
@@ -91,15 +96,17 @@ async function markProgress(route: TenantRoute, reportId: number, progress: stri
   );
   // Row-level security hides another company's report, so a run whose params
   // point at someone else's report finds nothing here and stops.
-  if (!updated.length) refuse("this report is not open in this company any more.");
+  return updated.length ? null : refuse("this report is not open in this company any more.");
 }
 
 // One summary section. Read only, so running it twice gives the same rows.
 // The SAME query get_sales_summary uses, so the report and the chat can
 // never disagree about a number.
-async function section(params: ReportParams, progress: string, groupBy: "month" | "product" | "customer", limit: number): Promise<SummaryResult> {
+async function section(params: ReportParams, progress: string, groupBy: "month" | "product" | "customer", limit: number): Promise<SummaryResult | Refusal> {
   const route = await starterRoute(params);
-  await markProgress(route, params.reportId, progress);
+  if (isRefusal(route)) return route;
+  const stopped = await markProgress(route, params.reportId, progress);
+  if (stopped) return stopped;
   return salesSummary(route, { group_by: groupBy, from: params.from, to: params.to, limit });
 }
 
@@ -370,15 +377,27 @@ export class SalesReportWorkflow extends WorkflowEntrypoint<Env, ReportParams> {
     const log = (name: string, fields: Record<string, unknown> = {}) =>
       logEvent(params.tenant, name, { reportId: params.reportId, runId: event.instanceId, ...fields });
 
+    // A refusal: close the report with the reason (its own step, so it is
+    // retried if the database blips), and end the run normally.
+    const stop = async (refusal: Refusal) => {
+      await step.do("close report", DB_STEP, () => closeReport(params.tenant.orgId, params.reportId, "refused", `Refused: ${refusal.refused}`));
+      log("report_refused", { reason: refusal.refused });
+      return { reportId: params.reportId, stage: "refused" as const, reason: refusal.refused };
+    };
+
     try {
       // Three read-only sections, each its own step: if "top customers"
       // fails, the retry (or a restart) does not redo the months or products.
       const months = await step.do("totals by month", DB_STEP, () => section(params, "totals by month", "month", 12));
+      if (isRefusal(months)) return await stop(months);
       const products = await step.do("top products", DB_STEP, () => section(params, "top products", "product", TOP_N));
+      if (isRefusal(products)) return await stop(products);
       const customers = await step.do("top customers", DB_STEP, () => section(params, "top customers", "customer", TOP_N));
+      if (isRefusal(customers)) return await stop(customers);
 
-      await step.do("save draft", DB_STEP, async () => {
+      const drafted = await step.do("save draft", DB_STEP, async (): Promise<Refusal | null> => {
         const route = await starterRoute(params);
+        if (isRefusal(route)) return route;
         await saveDraft(route, params.reportId, {
           period: { from: params.from, to: params.to },
           totals: months.totals,
@@ -386,7 +405,9 @@ export class SalesReportWorkflow extends WorkflowEntrypoint<Env, ReportParams> {
           top_products: products.groups,
           top_customers: customers.groups,
         });
+        return null;
       });
+      if (drafted) return await stop(drafted);
       log("report_draft_saved", { revenue: months.totals.revenue });
 
       // The run parks here, maybe for days. Nothing runs, nothing is billed
@@ -408,27 +429,23 @@ export class SalesReportWorkflow extends WorkflowEntrypoint<Env, ReportParams> {
       const outcome = await step.do("publish", DB_STEP, async () => {
         const approver = await currentTenant(params.tenant.orgId, approval.approverId, approval.requestId);
         if (!approver.ok || approver.ctx.role !== "admin") {
-          refuse("the person who approved it is no longer an admin of the company, so it was not published. A current admin can start the report again.");
+          return refuse("the person who approved it is no longer an admin of the company, so it was not published. A current admin can start the report again.");
         }
         const route = await starterRoute(params);
+        if (isRefusal(route)) return route;
         return publishReport(route, params.reportId, approval.approverId);
       });
+      if (isRefusal(outcome)) return await stop(outcome);
       log("report_published", { approverId: approval.approverId, outcome });
       return { reportId: params.reportId, stage: "published" as const };
     } catch (error) {
-      // A step that kept failing after its retries, or a refusal. Close the
+      // A real failure: a step that kept failing after its retries. Close the
       // report with a reason (in its own step, so it is retried too), then
-      // rethrow so Cloudflare shows the run as errored.
-      // A step's error comes back from Cloudflare's store as text, sometimes
-      // with the error's name in front, so look for the marker anywhere.
+      // rethrow so Cloudflare shows the run as errored: here something did break.
       const message = error instanceof Error ? error.message : String(error);
-      const at = message.indexOf(REFUSED);
-      const refused = at >= 0;
-      const reason = refused
-        ? `Refused: ${message.slice(at + REFUSED.length)}`
-        : "Failed: one of the report's steps kept failing after its retries (usually the database could not be reached). Start the report again; nothing was published.";
-      await step.do("close report", DB_STEP, () => closeReport(params.tenant.orgId, params.reportId, refused ? "refused" : "failed", reason));
-      log(refused ? "report_refused" : "report_failed", { error: message.slice(0, 200) });
+      const reason = "Failed: one of the report's steps kept failing after its retries (usually the database could not be reached). Start the report again; nothing was published.";
+      await step.do("close report", DB_STEP, () => closeReport(params.tenant.orgId, params.reportId, "failed", reason));
+      log("report_failed", { error: message.slice(0, 200) });
       throw error;
     }
   }

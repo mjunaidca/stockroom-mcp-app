@@ -134,7 +134,9 @@ describe("authority at run time", () => {
     // publish, that person is a plain member.
     const { instance, runId } = await runWithApproval(admin, approver.userId, () => setRole(approver, "member"));
     await using _ = instance;
-    await instance.waitForStatus("errored");
+    // A refusal is an expected answer, not a crash: the run ends normally.
+    await instance.waitForStatus("complete");
+    expect(await instance.getOutput()).toMatchObject({ stage: "refused" });
     const r = await row(admin.orgId, runId);
     expect(r).toMatchObject({ stage: "refused", approved_by: null });
     expect(r!.reason).toMatch(/no longer an admin/);
@@ -146,7 +148,9 @@ describe("authority at run time", () => {
     await using _ = instance;
     await instance.waitForStepResult({ name: "save draft" });
     await removeMember(starter);
-    await instance.waitForStatus("errored");
+    // A refusal is an expected answer, not a crash: the run ends normally.
+    await instance.waitForStatus("complete");
+    expect(await instance.getOutput()).toMatchObject({ stage: "refused" });
     const r = await row(admin.orgId, runId);
     expect(r).toMatchObject({ stage: "refused", approved_by: null });
     expect(r!.reason).toMatch(/no longer a member/);

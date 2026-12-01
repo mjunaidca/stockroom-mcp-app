@@ -129,7 +129,9 @@ describe("authority and isolation", () => {
     const reportId = await plantReport(user);
     await env.DB.prepare(`DELETE FROM "member" WHERE "userId" = ? AND "organizationId" = ?`).bind(user.userId, user.orgId).run();
     await using instance = await run(paramsFor(user, reportId));
-    await instance.waitForStatus("errored");
+    // A refusal is an expected answer, not a crash: the run ends normally.
+    await instance.waitForStatus("complete");
+    expect(await instance.getOutput()).toMatchObject({ stage: "refused" });
     const row = await reportRow(user.orgId, reportId);
     expect(row).toMatchObject({ stage: "refused", summary: null, progress: null });
     expect(row!.reason).toMatch(/no longer a member/);
@@ -141,7 +143,9 @@ describe("authority and isolation", () => {
     const victimReport = await plantReport(b);
     // A's real company and person, B's report number.
     await using instance = await run(paramsFor(a, victimReport));
-    await instance.waitForStatus("errored");
+    // A refusal is an expected answer, not a crash: the run ends normally.
+    await instance.waitForStatus("complete");
+    expect(await instance.getOutput()).toMatchObject({ stage: "refused" });
     expect(await reportRow(b.orgId, victimReport)).toMatchObject({ stage: "collecting", progress: null, summary: null, reason: null });
   });
 
