@@ -20,3 +20,25 @@ Claude: half right. Supply chain is the family, but this one is a specific bug: 
 
 Muhammad proposed deleting the old step D1 databases so only production and staging remain.
 Muhammad picked **A** (delete steps 04 to 12's D1 databases and Workers, after exporting each D1 to a git-ignored .sql file).
+Done 2026-12-01 on his "del": exported first, then deleted the nine Workers and nine D1s. Steps 04 to 12 are now judged from code and tags only; any one can be brought back from git plus its `.sql` export (with a new secret, so its clients sign in again).
+
+## Prompt 2: the plan
+
+Shape (accepted): dev = laptop; staging = new Worker `stockroom-mcp-staging` with its own D1, KV, queues, Workflow, rate limits, secrets and Neon branches (shared + Indus) behind its own Hyperdrive configs; production = `stockroom-mcp`, untouched. One `wrangler.jsonc` with Wrangler environments: one codebase, configuration per environment.
+
+- **Pick 1: A**, schema-only Neon branches plus seeded demo companies. No customer row reaches staging (checklist: no tenant data shared between environments); staging sign-ins make new company IDs anyway, so a full copy would not line up.
+- **Pick 2: A**, keep `workers.dev` for both. Production's address is the token issuer; changing it reconnects every client.
+- **Pick 3:** Muhammad could not follow the first explanation; re-explained (below).
+- **Pick 3: A**, the one-connection-per-request fix is the first real change sent through staging, then production, then the practice rollback. (Re-explained as: one phone call to the warehouse with both questions, instead of two calls.)
+
+Plan written to ENVIRONMENTS.md.
+
+## After prompt 2: teach-back
+
+**Q1. Why does "migrations only add" make a rollback one step?**
+Muhammad: it breaks, as the database and the code contract will be broken.
+Claude: right. Concretely: a release drops `orders.delivery_note`; we roll the code back; the old code still selects `delivery_note`, so every order call fails, and the rollback can't bring the column (or its data) back. Additive changes keep the old code's contract true. The pattern is **expand, then contract**: add the new thing in one release, move the code to it, and drop the old thing only in a later release, once no version you might roll back to still uses it.
+
+**Q2. Why must the Workflow name change in staging but not the Durable Object?**
+Muhammad: not sure.
+Claude: a Workflow's `name` is unique across the whole Cloudflare account, so two Workers can't both own `stockroom-mcp-sales-report`. A Durable Object class belongs to the Worker that defines it: `stockroom-mcp-staging`'s `UserState` objects are a separate set from `stockroom-mcp`'s even with the same class and object names. Two shops can both have a locker "A1"; only one company in the city can be called "Stockroom Reports Ltd".
