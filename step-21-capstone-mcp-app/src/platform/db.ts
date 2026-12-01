@@ -1,13 +1,14 @@
-// The one door to the sales databases (Neon Postgres, through Hyperdrive).
+// The one door to the business database (Neon Postgres, through Hyperdrive).
 // Every tool reaches Postgres through forTenant, and forTenant is the ONLY
 // place in the Worker that (1) picks WHICH database a company lives in (the
 // tenant router) and (2) sets which company a query is for.
 //
-// Step 07: two tiers (TENANCY.md). A shared-tier company lives in the shared
-// database (env.HYPERDRIVE) with every other small company, kept apart by
-// row-level security. A dedicated-tier company has its own Neon project,
-// reached through its own Hyperdrive binding (env.HYPERDRIVE_<NAME>), named
-// in the D1 tenant registry. Tools never know which one they got.
+// Step 21: Stockroom Inventory v1 has one tier, shared: every company lives
+// in the one database (env.HYPERDRIVE), kept apart by row-level security.
+// The dedicated tier the sales assistant had (step 07) is out of scope
+// (SPEC.md section 10). The router still exists, and still fails closed: a
+// company the registry puts on any other tier is refused, never quietly
+// sent to the shared database.
 //
 // Hyperdrive: env.HYPERDRIVE.connectionString looks like a normal Postgres
 // address, but it points at Cloudflare's pool near this Worker, which keeps
@@ -42,11 +43,10 @@ export interface TenantTx {
 export type Access = "read" | "write";
 
 // What the router needs from the tenant context: the company and where it lives.
-export type TenantRoute = Pick<TenantContext, "orgId" | "tier" | "hyperdriveBinding">;
+export type TenantRoute = Pick<TenantContext, "orgId" | "tier">;
 
-// The router could not find the database a company is registered for.
-// Fails closed: we never fall back to the shared database, or a dedicated
-// company with a missing binding would write into everyone's tables.
+// The router could not place a company. Fails closed: we never fall back to
+// the shared database for a company registered somewhere else.
 export class TenantRoutingError extends Error {
   override name = "TenantRoutingError";
 }
@@ -54,29 +54,17 @@ export class TenantRoutingError extends Error {
 // Turns a tenant into the Hyperdrive connection string of its database.
 export function connectionStringFor(tenant: TenantRoute): string {
   if (tenant.tier === "shared") return env.HYPERDRIVE.connectionString;
-  const binding = tenant.hyperdriveBinding;
-  // The registry only allows HYPERDRIVE_<NAME>, so a dedicated company can
-  // never be pointed at the shared HYPERDRIVE binding; check again here.
-  if (!binding || !/^HYPERDRIVE_[A-Z0-9_]+$/.test(binding)) {
-    throw new TenantRoutingError("dedicated tenant without a valid Hyperdrive binding name");
-  }
-  // Env is typed from wrangler.jsonc; a binding chosen at run time needs an
-  // index lookup, so we check the shape instead of trusting a cast.
-  const candidate = (env as unknown as Record<string, unknown>)[binding];
-  if (typeof candidate !== "object" || candidate === null || typeof (candidate as Hyperdrive).connectionString !== "string") {
-    throw new TenantRoutingError(`no Hyperdrive binding ${binding} in this Worker`);
-  }
-  return (candidate as Hyperdrive).connectionString;
+  throw new TenantRoutingError(`no database for the ${String(tenant.tier)} tier in this Worker`);
 }
 
 // Opens a connection, starts a transaction, names the company for this
 // transaction only, runs `work`, commits, and always closes the connection.
 //
 // "read" transactions are READ ONLY: Postgres refuses any write inside them,
-// whatever the SQL says. "write" is used only by create_order.
+// whatever the SQL says. "write" is for tools that change something.
 //
 // If anything in `work` throws, the whole transaction rolls back, so a write
-// tool never leaves half an order behind.
+// tool never leaves half a change behind.
 export async function forTenant<T>(tenant: TenantRoute, access: Access, work: (tx: TenantTx) => Promise<T>): Promise<T> {
   // Step 17: one span per transaction, so a trace shows how long each tool
   // waited on Neon (connect, the queries, commit). Which database, never SQL
@@ -101,7 +89,7 @@ export async function forStripeLookup<T>(key: StripeKey, work: (tx: Pick<TenantT
   if (!key.id) throw new Error("forStripeLookup needs a key");
   const setting = key.kind === "session" ? "app.stripe_session" : "app.stripe_customer";
   return span("neon transaction", { "db.system.name": "postgresql", "db.operation.name": "stripe lookup" }, () =>
-    runTransaction({ orgId: "", tier: "shared", hyperdriveBinding: null }, "read", (tx) => work({ query: tx.query }), { setting, value: key.id }),
+    runTransaction({ orgId: "", tier: "shared" }, "read", (tx) => work({ query: tx.query }), { setting, value: key.id }),
   );
 }
 
@@ -129,7 +117,7 @@ async function runTransaction<T>(
   // listen, ignore it while closing, and log anything else (without rows).
   let closing = false;
   client.on("error", (error) => {
-    if (!closing) console.error("sales database connection error", describeDbError(error));
+    if (!closing) console.error("business database connection error", describeDbError(error));
   });
   await client.connect();
   try {

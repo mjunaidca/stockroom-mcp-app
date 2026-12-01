@@ -7,13 +7,13 @@
 //   typed text or a "decline" changes nothing;
 // - a client without forms gets the two-call fallback, with the same checks
 //   on the confirmation_code it sends back;
-// - yes/no tools (clear_order_draft, update_company_settings) need only a yes.
+// - yes/no tools (update_company_settings) need only a yes.
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createRequestStateCodec } from "@modelcontextprotocol/server";
-import { callTool, modernRpc, refillWrites, type ToolResult } from "./helpers";
+import { callTool, modernRpc, type ToolResult } from "./helpers";
 import { joinCompany, newUser, type TestUser } from "./users";
-import { seedCompany } from "./sales-db";
+import { withTestDb } from "./db";
 
 const FORMS = { elicitation: { form: {} } };
 
@@ -36,7 +36,6 @@ const isMember = async (user: TestUser, orgId: string) =>
 beforeEach(async () => {
   admin = await newUser("confirm-admin");
   ali = await joinCompany(await newUser("confirm-ali"), admin.orgId, "member");
-  await refillWrites(admin);
 });
 
 describe("with a form (elicitation)", () => {
@@ -150,34 +149,28 @@ describe("without a form: the two-call fallback", () => {
     expect(await isMember(ali, admin.orgId)).toBe(false);
   });
 
-  it("a code for one document can't remove another", async () => {
-    await callTool("add_policy_document", { document_id: "returns", content: "# Returns\n1. Returns are accepted within 7 days." }, admin);
-    await callTool("add_policy_document", { document_id: "credit", content: "# Credit\n1. Credit terms are 30 days." }, admin);
-    const code = codeFrom((await callTool("remove_policy_document", { document_id: "returns" }, admin)).result!)!;
-    const swapped = (await callTool("remove_policy_document", { document_id: "credit", confirmation_code: code, confirm_text: "credit" }, admin)).result!;
+  it("a code for one person can't remove another", async () => {
+    const bilal = await joinCompany(await newUser("confirm-bilal"), admin.orgId, "member");
+    const code = codeFrom((await callTool("remove_member", { email: ali.email }, admin)).result!)!;
+    const swapped = (await callTool("remove_member", { email: bilal.email, confirmation_code: code, confirm_text: bilal.email }, admin)).result!;
     expect(swapped.content[0]!.text).toMatch(/different action or different details/);
+    expect(await isMember(bilal, admin.orgId)).toBe(true);
   });
 });
 
 describe("yes/no tools", () => {
-  it("clear_order_draft asks for a yes (no typing), and asks nothing when there is no draft", async () => {
-    await seedCompany(admin.orgId);
-    await refillWrites(ali);
-    expect((await ask(ali, "clear_order_draft", {})).result!.structuredContent).toEqual({ cleared: false });
-    await callTool("add_to_order_draft", { items: [{ sku: "OIL-CAN-5", quantity: 2 }] }, ali);
-    const first = (await ask(ali, "clear_order_draft", {})).result!;
+  const approvalLimit = async (orgId: string) =>
+    withTestDb(async (db) => (await db.query<{ v: string }>("SELECT approval_limit::text AS v FROM company_settings WHERE org_id = $1", [orgId])).rows[0]?.v ?? null);
+
+  it("update_company_settings asks for a yes (no typing); no changes nothing, yes saves", async () => {
+    const first = (await ask(admin, "update_company_settings", { approval_limit: 4000 })).result!;
     expect(first.resultType).toBe("input_required");
     expect(Object.keys(first.inputRequests!.confirm!.params.requestedSchema.properties)).toEqual(["confirm"]);
-    expect((await answer(ali, "clear_order_draft", {}, first.requestState!, { confirm: false })).result!.isError).toBe(true);
-    expect((await answer(ali, "clear_order_draft", {}, first.requestState!, { confirm: true })).result!.structuredContent).toEqual({ cleared: true });
-  });
-
-  it("adding a NEW policy document asks nothing; replacing one asks for its id", async () => {
-    const add = (await ask(admin, "add_policy_document", { document_id: "fresh", content: "# Fresh\n1. A brand new rule." })).result!;
-    expect(add.resultType).not.toBe("input_required");
-    expect(add.isError).toBeFalsy();
-    const replace = (await ask(admin, "add_policy_document", { document_id: "fresh", content: "# Fresh\n1. A replacement rule." })).result!;
-    expect(replace.resultType).toBe("input_required");
-    expect(replace.inputRequests!.confirm!.params.message).toContain("type: fresh");
+    expect(first.inputRequests!.confirm!.params.message).toContain("approval_limit to 4000");
+    expect((await answer(admin, "update_company_settings", { approval_limit: 4000 }, first.requestState!, { confirm: false })).result!.isError).toBe(true);
+    expect(await approvalLimit(admin.orgId)).toBeNull();
+    const done = (await answer(admin, "update_company_settings", { approval_limit: 4000 }, first.requestState!, { confirm: true })).result!;
+    expect(done.structuredContent).toMatchObject({ approvalLimit: 4000, isDefault: false });
+    expect(await approvalLimit(admin.orgId)).toBe("4000.00");
   });
 });

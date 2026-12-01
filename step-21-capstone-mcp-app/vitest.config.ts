@@ -1,6 +1,6 @@
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
-import { TEST_APP_URL, TEST_APP_URL_INDUS, TEST_APP_URL_INV, TEST_OWNER_URL, TEST_OWNER_URL_INDUS, TEST_OWNER_URL_INV } from "./test/global-setup.ts";
+import { TEST_APP_URL, TEST_OWNER_URL } from "./test/global-setup.ts";
 
 // Runs the tests inside the real Workers runtime (workerd), not in Node,
 // using the same wrangler.jsonc as `wrangler dev` and `wrangler deploy`.
@@ -17,10 +17,7 @@ export default defineConfig(async () => {
     plugins: [
       cloudflareTest({
         wrangler: { configPath: "./wrangler.jsonc" },
-        // Step 08: never reach Cloudflare from a test. The AI binding is
-        // always remote (there is no local model), so without this every test
-        // run would need a wrangler login and the network. Tests use the test
-        // embedder (EMBEDDINGS below) and never call env.AI.
+        // Never reach Cloudflare from a test.
         remoteBindings: false,
         miniflare: {
           // Fixed test values, so tests never depend on your .dev.vars.
@@ -29,8 +26,6 @@ export default defineConfig(async () => {
             BETTER_AUTH_SECRET: "test-secret-only-for-vitest-0123456789abcdef",
             // Step 16: the key that seals confirmations (src/platform/confirm.ts).
             CONFIRM_KEY: "test-confirm-key-only-for-vitest-0123456789abcdef",
-            // Step 16: seals webhook client secrets (src/sales/webhooks.ts).
-            WEBHOOK_SEAL_KEY: "test-webhook-seal-key-only-for-vitest-0123456789",
             // Step 20: Stripe in tests. Never a real key: every Stripe API
             // call in a test is answered by a fake (test/billing-helpers.ts),
             // and webhooks are signed with this made-up endpoint secret.
@@ -39,27 +34,15 @@ export default defineConfig(async () => {
             STRIPE_PRICE_PRO: "price_test_pro",
             STRIPE_PRICE_TEAM: "price_test_team",
             TEST_MIGRATIONS: migrations,
-            // Step 08: the test embedder (src/sales/embed.ts), so no test calls
-            // Workers AI or needs the network.
-            EMBEDDINGS: "test",
-            // The OWNER's address of the local test sales database (rebuilt
+            // The OWNER's address of the local test business database (rebuilt
             // by test/global-setup.ts). Only test setup code uses it, to plant
             // data and inspect roles; the Worker never reads it.
             TEST_OWNER_DATABASE_URL: TEST_OWNER_URL,
-            // The same for Indus Retail's dedicated test database (step 07).
-            TEST_OWNER_DATABASE_URL_INDUS: TEST_OWNER_URL_INDUS,
-            // Step 21: Stockroom Inventory's test database (its own fresh
-            // migrations), until the sales code is deleted.
-            TEST_OWNER_DATABASE_URL_INV: TEST_OWNER_URL_INV,
           },
           // The Worker's HYPERDRIVE binding points at the same test database
           // as the connector role, so every tool call in a test runs under
           // row-level security exactly as it does in production.
-          // Step 21: HYPERDRIVE_INVENTORY exists ONLY in tests (not in
-          // wrangler.jsonc): the inventory tests route through the real
-          // forTenant to the inventory test database while HYPERDRIVE still
-          // serves the sales tests. It goes away when sales is deleted.
-          hyperdrives: { HYPERDRIVE: TEST_APP_URL, HYPERDRIVE_INDUS: TEST_APP_URL_INDUS, HYPERDRIVE_INVENTORY: TEST_APP_URL_INV },
+          hyperdrives: { HYPERDRIVE: TEST_APP_URL },
         },
       }),
     ],

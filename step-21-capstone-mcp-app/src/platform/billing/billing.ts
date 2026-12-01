@@ -21,11 +21,10 @@ import { env } from "cloudflare:workers";
 import { forStripeLookup, forTenant, type TenantRoute, type TenantTx } from "../db";
 import { PLANS, isPlan, type PaidPlan, type Plan } from "../plans";
 import { currentTenant } from "../tenant";
-import { companyUsage } from "./usage";
 
 // Billing rows always live in the shared database (see the header).
 function billingRoute(orgId: string): TenantRoute {
-  return { orgId, tier: "shared", hyperdriveBinding: null };
+  return { orgId, tier: "shared" };
 }
 
 // One Stripe client per Worker copy: configuration only, no request data.
@@ -414,12 +413,9 @@ async function subscriptionChanged(event: Stripe.Event, sub: Stripe.Subscription
 // Stripe's `created` is in whole seconds, so two events in the same second
 // both apply, in arrival order; only a strictly older one is stale.
 async function applyOnce(orgId: string, event: Stripe.Event, apply: (tx: TenantTx) => Promise<void | false>): Promise<"applied" | "duplicate" | "stale"> {
-  const outcome = await applyOnceIn(orgId, event, apply);
-  // The company's meter keeps a copy of the plan (src/platform/billing/usage.ts): drop it so
-  // the next call reads the new plan from Neon. If this fails, the copy
-  // expires by itself within 5 minutes.
-  if (outcome === "applied") await companyUsage({ orgId }).forgetPlan().catch(() => {});
-  return outcome;
+  // Step 21: no cached copy of the plan to drop any more (the usage meter is
+  // gone); every check reads billing_accounts in its own transaction.
+  return applyOnceIn(orgId, event, apply);
 }
 
 async function applyOnceIn(orgId: string, event: Stripe.Event, apply: (tx: TenantTx) => Promise<void | false>): Promise<"applied" | "duplicate" | "stale"> {

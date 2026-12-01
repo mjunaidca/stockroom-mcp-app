@@ -8,7 +8,7 @@
 import { env, exports } from "cloudflare:workers";
 import Stripe from "stripe";
 import { vi } from "vitest";
-import { withTestDb } from "./sales-db";
+import { withTestDb } from "./db";
 
 export const DEPLOYMENT = new URL(env.BETTER_AUTH_URL).host;
 

@@ -4,16 +4,14 @@ import { env, exports } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
 import { auth } from "../../src/platform/auth/auth";
 import { callTool, rpc } from "../helpers";
-import { seedCompany } from "../sales-db";
 import { joinCompany, newUser, type TestUser } from "../users";
 
-let ayesha: TestUser; // admin of a company with sales data
-let chen: TestUser; // admin of another company, no data
+let ayesha: TestUser; // admin of one company
+let chen: TestUser; // admin of another company
 
 beforeAll(async () => {
   ayesha = await newUser("ctx-ayesha");
   chen = await newUser("ctx-chen");
-  await seedCompany(ayesha.orgId);
 });
 
 // /mcp's raw answer, for the cases where the request never reaches a tool.
@@ -39,20 +37,17 @@ describe("the company comes only from the token", () => {
   it("no tool's input schema has a company, user or tenant field", async () => {
     const reply = await rpc<{ tools: { name: string; inputSchema: { properties?: Record<string, unknown> } }[] }>("tools/list", {}, ayesha);
     // Only the field names count (a tool may be ABOUT the company, such as
-    // get_company_settings, as long as it never takes one as input).
+    // update_company_settings, as long as it never takes one as input).
     const fields = reply.result!.tools.flatMap((t) => Object.keys(t.inputSchema.properties ?? {}).map((f) => ({ tool: t.name, f })));
     expect(fields.length).toBeGreaterThan(0);
     expect(fields.filter(({ f }) => /org|tenant|company|user_?id|member_?id|account/i.test(f))).toEqual([]);
   });
 
-  it("a tool argument naming another company is ignored: Chen still sees only Chen's (empty) data", async () => {
-    const reply = await callTool(
-      "answer_business_question",
-      { question: "repeat_customers", limit: 50, org_id: ayesha.orgId, orgId: ayesha.orgId, company: ayesha.orgId },
-      chen,
-    );
+  it("a tool argument naming another company is ignored: Chen still sees only Chen's own people", async () => {
+    const reply = await callTool("list_company_members", { org_id: ayesha.orgId, orgId: ayesha.orgId, company: ayesha.orgId }, chen);
     expect(reply.result?.isError).toBeFalsy();
-    expect(reply.result?.structuredContent?.rows).toEqual([]);
+    const members = reply.result?.structuredContent?.members as { email: string }[];
+    expect(members.map((m) => m.email)).toEqual([chen.email]);
   });
 
   it("a token for a company the user doesn't belong to is refused (403)", async () => {
@@ -81,10 +76,10 @@ describe("membership and role are checked on every request", () => {
     const reply = await callTool("list_company_members", {}, dana);
     expect(reply.result?.isError).toBe(true);
     expect(reply.result?.content[0]?.text).toContain("Permission denied (403)");
-    // ...but a member still reads the company's sales: membership decides
-    // which data, the role decides what they may do with it.
-    const sales = await callTool("answer_business_question", { question: "repeat_customers" }, dana);
-    expect((sales.result?.structuredContent?.rows as unknown[]).length).toBeGreaterThan(0);
+    // ...but a member still reads what members may: membership decides
+    // which company, the role decides what they may do there.
+    const plan = await callTool("get_my_plan", {}, dana);
+    expect(plan.result?.isError).toBeFalsy();
   });
 });
 

@@ -4,14 +4,13 @@ import { z } from "zod";
 import { describeDbError } from "./db";
 import { logEvent, type TenantContext } from "./tenant";
 
-// Hints for the client. create_order (and step 11's submit_order_draft) only ADD
-// an order (they never overwrite or delete), so they are not destructive;
-// calling one twice could add two orders, so they are not idempotent. No
-// tool reaches outside Stockroom's own database.
+// Hints for the client. A tool that only ADDS a record (never overwrites or
+// deletes) is not destructive; calling it twice could add two records, so it
+// is not idempotent. No tool reaches outside Stockroom's own database.
 export const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
 export const addsRecord = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } as const;
 
-// What every sales tool returns when Postgres itself fails (Neon asleep and
+// What every tool returns when Postgres itself fails (Neon asleep and
 // slow to wake, a network blip, a timeout). The model gets a plain next step;
 // the real error goes to the Worker's logs for us, not to the model, because
 // it can carry internal detail (table names, hosts) the model can't act on.
@@ -35,7 +34,7 @@ export function databaseUnavailable(tool: string, tenant: TenantContext, error: 
       ? "The database refused this change because it conflicts with data already there (for example a duplicate or a missing reference). Nothing was changed. Retrying the same call will fail the same way: check the values and change them."
       : code.startsWith("22")
         ? "The database refused one of the values (for example a number out of range or an impossible date). Nothing was changed. Retrying the same call will fail the same way: correct the value and call again."
-        : "The sales database could not be reached just now. Nothing was changed. Try the same call again in a moment.";
+        : "The database could not be reached just now. Nothing was changed. Try the same call again in a moment.";
   return { content: [{ type: "text" as const, text }], isError: true };
 }
 

@@ -19,10 +19,9 @@ export interface TenantContext {
   // What the user may do in this company (membership decides WHICH
   // company's data; the role decides WHAT they may do there).
   role: Role;
-  // Which database the company lives in. Only the tenant router reads it.
+  // Which database the company lives in. Stockroom Inventory v1 offers only
+  // the shared tier (SPEC.md section 10); the router refuses anything else.
   tier: Tier;
-  // For a dedicated company: the Hyperdrive binding of its own database.
-  hyperdriveBinding: string | null;
   // One id per /mcp request, carried into logs and background work, so one
   // call can be traced across everything it touches.
   requestId: string;
@@ -61,12 +60,12 @@ export async function resolveTenant(claims: AccessTokenClaims, requestId: string
 export async function currentTenant(orgId: string, userId: string, requestId: string): Promise<TenantResolution> {
   if (!orgId || !userId) return { ok: false, reason: "not_a_member" };
   const row = await env.DB.prepare(
-    `SELECT m."role" AS role, t."tier" AS tier, t."hyperdrive_binding" AS binding
+    `SELECT m."role" AS role, t."tier" AS tier
        FROM "member" m LEFT JOIN "tenant" t ON t."org_id" = m."organizationId"
       WHERE m."userId" = ? AND m."organizationId" = ?`,
   )
     .bind(userId, orgId)
-    .first<{ role: string; tier: Tier | null; binding: string | null }>();
+    .first<{ role: string; tier: Tier | null }>();
   if (!row) return { ok: false, reason: "not_a_member" };
   // Fail closed: a company missing from the registry is refused, never
   // treated as shared, or an enterprise company with a lost row would have
@@ -75,17 +74,17 @@ export async function currentTenant(orgId: string, userId: string, requestId: st
   // Better Auth stores roles as text (a member can hold several,
   // comma-separated). Anything other than admin counts as a plain member.
   const role: Role = row.role.split(",").includes("admin") ? "admin" : "member";
-  return { ok: true, ctx: { orgId, userId, role, tier: row.tier, hyperdriveBinding: row.binding, requestId } };
+  return { ok: true, ctx: { orgId, userId, role, tier: row.tier, requestId } };
 }
 
 // Where a company's data lives, from the registry alone (no person
 // involved). Step 12's dead-letter consumer uses it to record that an
 // envelope gave up, even if the person who started the import is gone.
-export async function tenantRoute(orgId: string): Promise<Pick<TenantContext, "orgId" | "tier" | "hyperdriveBinding"> | null> {
-  const row = await env.DB.prepare(`SELECT "tier" AS tier, "hyperdrive_binding" AS binding FROM "tenant" WHERE "org_id" = ?`)
+export async function tenantRoute(orgId: string): Promise<Pick<TenantContext, "orgId" | "tier"> | null> {
+  const row = await env.DB.prepare(`SELECT "tier" AS tier FROM "tenant" WHERE "org_id" = ?`)
     .bind(orgId)
-    .first<{ tier: Tier; binding: string | null }>();
-  return row ? { orgId, tier: row.tier, hyperdriveBinding: row.binding } : null;
+    .first<{ tier: Tier }>();
+  return row ? { orgId, tier: row.tier } : null;
 }
 
 // Adds a company to the registry on the shared tier. Called when a company

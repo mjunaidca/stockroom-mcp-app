@@ -14,17 +14,9 @@ import { spawn } from "node:child_process";
 
 // Each expected line, and the test that causes it on purpose.
 const EXPECTED: { match: string; why: string }[] = [
-  { match: "Aborting engine: User called terminate", why: "test/tasks.test.ts cancels report runs" },
-  { match: "Error: Neon is down", why: "test/sales-report.test.ts keeps the database down until the run fails" },
-  { match: "WorkflowTimeoutError: Execution timed out", why: "test/report-approval.test.ts lets an approval wait run out" },
-  // Step 20 review fix: asking the local Workflows engine about a run id that
-  // was never created (a dead run) makes miniflare print these from its own
-  // background promise, after our code has already caught the not-found.
-  { match: "Error: Engine was never started", why: "test/review-fixes.test.ts asks about a report run that no longer exists" },
-  { match: "Error: instance.not_found", why: "test/review-fixes.test.ts asks about a report run that no longer exists" },
-  // A runtime warning, not an error. Printed once per full run; not traced to
-  // a single test file (each file run alone is silent).
-  { match: "An RPC result was not disposed properly", why: "a Workflow test helper (runtime warning)" },
+  // Step 21: every entry here came from the sales assistant's Workflows and
+  // Tasks tests, which are gone. A test that causes a runtime line on
+  // purpose adds it back here, with the test that causes it.
 ];
 
 // Lines that continue the previous one (a stack trace).

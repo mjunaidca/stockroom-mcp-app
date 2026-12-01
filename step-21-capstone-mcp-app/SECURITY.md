@@ -1,3 +1,5 @@
+> **To be rewritten for Stockroom Inventory in Prompt I.** This file still describes the step 20 sales assistant (copied with the code in step 21). Its names, resources and threats are out of date: the sales tools, Durable Objects, Workflows, queues, Events, Skills and the dedicated tier were removed in Prompt E. Read SPEC.md and the code, not this file, until it is rewritten.
+
 # Stockroom MCP server: security
 
 The threat model for the server at `https://stockroom-inventory.mjunaidca.workers.dev/mcp`, written for a client's security review (Indus Retail's questionnaire). Each risk gets a fix and a test that proves it; until then it is listed as open, with the prompt that closes it.

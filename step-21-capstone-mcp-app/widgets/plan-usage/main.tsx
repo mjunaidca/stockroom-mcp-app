@@ -1,4 +1,4 @@
-// PlanUsage: the company's plan and this month's usage (Step 20, prompt 4).
+// PlanUsage: the company's plan (Step 20; usage returns in Step 21 Prompt H).
 // Shown by get_my_plan.
 //
 // No checkout here, by design (book lesson 20.15: no screen holds a
@@ -16,24 +16,9 @@ interface Plan {
   plan: string;
   plan_name: string;
   price: string;
-  period: string;
-  resets_on: string;
-  units_used: number;
-  units_limit: number;
-  reports_used: number;
-  reports_limit: number;
+  status: string;
   billing_url: string | null;
   can_manage: boolean;
-}
-
-function Bar({ used, limit }: { used: number; limit: number }) {
-  const share = Math.min(100, Math.round((used / Math.max(1, limit)) * 100));
-  const tone = share >= 100 ? "bg-danger" : "bg-primary";
-  return (
-    <div className="h-2 rounded bg-muted" role="progressbar" aria-valuenow={share} aria-valuemin={0} aria-valuemax={100}>
-      <div className={`h-2 rounded ${tone}`} style={{ width: `${share}%` }} />
-    </div>
-  );
 }
 
 function PlanUsage() {
@@ -56,25 +41,8 @@ function PlanUsage() {
         <h2 className="text-base font-semibold">{plan.plan_name} plan</h2>
         <span className="text-muted-foreground">{plan.price}</span>
       </header>
-      <div className="space-y-1">
-        <div className="flex justify-between">
-          <span>Units this month</span>
-          <span className="tabular-nums">
-            {plan.units_used.toLocaleString("en-US")} of {plan.units_limit.toLocaleString("en-US")}
-          </span>
-        </div>
-        <Bar used={plan.units_used} limit={plan.units_limit} />
-      </div>
-      <div className="space-y-1">
-        <div className="flex justify-between">
-          <span>Year-end reports</span>
-          <span className="tabular-nums">
-            {plan.reports_used} of {plan.reports_limit}
-          </span>
-        </div>
-        <Bar used={plan.reports_used} limit={plan.reports_limit} />
-      </div>
-      <p className="text-xs text-muted-foreground">Starts again on {plan.resets_on}.</p>
+      {/* Step 21: what each plan includes (users, products, imports) returns in Prompt H. */}
+      {plan.status === "past_due" && <p className="text-danger">The last payment failed; Stripe is retrying.</p>}
       {plan.billing_url && plan.can_manage && (
         <button type="button" className="rounded-md border px-3 py-1.5 hover:bg-muted" onClick={openBilling}>
           Plans and billing (opens in your browser)

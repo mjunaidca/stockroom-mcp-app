@@ -2,7 +2,8 @@
 // - the protected resource metadata advertises the three stockroom scopes;
 // - a token without a tool's scope gets HTTP 403 insufficient_scope naming
 //   exactly the missing scope, before the tool runs;
-// - extension methods (events/*, tasks/*) and resource reads need theirs too;
+// - resource reads need theirs too (the Tasks and Events extensions were
+//   removed in step 21);
 // - scope and role are independent guards: a member whose client holds
 //   stockroom:admin is still refused by the role check;
 // - a web page from an Origin we don't allow gets 403 before the token is
@@ -10,13 +11,11 @@
 // - no outgoing request ever carries the user's token (no passthrough).
 import { exports } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { callConfirmed, callTool, modernRpc, refillWrites, rpc } from "./helpers";
-import { seedCompany } from "./sales-db";
+import { callTool, rpc } from "./helpers";
 import { joinCompany, newUser, tokenFor, type TestUser } from "./users";
-import { ADMIN_TOOLS, METHOD_SCOPES, scopeForTool, SCOPES } from "../src/platform/scopes";
+import { METHOD_SCOPES, scopeForTool, SCOPES } from "../src/platform/scopes";
 import { withDefaultScopes } from "../src/platform/auth/default-scopes";
-import { deliver, fanOut, type EventMessage } from "../src/sales/webhooks";
-import { captureQueue, ORDER, receiver } from "./event-helpers";
+import { ADMIN_TOOLS } from "../src/inventory/register";
 
 // A raw POST to /mcp, so we can see the HTTP status and headers.
 function post(body: Record<string, unknown>, headers: Record<string, string> = {}) {
@@ -35,7 +34,6 @@ const call = (user: TestUser, method: string, params: Record<string, unknown>) =
 let admin: TestUser;
 beforeEach(async () => {
   admin = await newUser("scopes-admin");
-  await refillWrites(admin);
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -50,18 +48,22 @@ describe("the scopes the server announces", () => {
     const { result } = await rpc<{ tools: { name: string; annotations?: { readOnlyHint?: boolean } }[] }>("tools/list", {}, admin);
     const names = new Set(result!.tools.map((t) => t.name));
     for (const name of ADMIN_TOOLS) expect(names, name).toContain(name);
-    for (const tool of result!.tools) expect(Object.values(SCOPES)).toContain(scopeForTool(tool.name, tool.annotations));
+    for (const tool of result!.tools) expect(Object.values(SCOPES)).toContain(scopeForTool(tool.name, tool.annotations, ADMIN_TOOLS));
   });
 });
 
 describe("a token without the tool's scope", () => {
   it("read-only token: reads work, a write is 403 insufficient_scope naming stockroom:write", async () => {
     const reader = await withScopes(admin, "openid stockroom:read");
-    expect((await call(reader, "tools/call", { name: "view_order_draft", arguments: {} })).status).toBe(200);
-    const write = await call(reader, "tools/call", { name: "add_to_order_draft", arguments: { sku: "OIL-CAN-5", quantity: 1 } });
+    expect((await call(reader, "tools/call", { name: "get_my_plan", arguments: {} })).status).toBe(200);
+    // A tool that is neither read-only nor admin needs stockroom:write. Today
+    // every write tool the product offers is an admin tool, so the rule is
+    // checked directly; the inventory write tools join this test as they land.
+    expect(scopeForTool("draft_purchase_order", { readOnlyHint: false }, ADMIN_TOOLS)).toBe(SCOPES.write);
+    const write = await call(reader, "tools/call", { name: "invite_member", arguments: { email: "x@example.com" } });
     expect(write.status).toBe(403);
     expect(write.headers.get("www-authenticate")).toMatch(/error="insufficient_scope"/);
-    expect(write.headers.get("www-authenticate")).toMatch(/scope="stockroom:write"/);
+    expect(write.headers.get("www-authenticate")).toMatch(/scope="stockroom:admin"/);
   });
 
   it("write token: an admin tool is 403 naming stockroom:admin, even for an admin", async () => {
@@ -73,32 +75,23 @@ describe("a token without the tool's scope", () => {
 
   it("the refused write never ran: nothing was spent from the write limit", async () => {
     const reader = await withScopes(admin, "openid stockroom:read");
-    for (let i = 0; i < 15; i++) await call(reader, "tools/call", { name: "add_to_order_draft", arguments: { sku: "OIL-CAN-5", quantity: 1 } });
-    // 15 refused calls later, a full token still has its whole burst of 10.
-    for (let i = 0; i < 10; i++) expect((await callConfirmed("clear_order_draft", {}, admin)).result?.isError, `write ${i}`).not.toBe(true);
+    for (let i = 0; i < 15; i++) await call(reader, "tools/call", { name: "invite_member", arguments: { email: `refused-${i}@example.com` } });
+    // 15 refused calls later, a full token still has its whole minute of 20.
+    for (let i = 0; i < 20; i++) expect((await callTool("invite_member", { email: `allowed-${i}@example.com` }, admin)).result?.isError, `write ${i}`).not.toBe(true);
   });
 
   it("no stockroom scope at all (a token from before step 16): every tool call is 403", async () => {
     const legacy = await withScopes(admin, "openid offline_access");
-    expect((await call(legacy, "tools/call", { name: "list_my_companies", arguments: {} })).status).toBe(403);
+    expect((await call(legacy, "tools/call", { name: "get_my_plan", arguments: {} })).status).toBe(403);
   });
 });
 
 describe("methods that are not tools", () => {
-  it("each extension method needs its own scope", async () => {
-    expect(METHOD_SCOPES["events/subscribe"]).toBe(SCOPES.write);
-    expect(METHOD_SCOPES["tasks/update"]).toBe(SCOPES.admin);
-    const reader = await withScopes(admin, "openid stockroom:read");
-    const subscribe = await call(reader, "events/subscribe", { name: "order.created", arguments: {}, delivery: { mode: "webhook", url: "https://hooks.example.com/x", secret: "whsec_x" } });
-    expect(subscribe.status).toBe(403);
-    expect(subscribe.headers.get("www-authenticate")).toMatch(/scope="stockroom:write"/);
-    const writer = await withScopes(admin, "openid stockroom:write");
-    const answer = await call(writer, "tasks/update", { taskId: "rpt-x", inputResponses: {} });
-    expect(answer.status).toBe(403);
-    expect(answer.headers.get("www-authenticate")).toMatch(/scope="stockroom:admin"/);
+  it("the only non-tool method with a scope is resources/read", () => {
+    expect(METHOD_SCOPES).toEqual({ "resources/read": SCOPES.read });
   });
 
-  it("reading a widget or skill needs stockroom:read; listing them needs nothing", async () => {
+  it("reading a widget needs stockroom:read; listing them needs nothing", async () => {
     const writer = await withScopes(admin, "openid stockroom:write");
     const { result } = await rpc<{ resources: { uri: string }[] }>("resources/list", {}, writer);
     expect(result!.resources.length).toBeGreaterThan(0);
@@ -139,35 +132,10 @@ describe("which web pages may call /mcp", () => {
   });
 });
 
-describe("no token passthrough", () => {
-  it("a full webhook flow sends no request that carries the user's token or any Authorization header", async () => {
-    await seedCompany(admin.orgId);
-    const sent: EventMessage[] = captureQueue();
-    const hook = receiver();
-    const outgoing: { authorization: string | null; body: string }[] = [];
-    // Record every outgoing request, then hand it to the fake receiver.
-    const routed = vi.mocked(globalThis.fetch).getMockImplementation()!;
-    vi.mocked(globalThis.fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
-      // Our webhook code calls fetch(url, { headers, body: string }).
-      outgoing.push({ authorization: new Headers(init?.headers).get("authorization"), body: String(init?.body ?? "") });
-      return routed(input, init);
-    });
-    const subscribed = await modernRpc("events/subscribe", { name: "order.created", arguments: {}, delivery: { mode: "webhook", url: hook.url, secret: hook.secret }, cursor: null }, admin);
-    expect(subscribed.error).toBeUndefined();
-    await callTool("create_order", ORDER, admin);
-    while (sent.length) {
-      const body = sent.shift()!;
-      if (body.kind === "fanout") await fanOut(body, async (m) => void sent.push(...m));
-      else await deliver(body);
-    }
-    expect(hook.events).toHaveLength(1);
-    expect(outgoing.length).toBeGreaterThanOrEqual(2); // the challenge and the letter
-    for (const request of outgoing) {
-      expect(request.authorization).toBeNull();
-      expect(request.body).not.toContain(admin.token);
-    }
-  });
-});
+// "No token passthrough" (the server never forwards the user's token) was
+// proven on the sales assistant's webhooks, its only outgoing requests. The
+// inventory server makes none yet besides Stripe's; that test returns with
+// any feature that calls out (SECURITY.md is rewritten in Prompt I).
 
 // Step 16, after the live test: ChatGPT asks only for the sign-in scopes.
 describe("clients that ask for no Stockroom scope", () => {

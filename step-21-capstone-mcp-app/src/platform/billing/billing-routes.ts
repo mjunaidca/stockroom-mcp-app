@@ -2,7 +2,7 @@
 // and the Stripe webhook route. None of this is reachable through /mcp.
 //
 //   GET  /api/billing/account   who you are, and each company you belong to:
-//                               your role, its plan, its usage this month
+//                               your role and its plan
 //   POST /api/billing/checkout  { company, plan }  -> { url } on Stripe
 //   POST /api/billing/portal    { company }        -> { url } on Stripe
 //   POST /api/stripe/webhook    Stripe's signed events (src/platform/billing/billing.ts)
@@ -21,7 +21,6 @@ import { auth, membershipsOf } from "../auth/auth";
 import { BillingError, FREE_ACCOUNT, handleStripeWebhook, openPortal, readAccount, startCheckout, type BillingAccount } from "./billing";
 import { PAID_PLANS, PLANS } from "../plans";
 import { requestIdFor } from "../tenant";
-import { usageOf, type Usage } from "./usage";
 
 const CheckoutBody = z.object({ company: z.string().min(1).max(100), plan: z.enum(PAID_PLANS) });
 const PortalBody = z.object({ company: z.string().min(1).max(100) });
@@ -76,7 +75,6 @@ export interface CompanyView {
   role: "admin" | "member";
   account: BillingAccount;
   limits: (typeof PLANS)[keyof typeof PLANS];
-  usage: Usage | null;
 }
 
 // Everything the page shows, for this person only.
@@ -100,7 +98,6 @@ async function accountView(userId: string, email: string, name: string) {
         role,
         account,
         limits: PLANS[account.plan],
-        usage: await usageOf(m.organizationId).catch(() => null),
       };
     }),
   );

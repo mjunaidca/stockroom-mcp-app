@@ -1,27 +1,23 @@
-// Step 16, prompt 6: audit log, rate limits, secrets. What must hold:
+// Step 16, prompt 6 (Step 21: rebuilt on the platform tools, after the sales
+// tools were removed): audit log, rate limits, secrets. What must hold:
 // - every change, admin action and refusal leaves one audit row with who,
 //   which tool, the outcome and the argument NAMES, never their values;
 // - the audit log is per company and append-only for the Worker;
-// - list_audit_log answers "who removed Ali?" for admins only;
-// - a script hammering the AI search gets 429 after 30 a minute;
-// - no secret, token or webhook secret appears in any log line or tool
-//   result during a full flow.
+// - a script hammering a write tool gets 429 after 20 a minute;
+// - no secret or token appears in any log line or tool result during a full flow.
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { callConfirmed, callTool, modernRpc, refillWrites, type ToolResult } from "./helpers";
-import { seedCompany, withTestDb } from "./sales-db";
+import { callConfirmed, callTool, type ToolResult } from "./helpers";
+import { asConnector, withTestDb } from "./db";
 import { joinCompany, newUser, type TestUser } from "./users";
 import { outcomeOf } from "../src/platform/audit";
-import { rateLimited } from "../src/sales/write-limit";
-import { deliver, fanOut, type EventMessage } from "../src/sales/webhooks";
-import { captureQueue, ORDER, receiver } from "./event-helpers";
+import { rateLimited } from "../src/platform/rate-limit";
 
 let admin: TestUser;
 let ali: TestUser;
 beforeEach(async () => {
   admin = await newUser("audit-admin");
   ali = await joinCompany(await newUser("audit-ali"), admin.orgId, "member");
-  await refillWrites(admin, ali);
 });
 
 const rows = (orgId: string) =>
@@ -31,7 +27,7 @@ describe("the audit log", () => {
   it("records the question, the confirmed removal and a member's refusal, with argument names only", async () => {
     await callConfirmed("remove_member", { email: ali.email }, admin);
     const member = await joinCompany(await newUser("audit-bilal"), admin.orgId, "member");
-    await callTool("update_company_settings", { currency: "USD" }, member);
+    await callTool("update_company_settings", { approval_limit: 1000 }, member);
     const log = await rows(admin.orgId);
     expect(log.map((r) => [r.tool, r.outcome])).toEqual([
       ["remove_member", "confirmation_asked"],
@@ -46,71 +42,66 @@ describe("the audit log", () => {
   });
 
   it("plain reads by members are not recorded; admin-only reads are", async () => {
-    await callTool("view_order_draft", {}, ali);
+    await callTool("get_my_plan", {}, ali);
     await callTool("list_company_members", {}, admin);
     expect((await rows(admin.orgId)).map((r) => r.tool)).toEqual(["list_company_members"]);
   });
 
-  it("list_audit_log answers 'who removed Ali?' for an admin, by email, and refuses a member", async () => {
-    await callConfirmed("remove_member", { email: ali.email }, admin);
-    const reply = (await callTool("list_audit_log", { tool: "remove_member", outcome: "ok" }, admin)).result!;
-    expect(reply.structuredContent!.entries).toEqual([
-      expect.objectContaining({ who: admin.email, tool: "remove_member", outcome: "ok", arguments: ["confirm_text", "confirmation_code", "email"] }),
-    ]);
-    const member = await joinCompany(await newUser("audit-member"), admin.orgId, "member");
-    expect((await callTool("list_audit_log", {}, member)).result!.content[0]!.text).toMatch(/Permission denied \(403\)/);
-  });
-
-  it("is per company: another company's admin sees none of it", async () => {
+  it("is per company: as another company, the connector sees none of it", async () => {
     await callConfirmed("remove_member", { email: ali.email }, admin);
     const other = await newUser("audit-other");
-    const theirs = (await callTool("list_audit_log", {}, other)).result!.structuredContent!.entries as { who: string }[];
-    expect(theirs.every((e) => e.who === other.email)).toBe(true);
+    const seen = await asConnector(async (db) => {
+      await db.query("BEGIN");
+      await db.query("SELECT set_config('app.tenant_id', $1, true)", [other.orgId]);
+      const { rows: r } = await db.query("SELECT org_id FROM audit_log");
+      await db.query("ROLLBACK");
+      return r;
+    });
+    expect(seen).toEqual([]);
   });
 
   it("is append-only for the Worker's database role: UPDATE and DELETE are refused", async () => {
     await callTool("list_company_members", {}, admin);
-    const connector = new (await import("pg")).Client({ connectionString: env.HYPERDRIVE.connectionString });
-    connector.on("error", () => {}); // a closed socket at the end is not a test failure
-    await connector.connect();
-    try {
-      await connector.query("BEGIN");
-      await connector.query("SELECT set_config('app.tenant_id', $1, true)", [admin.orgId]);
-      const update = await connector.query("UPDATE audit_log SET outcome = 'ok'").then(() => null, (e: { code?: string }) => e.code);
+    await asConnector(async (db) => {
+      await db.query("BEGIN");
+      await db.query("SELECT set_config('app.tenant_id', $1, true)", [admin.orgId]);
+      const update = await db.query("UPDATE audit_log SET outcome = 'ok'").then(() => null, (e: { code?: string }) => e.code);
       expect(update).toBe("42501"); // insufficient_privilege
-      await connector.query("ROLLBACK");
-      await connector.query("BEGIN");
-      await connector.query("SELECT set_config('app.tenant_id', $1, true)", [admin.orgId]);
-      const remove = await connector.query("DELETE FROM audit_log").then(() => null, (e: { code?: string }) => e.code);
+      await db.query("ROLLBACK");
+      await db.query("BEGIN");
+      await db.query("SELECT set_config('app.tenant_id', $1, true)", [admin.orgId]);
+      const remove = await db.query("DELETE FROM audit_log").then(() => null, (e: { code?: string }) => e.code);
       expect(remove).toBe("42501");
-      await connector.query("ROLLBACK");
-    } finally {
-      await connector.end();
-    }
+      await db.query("ROLLBACK");
+    });
   });
 
   it("names each outcome from the replies our own helpers write (pinned, so a changed phrase fails here)", () => {
     const text = (t: string) => ({ isError: true, content: [{ type: "text", text: t }] });
     expect(outcomeOf({ content: [] })).toBe("ok");
     expect(outcomeOf({ resultType: "input_required" })).toBe("confirmation_asked");
-    expect(outcomeOf(rateLimited(5))).toBe("rate_limited");
+    expect(outcomeOf(rateLimited())).toBe("rate_limited");
     expect(outcomeOf(text("Permission denied (403): only company admins can x"))).toBe("forbidden");
     expect(outcomeOf(text("Not done yet: this needs the user's confirmation. ..."))).toBe("confirmation_asked");
     expect(outcomeOf(text("What was entered did not match. Nothing was changed."))).toBe("confirmation_refused");
-    expect(outcomeOf(text("The sales database could not be reached just now."))).toBe("error");
+    expect(outcomeOf(text("The database could not be reached just now."))).toBe("error");
   });
 });
 
 describe("rate limits", () => {
-  it("the AI search: 30 a minute per person, then 429 with a wait, and nothing searched", async () => {
-    await seedCompany(admin.orgId);
+  it("writes: 20 a minute per person, then 429, nothing changed, and the refusal is audited", async () => {
     const replies: ToolResult[] = [];
-    for (let i = 0; i < 31; i++) replies.push((await callTool("find_products", { description: "cooking oil" }, admin)).result!);
-    expect(replies.slice(0, 30).every((r) => !r.content[0]!.text.startsWith("Rate limit reached"))).toBe(true);
-    expect(replies[30]!.isError).toBe(true);
-    expect(replies[30]!.content[0]!.text).toMatch(/^Rate limit reached \(429\): at most 30 searches a minute/);
-    // Per person: a colleague can still search.
-    expect((await callTool("find_products", { description: "cooking oil" }, ali)).result!.content[0]!.text).not.toMatch(/Rate limit/);
+    for (let i = 0; i < 21; i++) replies.push((await callTool("invite_member", { email: `flood-${i}@example.com` }, admin)).result!);
+    expect(replies.slice(0, 20).every((r) => !r.isError)).toBe(true);
+    expect(replies[20]!.isError).toBe(true);
+    expect(replies[20]!.content[0]!.text).toMatch(/^Rate limit reached \(429\): one person may make at most 20 changes a minute/);
+    // Nothing was done: no 21st invitation.
+    const { results } = await env.DB.prepare(`SELECT count(*) AS n FROM "invitation" WHERE "organizationId" = ? AND "email" = ?`).bind(admin.orgId, "flood-20@example.com").all<{ n: number }>();
+    expect(results[0]!.n).toBe(0);
+    expect((await rows(admin.orgId)).at(-1)).toMatchObject({ tool: "invite_member", outcome: "rate_limited" });
+    // Per person: a colleague in the same company still has their own minute.
+    const colleague = await joinCompany(await newUser("audit-colleague"), admin.orgId, "admin");
+    expect((await callTool("invite_member", { email: "colleague-invite@example.com" }, colleague)).result!.isError).toBeFalsy();
   });
 
   it("every /mcp call: past the per-person ceiling the answer is HTTP 429 with Retry-After", async () => {
@@ -132,8 +123,7 @@ describe("rate limits", () => {
 });
 
 describe("secrets stay secret", () => {
-  it("a full flow (order, webhook, confirmation, refusals) prints no secret, token or webhook secret in any log line or reply", async () => {
-    await seedCompany(admin.orgId);
+  it("a full flow (settings, invitation, confirmation, refusals) prints no secret or token in any log line or reply", async () => {
     const printed: string[] = [];
     for (const level of ["log", "info", "warn", "error", "debug"] as const) {
       vi.spyOn(console, level).mockImplementation((...args: unknown[]) => void printed.push(args.map(String).join(" ")));
@@ -141,20 +131,13 @@ describe("secrets stay secret", () => {
     const replies: string[] = [];
     const keep = (r: unknown) => void replies.push(JSON.stringify(r));
     try {
-      const sent: EventMessage[] = captureQueue();
-      const hook = receiver();
-      keep(await modernRpc("events/subscribe", { name: "order.created", arguments: {}, delivery: { mode: "webhook", url: hook.url, secret: hook.secret }, cursor: null }, admin));
-      keep(await callTool("create_order", ORDER, admin));
-      while (sent.length) {
-        const body = sent.shift()!;
-        if (body.kind === "fanout") await fanOut(body, async (m) => void sent.push(...m));
-        else await deliver(body);
-      }
+      keep(await callConfirmed("update_company_settings", { approval_limit: 4000 }, admin));
+      keep(await callTool("invite_member", { email: "new-hire@example.com" }, admin));
       keep(await callConfirmed("remove_member", { email: ali.email }, admin));
       const member = await joinCompany(await newUser("secrets-member"), admin.orgId, "member");
       keep(await callTool("remove_member", { email: admin.email }, member)); // refused: not an admin
-      keep(await callTool("list_audit_log", {}, admin));
-      const secrets = [env.BETTER_AUTH_SECRET, env.CONFIRM_KEY, env.WEBHOOK_SEAL_KEY, admin.token, ali.token, member.token, hook.secret];
+      keep(await callTool("get_my_plan", {}, member));
+      const secrets = [env.BETTER_AUTH_SECRET, env.CONFIRM_KEY, admin.token, ali.token, member.token];
       for (const secret of secrets) {
         for (const line of [...printed, ...replies]) expect(line.includes(secret), line.slice(0, 120)).toBe(false);
       }

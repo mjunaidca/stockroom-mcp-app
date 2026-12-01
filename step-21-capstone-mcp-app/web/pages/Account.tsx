@@ -1,7 +1,7 @@
 // Step 20: the account and billing page (/ when signed in, and /billing).
 //
-// Shows who you are and, for each company you belong to, its plan and this
-// month's usage. Admins get "Upgrade" (to Stripe Checkout) and "Manage
+// Shows who you are and, for each company you belong to, its plan. (Step 21:
+// the unit meter is gone; Prompt H brings back what each plan includes.) Admins get "Upgrade" (to Stripe Checkout) and "Manage
 // billing" (Stripe's customer portal). No card field anywhere: payment only
 // happens on Stripe's own pages, and the plan only changes when Stripe's
 // signed webhook tells the server (src/platform/billing/billing.ts).
@@ -18,8 +18,6 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 interface Limits {
   name: string;
   price: string;
-  unitsPerMonth: number;
-  reportsPerMonth: number;
 }
 interface Company {
   id: string;
@@ -27,7 +25,6 @@ interface Company {
   role: "admin" | "member";
   account: { plan: string; status: string; currentPeriodEnd: string | null; cancelAtPeriodEnd: boolean; hasStripeCustomer: boolean };
   limits: Limits;
-  usage: { used: number; period: string } | null;
 }
 interface AccountView {
   user: { name: string; email: string };
@@ -142,8 +139,6 @@ export function Account() {
       )}
 
       {companies.map((c) => {
-        const used = c.usage?.used ?? 0;
-        const share = Math.min(100, Math.round((used / c.limits.unitsPerMonth) * 100));
         const isAdmin = c.role === "admin";
         const paying = c.account.plan !== "free" && c.account.status !== "none" && c.account.status !== "canceled";
         return (
@@ -159,17 +154,6 @@ export function Account() {
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
-              <div>
-                <div className="flex justify-between text-sm">
-                  <span>Usage this month</span>
-                  <span>
-                    {used.toLocaleString()} of {c.limits.unitsPerMonth.toLocaleString()} units
-                  </span>
-                </div>
-                <div className="mt-1 h-2 rounded bg-muted" role="progressbar" aria-valuenow={share} aria-valuemin={0} aria-valuemax={100}>
-                  <div className="h-2 rounded bg-primary" style={{ width: `${share}%` }} />
-                </div>
-              </div>
               {isAdmin && !paying && view.upsell && (
                 <div className="grid gap-2">
                   {view.plans.map((p) => (
@@ -179,7 +163,7 @@ export function Account() {
                       disabled={busy !== null}
                       onClick={() => go("checkout", c.id, p.id)}
                     >
-                      {busy === `checkout:${c.id}:${p.id}` ? "Opening Stripe…" : `Upgrade to ${p.name}: ${p.price}, ${p.unitsPerMonth.toLocaleString()} units`}
+                      {busy === `checkout:${c.id}:${p.id}` ? "Opening Stripe…" : `Upgrade to ${p.name}: ${p.price}`}
                     </Button>
                   ))}
                 </div>

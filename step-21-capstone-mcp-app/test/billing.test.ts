@@ -183,11 +183,11 @@ describe("the webhook's narrow key into the database", () => {
     const seen = await forStripeLookup({ kind: "session", id: a.sessionId }, async (tx) => ({
       checkouts: await tx.query<{ org_id: string }>("SELECT org_id FROM billing_checkouts"),
       accounts: await tx.query("SELECT org_id FROM billing_accounts"),
-      orders: await tx.query("SELECT 1 FROM orders"),
+      products: await tx.query("SELECT 1 FROM products"),
     }));
     expect(seen.checkouts.map((r) => r.org_id)).toEqual([one.orgId]);
     expect(seen.accounts).toEqual([]);
-    expect(seen.orders).toEqual([]);
+    expect(seen.products).toEqual([]);
     await expect(
       forStripeLookup({ kind: "session", id: a.sessionId }, (tx) => tx.query("UPDATE billing_checkouts SET plan = 'team'")),
     ).rejects.toThrow(/read-only/);

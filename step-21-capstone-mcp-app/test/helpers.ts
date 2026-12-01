@@ -1,13 +1,11 @@
 import { exports } from "cloudflare:workers";
-import { runInDurableObject } from "cloudflare:test";
-import { userState } from "../src/sales/user-state";
 import { expect } from "vitest";
 import { newUser, type TestUser } from "./users";
 
 // Shared by every test file: sends one JSON-RPC request straight to the
 // Worker's fetch handler, the same way a client would over HTTP. Each call is
 // a separate request, so anything that survives from one call to the next can
-// only have come from KV.
+// only have come from storage.
 
 export interface RpcReply<T = Record<string, unknown>> {
   id: number;
@@ -108,14 +106,6 @@ export async function modernRpc<T = Record<string, unknown>>(
     ? (body.split("\n").find((line) => line.startsWith("data: ")) ?? "").slice("data: ".length)
     : body;
   return JSON.parse(json) as RpcReply<T>;
-}
-
-// Step 11: a full write bucket again for a test user. Tests that are NOT
-// about the rate limit make many changes in a few milliseconds, exactly like
-// the runaway script the limit stops, so they start each test with a fresh
-// bucket instead of a bigger limit (the limit under test stays the real one).
-export async function refillWrites(...users: { orgId: string; userId: string }[]): Promise<void> {
-  await Promise.all(users.map((u) => runInDurableObject(userState(u), (_i, state) => state.storage.delete("writes"))));
 }
 
 // Step 16: a destructive tool asks first (src/platform/confirm.ts). These tests speak

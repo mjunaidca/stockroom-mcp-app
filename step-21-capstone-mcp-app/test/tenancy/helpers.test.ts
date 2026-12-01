@@ -7,7 +7,6 @@ const ctx: TenantContext = {
   userId: "user_1",
   role: "member",
   tier: "shared",
-  hyperdriveBinding: null,
   requestId: "req-1",
 };
 
@@ -44,5 +43,18 @@ describe("tenantObjectName", () => {
 describe("TenantEnvelope", () => {
   it("carries exactly company, user and request, and nothing to trust later", () => {
     expect(toEnvelope(ctx)).toEqual({ orgId: "org_A", userId: "user_1", requestId: "req-1" });
+  });
+});
+
+describe("the tenant router (step 21: shared tier only)", () => {
+  it("a shared company goes to the one database", async () => {
+    const { env } = await import("cloudflare:workers");
+    const { connectionStringFor } = await import("../../src/platform/db");
+    expect(connectionStringFor({ orgId: "org_A", tier: "shared" })).toBe(env.HYPERDRIVE.connectionString);
+  });
+
+  it("any other tier is refused, never quietly sent to the shared database", async () => {
+    const { connectionStringFor, TenantRoutingError } = await import("../../src/platform/db");
+    expect(() => connectionStringFor({ orgId: "org_A", tier: "dedicated" })).toThrow(TenantRoutingError);
   });
 });

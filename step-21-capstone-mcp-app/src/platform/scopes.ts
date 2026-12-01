@@ -23,52 +23,35 @@ export const SCOPES = {
 } as const;
 export type Scope = (typeof SCOPES)[keyof typeof SCOPES];
 
-// The tools that change the company itself or act for all of it. Their own
-// code also checks the role (adminOnly); this is the client-side guard.
-export const ADMIN_TOOLS: ReadonlySet<string> = new Set([
-  "list_company_members",
-  "list_audit_log",
-  "invite_member",
-  "remove_member",
-  "update_company_settings",
-  "update_company_playbook",
-  "add_policy_document",
-  "remove_policy_document",
-  "bulk_import_orders",
-  "approve_report",
-]);
+// Which tools are admin tools is the PRODUCT's decision (it registers them),
+// so the composition root passes the list in (src/index.ts); the platform
+// holds no product tool names (test/boundary.test.ts). Admin tools' own code
+// also checks the role; the scope is the client-side guard.
+export type AdminTools = ReadonlySet<string>;
 
 // One rule for every tool, so a new tool can't be added without a scope:
 // admin tools need admin, read-only tools need read, everything else write.
-export function scopeForTool(name: string, annotations?: { readOnlyHint?: boolean }): Scope {
-  if (ADMIN_TOOLS.has(name)) return SCOPES.admin;
+export function scopeForTool(name: string, annotations: { readOnlyHint?: boolean } | undefined, adminTools: AdminTools): Scope {
+  if (adminTools.has(name)) return SCOPES.admin;
   return annotations?.readOnlyHint === true ? SCOPES.read : SCOPES.write;
 }
 
-// The extension methods (Tasks, Events) and resource reads, which are not
-// registered as tools. Listing (tools/list, resources/list, server/discover)
-// needs no scope: seeing that a tool exists grants nothing (lesson 20.5).
+// Methods that aren't tools. Listing (tools/list, resources/list) needs no
+// scope: seeing that a tool exists grants nothing (lesson 20.5). Step 21: the
+// Tasks and Events extension methods are gone (SPEC.md section 10).
 export const METHOD_SCOPES: Readonly<Record<string, Scope>> = {
   "resources/read": SCOPES.read,
-  "tasks/get": SCOPES.read,
-  "tasks/cancel": SCOPES.write,
-  "tasks/update": SCOPES.admin, // answers the "publish this report?" question
-  "events/list": SCOPES.read,
-  "events/poll": SCOPES.read,
-  "events/stream": SCOPES.read,
-  "events/subscribe": SCOPES.write,
-  "events/unsubscribe": SCOPES.write,
 };
 
 const challenges = new Map(Object.values(SCOPES).map((scope) => [scope, requireScopes(scope)]));
 
 // Call once in createServer, before any tool is registered (like limitWrites).
-export function requireToolScopes(server: McpServer): void {
+export function requireToolScopes(server: McpServer, adminTools: AdminTools): void {
   // 1. Every tool gets its scopeChallenge, which the SDK checks before the
   //    call reaches the tool (and before the write limit spends a token).
   const register = server.registerTool.bind(server);
   const wrapped = (name: string, config: { annotations?: { readOnlyHint?: boolean } }, handler: unknown) =>
-    register(name, { ...config, scopeChallenge: challenges.get(scopeForTool(name, config.annotations)) } as never, handler as never);
+    register(name, { ...config, scopeChallenge: challenges.get(scopeForTool(name, config.annotations, adminTools)) } as never, handler as never);
   server.registerTool = wrapped as typeof server.registerTool;
 
   // 2. Methods that aren't tools. The SDK asks resolveScopeChallenge for

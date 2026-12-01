@@ -1,3 +1,5 @@
+> **To be rewritten for Stockroom Inventory in Prompt I.** This file still describes the step 20 sales assistant (copied with the code in step 21). Its names, resources and threats are out of date: the sales tools, Durable Objects, Workflows, queues, Events, Skills and the dedicated tier were removed in Prompt E. Read SPEC.md and the code, not this file, until it is rewritten.
+
 # Stockroom: distribution
 
 How Stockroom reaches customers: as a custom connector shared by URL, or listed in Claude's Connectors Directory and ChatGPT's plugin directory. This file is the checklist and the materials for both directories. We don't submit (the bootcamp doesn't ask for it); "Missing before we could submit" at the end is what stands between this server and a real submission.

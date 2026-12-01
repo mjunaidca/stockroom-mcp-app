@@ -1,3 +1,5 @@
+> **To be rewritten for Stockroom Inventory in Prompt I.** This file still describes the step 20 sales assistant (copied with the code in step 21). Its names, resources and threats are out of date: the sales tools, Durable Objects, Workflows, queues, Events, Skills and the dedicated tier were removed in Prompt E. Read SPEC.md and the code, not this file, until it is rewritten.
+
 # Observability: where to look when something breaks
 
 Stockroom's server is one Worker, `stockroom-inventory`. Everything below is in the Cloudflare dashboard: **Workers & Pages → stockroom-inventory → Observability** (Logs, Traces) and **Metrics**. Logs and traces are kept for every request (`head_sampling_rate: 1` in `wrangler.jsonc`) and expire after Cloudflare's retention period; they are for us, the operator. The audit log (`list_audit_log`, step 16) is different: a business record in Neon, kept, for each company's admins.

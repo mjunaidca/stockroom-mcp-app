@@ -1,3 +1,5 @@
+> **To be rewritten for Stockroom Inventory in Prompt I.** This file still describes the step 20 sales assistant (copied with the code in step 21). Its names, resources and threats are out of date: the sales tools, Durable Objects, Workflows, queues, Events, Skills and the dedicated tier were removed in Prompt E. Read SPEC.md and the code, not this file, until it is rewritten.
+
 # Testing plan (step 17)
 
 What can go wrong with Stockroom's server, which net catches it, and what we still need to add. Step 17 proves and watches the server as it is; staging, release gates and rollbacks are step 18.

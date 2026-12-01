@@ -17,7 +17,7 @@
 // secret or a customer's details.
 import type { McpServer } from "@modelcontextprotocol/server";
 import { forTenant } from "./db";
-import { ADMIN_TOOLS } from "./scopes";
+import type { AdminTools } from "./scopes";
 import { logEvent, type TenantContext } from "./tenant";
 
 export type Outcome = "ok" | "error" | "forbidden" | "rate_limited" | "confirmation_asked" | "confirmation_refused";
@@ -63,10 +63,10 @@ export async function recordAudit(tenant: TenantContext, clientId: string, entry
   }
 }
 
-export function auditTools(server: McpServer, tenant: TenantContext, clientId: string): void {
+export function auditTools(server: McpServer, tenant: TenantContext, clientId: string, adminTools: AdminTools): void {
   const register = server.registerTool.bind(server);
   const wrapped = (name: string, config: { annotations?: { readOnlyHint?: boolean } }, handler: (...args: never[]) => unknown) => {
-    const audited = config.annotations?.readOnlyHint !== true || ADMIN_TOOLS.has(name);
+    const audited = config.annotations?.readOnlyHint !== true || adminTools.has(name);
     if (!audited) return register(name, config as never, handler as never);
     const recording = async (...args: never[]) => {
       const result = (await handler(...args)) as Result;

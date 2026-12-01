@@ -30,12 +30,12 @@ const toolLines = () =>
 describe("one log line per tool call", () => {
   it("a read: one info line with the company, person, request, time and outcome", async () => {
     const user = await newUser("telemetry-read");
-    await callTool("get_company_settings", {}, user);
+    await callTool("get_my_plan", {}, user);
     const [entry, ...more] = toolLines();
     expect(more).toEqual([]);
     expect(entry!.level).toBe("log");
     expect(Object.keys(entry!.line).sort()).toEqual(KEYS);
-    expect(entry!.line).toMatchObject({ event: "tool_call", tool: "get_company_settings", orgId: user.orgId, userId: user.userId, outcome: "ok", argNames: [] });
+    expect(entry!.line).toMatchObject({ event: "tool_call", tool: "get_my_plan", orgId: user.orgId, userId: user.userId, outcome: "ok", argNames: [] });
     expect(entry!.line.requestId).toBeTruthy();
     expect(entry!.line.durationMs).toBeGreaterThanOrEqual(0);
   });
@@ -49,7 +49,7 @@ describe("one log line per tool call", () => {
     // Nothing anywhere in what was logged during the call may carry the
     // values or the caller's identity details.
     const everything = lines.map((l) => l.text).join("\n");
-    for (const value of [invited, admin.email, admin.token, env.BETTER_AUTH_SECRET, env.CONFIRM_KEY, env.WEBHOOK_SEAL_KEY]) {
+    for (const value of [invited, admin.email, admin.token, env.BETTER_AUTH_SECRET, env.CONFIRM_KEY]) {
       expect(everything).not.toContain(value);
     }
   });
@@ -65,7 +65,7 @@ describe("one log line per tool call", () => {
 
   it("a bad input never reaches the tool, so it logs no tool line (the SDK refuses it first)", async () => {
     const user = await newUser("telemetry-bad");
-    await callTool("answer_business_question", { question: "not-a-question" }, user);
+    await callTool("invite_member", { email: "not-an-email" }, user);
     expect(toolLines()).toEqual([]);
   });
 });
