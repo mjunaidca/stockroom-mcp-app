@@ -67,7 +67,7 @@ describe("the clean-up alarm", () => {
   });
 
   it("gives someone who only writes (never drafts) an alarm too, so nothing is left behind", async () => {
-    const writer = await newUser("cleanup-writer-2");
+    const writer = await newUser("cleanup-writer-two");
     await userState(writer).spendWriteToken();
     expect((await storageOf(writer)).alarm).not.toBeNull();
   });

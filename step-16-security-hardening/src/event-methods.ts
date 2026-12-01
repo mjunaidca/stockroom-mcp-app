@@ -98,8 +98,9 @@ export function registerEvents(server: McpServer, tenant: TenantContext): void {
           arguments: noArguments,
           delivery: z.object({ mode: z.string().max(20), url: z.string().max(2000).optional(), secret: z.string().max(200).optional() }).passthrough(),
           cursor: z.string().max(200).nullable().optional(),
-          maxAgeMs: z.number().int().min(0).optional(),
-          ttlMs: z.number().int().min(0).nullable().optional(),
+          // Step 16: bounded like events/poll's (30 days); no unbounded numbers.
+          maxAgeMs: z.number().int().min(0).max(30 * 24 * 60 * 60 * 1000).optional(),
+          ttlMs: z.number().int().min(0).max(30 * 24 * 60 * 60 * 1000).nullable().optional(),
         })
         .passthrough(),
     },

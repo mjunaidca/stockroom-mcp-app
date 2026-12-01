@@ -8,6 +8,7 @@ import { jwt, organization } from "better-auth/plugins";
 import { mcp } from "@better-auth/mcp";
 import { cimd } from "@better-auth/cimd";
 import { SCOPES } from "../scopes";
+import { displayNameProblem } from "../untrusted";
 import { allowedClientMetadataUrl, fetchAllowedClientMetadata } from "./client-allowlist";
 
 // One membership row: the company and the user's role in it.
@@ -80,7 +81,21 @@ export function authOptions({ baseURL, membershipsOf, registerTenant }: AuthSett
 
     databaseHooks: {
       user: {
+        // Step 16: a display name is text anyone chooses that later reaches an
+        // admin's model (list_company_members), so keep it a name: up to 60
+        // letters, spaces and . ' - (src/untrusted.ts). Checked on sign-up
+        // and on every change. Returning false refuses the write.
+        update: {
+          before: async (user) => {
+            if (typeof user.name === "string" && displayNameProblem(user.name)) return false;
+            return { data: user };
+          },
+        },
         create: {
+          before: async (user) => {
+            if (displayNameProblem(user.name)) return false;
+            return { data: { ...user, name: user.name.trim() } };
+          },
           // Every user belongs to a company: a first sign-up creates a
           // personal one and makes the user its admin.
           after: async (user, ctx) => {

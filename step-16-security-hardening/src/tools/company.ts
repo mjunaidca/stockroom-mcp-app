@@ -6,6 +6,7 @@ import { z } from "zod";
 import { inviteMember, listCompanyMembers, listMyCompanies, MEMBER_LIST_LIMIT, removeMember } from "../company";
 import { getSettings, updateSettings, type CompanySettings } from "../settings";
 import { getPlaybook, isEmpty as isPlaybookEmpty, PLAYBOOK_LIMITS, playbookSection, replacePlaybook, type Playbook } from "../playbook";
+import { fence } from "../untrusted";
 import { readOnly, databaseUnavailable, adminOnly } from "./shared";
 import { confirmFirst, confirmFields, type Sealed } from "../confirm";
 import type { RequestStateCodec } from "@modelcontextprotocol/server";
@@ -58,9 +59,12 @@ export function registerCompanyTools(server: McpServer, tenant: TenantContext, c
           isError: true,
         };
       }
-      const lines = members.map((m) => `- ${m.name} <${m.email}>: ${m.role}`);
+      // Step 16: each person chose their own display name, so names are quoted
+      // as data in a fence (src/untrusted.ts); emails and roles are ours.
+      const lines = members.map((m) => `- ${m.email}: ${m.role}`);
+      const names = fence("Display names, as each person typed them", members.map((m) => ({ label: m.email, value: m.name })));
       return {
-        content: [{ type: "text", text: `${members.length} member(s) in your company:\n${lines.join("\n")}` }],
+        content: [{ type: "text", text: `${members.length} member(s) in your company:\n${lines.join("\n")}\n${names}` }],
         structuredContent: { members },
       };
     },

@@ -27,6 +27,9 @@ export interface OrderRow {
   lines: number;
   units: number;
   total: number;
+  // Step 16: free text a person typed, or null. Shown to the model only
+  // fenced as data (src/untrusted.ts).
+  delivery_note: string | null;
 }
 
 export type ListOrdersResult =
@@ -111,7 +114,7 @@ export async function listOrders(tenant: TenantRoute, input: ListOrdersInput): P
   return forTenant(tenant, "read", async (db) => {
     const rows = await db.query<OrderRow & { order_id: number }>(
       `SELECT o.order_id, o.order_number, to_char(o.order_date, 'YYYY-MM-DD') AS order_date,
-              cu.name AS customer, cu.city,
+              cu.name AS customer, cu.city, o.delivery_note,
               count(*)::int AS lines, sum(i.quantity)::int AS units,
               round(sum(i.quantity * i.unit_price), 2)::float8 AS total
          FROM orders o
@@ -119,7 +122,7 @@ export async function listOrders(tenant: TenantRoute, input: ListOrdersInput): P
          JOIN order_items i USING (org_id, order_id)
         WHERE ${ORDER_FILTERS}
           AND ($8::date IS NULL OR (o.order_date, o.order_id) < ($8::date, $9::int))
-        GROUP BY o.order_id, o.order_number, o.order_date, cu.name, cu.city
+        GROUP BY o.order_id, o.order_number, o.order_date, cu.name, cu.city, o.delivery_note
         ORDER BY o.order_date DESC, o.order_id DESC
         LIMIT $10`,
       [...filters, after?.d ?? null, after?.id ?? null, input.limit + 1],
@@ -262,6 +265,7 @@ export interface CreateOrderInput {
   order_date: string;
   items: { sku: string; quantity: number }[];
   allow_duplicate: boolean;
+  delivery_note?: string;
 }
 
 export interface CreatedOrder {
@@ -271,6 +275,7 @@ export interface CreatedOrder {
   city: string;
   lines: { sku: string; name: string; quantity: number; unit_price: number; line_total: number }[];
   total: number;
+  delivery_note: string | null;
   duplicate: boolean;
 }
 
@@ -357,9 +362,9 @@ async function insertOrder(db: TenantTx, userId: string, input: CreateOrderInput
     [db.orgId],
   );
   const [order] = await db.query<{ order_id: number }>(
-    `INSERT INTO orders (org_id, order_number, customer_id, order_date, created_by)
-     VALUES ($1, $2, $3, $4::date, $5) RETURNING order_id`,
-    [db.orgId, next!.order_number, customer.customer_id, input.order_date, userId],
+    `INSERT INTO orders (org_id, order_number, customer_id, order_date, created_by, delivery_note)
+     VALUES ($1, $2, $3, $4::date, $5, $6) RETURNING order_id`,
+    [db.orgId, next!.order_number, customer.customer_id, input.order_date, userId, input.delivery_note ?? null],
   );
   // unit_price is COPIED from today's list price, as step 5 designed: the
   // order keeps the price it was sold at, even when the catalog changes.
@@ -389,8 +394,9 @@ async function readOrder(db: TenantTx, orderId: number): Promise<Omit<CreatedOrd
     name: string;
     quantity: number;
     unit_price: number;
+    delivery_note: string | null;
   }>(
-    `SELECT o.order_number, to_char(o.order_date, 'YYYY-MM-DD') AS order_date, cu.name AS customer, cu.city,
+    `SELECT o.order_number, to_char(o.order_date, 'YYYY-MM-DD') AS order_date, cu.name AS customer, cu.city, o.delivery_note,
             p.sku, p.name, i.quantity, i.unit_price::float8 AS unit_price
        FROM orders o
        JOIN customers cu USING (org_id, customer_id)
@@ -415,6 +421,7 @@ async function readOrder(db: TenantTx, orderId: number): Promise<Omit<CreatedOrd
     city: first.city,
     lines,
     total: Math.round(lines.reduce((sum, l) => sum + l.line_total, 0) * 100) / 100,
+    delivery_note: first.delivery_note,
   };
 }
 
