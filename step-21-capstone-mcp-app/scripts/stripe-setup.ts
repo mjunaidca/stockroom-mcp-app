@@ -1,10 +1,10 @@
 // Step 20: sets up Stockroom's plans in a Stripe TEST account, repeatably.
 //
 //   npm run stripe:setup
-//       Creates (or finds) the Pro and Team products and their monthly
+//       Creates (or finds) the Stockroom Inventory product and its monthly
 //       prices, found again by fixed lookup keys, so running it twice creates
 //       nothing new. Also creates the customer-portal settings (cancel,
-//       switch between Pro and Team, update card, see invoices).
+//       update card, see invoices), tagged so it never reuses step 20s.
 //       Prints the IDs to put in wrangler.jsonc.
 //
 //   npm run stripe:setup -- --webhook https://<server>/api/stripe/webhook
@@ -29,9 +29,11 @@ const log = (line: string) => console.error(line);
 
 // What we sell. Amounts in cents (Stripe's smallest unit). Keep in step with
 // src/platform/plans.ts (names and prices shown to people).
+// Step 21: one product, "Stockroom Inventory", $79 a month (SPEC.md 7.2).
+// Its own lookup key, so it never collides with step 20's Pro and Team
+// prices in the same Stripe test account.
 const PLANS = [
-  { plan: "pro", name: "Stockroom Pro", amount: 2900, lookupKey: "stockroom_pro_monthly", description: "3,000 units a month, 10 year-end reports" },
-  { plan: "team", name: "Stockroom Team", amount: 9900, lookupKey: "stockroom_team_monthly", description: "15,000 units a month, 50 year-end reports" },
+  { plan: "inventory", name: "Stockroom Inventory", amount: 7900, lookupKey: "stockroom_inventory_monthly", description: "10 people, 10,000 stocked products, 60 imports a month" },
 ] as const;
 
 const EVENTS: Stripe.WebhookEndpointCreateParams.EnabledEvent[] = [
@@ -62,7 +64,7 @@ async function priceFor(p: (typeof PLANS)[number]): Promise<Stripe.Price> {
 
 async function portalFor(prices: Stripe.Price[]): Promise<string> {
   const existing = await stripe.billingPortal.configurations.list({ active: true, limit: 100 });
-  const ours = existing.data.find((c) => c.metadata?.stockroom === "plans");
+  const ours = existing.data.find((c) => c.metadata?.stockroom === "inventory-plans");
   if (ours) {
     log(`found   portal settings: ${ours.id}`);
     return ours.id;
@@ -80,7 +82,7 @@ async function portalFor(prices: Stripe.Price[]): Promise<string> {
       payment_method_update: { enabled: true },
       invoice_history: { enabled: true },
     },
-    metadata: { stockroom: "plans" },
+    metadata: { stockroom: "inventory-plans" },
   });
   log(`created portal settings: ${config.id}`);
   return config.id;
@@ -93,7 +95,7 @@ async function webhookFor(url: string): Promise<string | null> {
     log(`        to get a new one, delete the endpoint in the Stripe dashboard and run this again)`);
     return null;
   }
-  const endpoint = await stripe.webhookEndpoints.create({ url, enabled_events: EVENTS, description: "Stockroom plan changes" });
+  const endpoint = await stripe.webhookEndpoints.create({ url, enabled_events: EVENTS, description: "Stockroom Inventory plan changes" });
   log(`created webhook endpoint for ${url}`);
   return endpoint.secret ?? null;
 }
@@ -109,8 +111,7 @@ const prices = await Promise.all(PLANS.map(priceFor));
 const portal = await portalFor(prices);
 log("");
 log("Put these in wrangler.jsonc (vars, for each environment that uses this Stripe account):");
-log(`  "STRIPE_PRICE_PRO": "${prices[0]!.id}",`);
-log(`  "STRIPE_PRICE_TEAM": "${prices[1]!.id}",`);
+log(`  "STRIPE_PRICE_INVENTORY": "${prices[0]!.id}",`);
 log(`  "STRIPE_PORTAL_CONFIG": "${portal}",`);
 if (webhookUrl) {
   const secret = await webhookFor(webhookUrl);

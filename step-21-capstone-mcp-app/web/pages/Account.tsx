@@ -1,12 +1,12 @@
 // Step 20: the account and billing page (/ when signed in, and /billing).
 //
 // Shows who you are and, for each company you belong to, its plan. (Step 21:
-// the unit meter is gone; Prompt H brings back what each plan includes.) Admins get "Upgrade" (to Stripe Checkout) and "Manage
+// what each plan includes is shown on its upgrade button.) Admins get "Upgrade" (to Stripe Checkout) and "Manage
 // billing" (Stripe's customer portal). No card field anywhere: payment only
 // happens on Stripe's own pages, and the plan only changes when Stripe's
 // signed webhook tells the server (src/platform/billing/billing.ts).
 //
-// /billing?company=<id>&plan=pro is the link the chat gives you: it puts that
+// /billing?company=<id>&plan=inventory is the link the chat gives you: it puts that
 // company first and highlights that plan. The link alone does nothing; the
 // button press is checked on the server (signed in, admin of that company).
 import { useEffect, useState } from "react";
@@ -18,6 +18,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 interface Limits {
   name: string;
   price: string;
+  limits: { users: number; stocked_products: number; imports_per_month: number };
 }
 interface Company {
   id: string;
@@ -29,7 +30,7 @@ interface Company {
 interface AccountView {
   user: { name: string; email: string };
   companies: Company[];
-  plans: (Limits & { id: "pro" | "team" })[];
+  plans: (Limits & { id: "inventory" })[];
   upsell: boolean;
 }
 
@@ -163,7 +164,7 @@ export function Account() {
                       disabled={busy !== null}
                       onClick={() => go("checkout", c.id, p.id)}
                     >
-                      {busy === `checkout:${c.id}:${p.id}` ? "Opening Stripe…" : `Upgrade to ${p.name}: ${p.price}`}
+                      {busy === `checkout:${c.id}:${p.id}` ? "Opening Stripe…" : `Upgrade to ${p.name}: ${p.price}, ${p.limits.users} people, ${p.limits.stocked_products.toLocaleString()} products`}
                     </Button>
                   ))}
                 </div>

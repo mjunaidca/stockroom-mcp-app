@@ -208,7 +208,7 @@ describe("the printable PO (/po/<number>)", () => {
   it("without a session, it sends you to sign in", async () => {
     const res = await get(`/po/PO-2?company=${owner.orgId}`);
     expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toContain("/sign-in");
+    expect(res.headers.get("location")).toContain("/?next=%2Fpo%2FPO-2");
   });
 
   it("a member sees the PO, escaped, never cached", async () => {

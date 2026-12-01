@@ -57,14 +57,13 @@ export class BillingError extends Error {
 // Which Stripe price is which plan. Price IDs are not secrets: vars in
 // wrangler.jsonc (staging and production can use different ones).
 function priceFor(plan: PaidPlan): string {
-  const price = plan === "pro" ? env.STRIPE_PRICE_PRO : env.STRIPE_PRICE_TEAM;
+  const price = plan === "inventory" ? env.STRIPE_PRICE_INVENTORY : undefined;
   if (!price) throw new BillingError("not_configured", `No Stripe price is set for the ${PLANS[plan].name} plan.`);
   return price;
 }
 
 function planForPrice(price: string | undefined): PaidPlan | null {
-  if (price && price === env.STRIPE_PRICE_PRO) return "pro";
-  if (price && price === env.STRIPE_PRICE_TEAM) return "team";
+  if (price && price === env.STRIPE_PRICE_INVENTORY) return "inventory";
   return null;
 }
 

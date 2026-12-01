@@ -161,3 +161,17 @@ export async function countOtherAdmins(orgId: string, userId: string): Promise<n
     .first<{ n: number }>();
   return row?.n ?? 0;
 }
+
+// Step 21: the people a plan counts: members plus pending invitations, so
+// the limit can't be passed by inviting first and accepting later. (An
+// expired invitation still counts until it is replaced or the person is
+// invited again: a known v1 limit; Better Auth keeps the row "pending".)
+export async function countPeople(orgId: string): Promise<number> {
+  const row = await env.DB.prepare(
+    `SELECT (SELECT count(*) FROM "member" WHERE "organizationId" = ?1)
+          + (SELECT count(*) FROM "invitation" WHERE "organizationId" = ?1 AND "status" = 'pending') AS n`,
+  )
+    .bind(orgId)
+    .first<{ n: number }>();
+  return row?.n ?? 0;
+}

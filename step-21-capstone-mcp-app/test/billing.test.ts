@@ -45,21 +45,21 @@ describe("the billing page's API", () => {
 
   it("refuses a POST from another site, even with your cookie", async () => {
     fakeStripe();
-    const res = await pagePost("/api/billing/checkout", cookie, { company: admin.orgId, plan: "pro" }, "https://evil.example");
+    const res = await pagePost("/api/billing/checkout", cookie, { company: admin.orgId, plan: "inventory" }, "https://evil.example");
     expect(res.status).toBe(403);
   });
 
   it("creates a Checkout session for this company and stores it before sending you to Stripe", async () => {
     const fake = fakeStripe();
-    const res = await pagePost("/api/billing/checkout", cookie, { company: admin.orgId, plan: "pro" });
+    const res = await pagePost("/api/billing/checkout", cookie, { company: admin.orgId, plan: "inventory" });
     expect(res.status).toBe(200);
     const { url } = (await res.json()) as { url: string };
     expect(url).toMatch(/^https:\/\/checkout\.stripe\.com\//);
     const sent = fake.checkouts.at(-1)!;
     expect(sent.params.get("mode")).toBe("subscription");
-    expect(sent.params.get("line_items[0][price]")).toBe(env.STRIPE_PRICE_PRO);
+    expect(sent.params.get("line_items[0][price]")).toBe(env.STRIPE_PRICE_INVENTORY);
     const row = await checkoutRow(sent.id);
-    expect(row).toMatchObject({ org_id: admin.orgId, plan: "pro", completed_at: null });
+    expect(row).toMatchObject({ org_id: admin.orgId, plan: "inventory", completed_at: null });
     // Our record's ID is what Stripe will send back as client_reference_id.
     expect(sent.params.get("client_reference_id")).toBe(row!.id);
   });
@@ -76,9 +76,9 @@ describe("the Stripe webhook", () => {
   it("puts the company on the plan its stored Checkout session was for", async () => {
     const buyer = await newUser("buyer", { plan: "free" });
     const fake = fakeStripe();
-    const bought = await buyPlan(await sessionCookie(buyer), buyer.orgId, "pro", fake);
+    const bought = await buyPlan(await sessionCookie(buyer), buyer.orgId, "inventory", fake);
     expect(bought.response.status).toBe(200);
-    expect(await billingRow(buyer.orgId)).toMatchObject({ plan: "pro", status: "active", stripe_customer_id: bought.customer });
+    expect(await billingRow(buyer.orgId)).toMatchObject({ plan: "inventory", status: "active", stripe_customer_id: bought.customer });
     // Found live: the renewal date comes from the subscription the server
     // reads from Stripe, even when customer.subscription.created was lost.
     expect((await billingRow(buyer.orgId))!.current_period_end).not.toBeNull();
@@ -109,7 +109,7 @@ describe("the Stripe webhook", () => {
     const buyer = await newUser("live-order", { plan: "free" });
     const fake = fakeStripe();
     const cookie = await sessionCookie(buyer);
-    await pagePost("/api/billing/checkout", cookie, { company: buyer.orgId, plan: "pro" });
+    await pagePost("/api/billing/checkout", cookie, { company: buyer.orgId, plan: "inventory" });
     const { id: sessionId, params } = fake.checkouts.at(-1)!;
     const customer = newCustomerId();
     const sub = newSubscriptionId();
@@ -121,17 +121,17 @@ describe("the Stripe webhook", () => {
     expect((await sendWebhook(completed)).status).toBe(200);
     expect((await (await sendWebhook(created)).json()) as { outcome: string }).toMatchObject({ outcome: "stale" });
     const row = await billingRow(buyer.orgId);
-    expect(row).toMatchObject({ plan: "pro", status: "active" });
+    expect(row).toMatchObject({ plan: "inventory", status: "active" });
     expect(row!.current_period_end).not.toBeNull();
   });
 
-  it("moves to Team when the subscription changes price, and back to Free when it is deleted", async () => {
+  it("an update keeps the plan, and a deleted subscription drops the company to Free", async () => {
     const buyer = await newUser("changer", { plan: "free" });
     const fake = fakeStripe();
-    const bought = await buyPlan(await sessionCookie(buyer), buyer.orgId, "pro", fake);
+    const bought = await buyPlan(await sessionCookie(buyer), buyer.orgId, "inventory", fake);
     const later = Math.floor(Date.now() / 1000) + 5;
-    await sendWebhook(stripeEvent("customer.subscription.updated", subscription({ id: bought.subscription, customer: bought.customer, status: "active", price: env.STRIPE_PRICE_TEAM }), { created: later }));
-    expect((await billingRow(buyer.orgId))!.plan).toBe("team");
+    await sendWebhook(stripeEvent("customer.subscription.updated", subscription({ id: bought.subscription, customer: bought.customer, status: "active", price: env.STRIPE_PRICE_INVENTORY }), { created: later }));
+    expect((await billingRow(buyer.orgId))!.plan).toBe("inventory");
     await sendWebhook(stripeEvent("customer.subscription.deleted", subscription({ id: bought.subscription, customer: bought.customer, status: "canceled" }), { created: later + 5 }));
     expect(await billingRow(buyer.orgId)).toMatchObject({ plan: "free", status: "canceled" });
     expect((await eventsFor(buyer.orgId)).map((e) => e.outcome)).toEqual(["applied", "applied", "applied"]);
@@ -140,11 +140,11 @@ describe("the Stripe webhook", () => {
   it("keeps the plan while Stripe retries a failed payment (past_due)", async () => {
     const buyer = await newUser("pastdue", { plan: "free" });
     const fake = fakeStripe();
-    const bought = await buyPlan(await sessionCookie(buyer), buyer.orgId, "team", fake);
+    const bought = await buyPlan(await sessionCookie(buyer), buyer.orgId, "inventory", fake);
     await sendWebhook(
-      stripeEvent("customer.subscription.updated", subscription({ id: bought.subscription, customer: bought.customer, status: "past_due", price: env.STRIPE_PRICE_TEAM }), { created: Math.floor(Date.now() / 1000) + 5 }),
+      stripeEvent("customer.subscription.updated", subscription({ id: bought.subscription, customer: bought.customer, status: "past_due", price: env.STRIPE_PRICE_INVENTORY }), { created: Math.floor(Date.now() / 1000) + 5 }),
     );
-    expect(await billingRow(buyer.orgId)).toMatchObject({ plan: "team", status: "past_due" });
+    expect(await billingRow(buyer.orgId)).toMatchObject({ plan: "inventory", status: "past_due" });
   });
 });
 
@@ -153,7 +153,7 @@ describe("who may pay", () => {
     const fake = fakeStripe();
     const plain = await joinCompany(await newUser("plain", { plan: "free" }), admin.orgId, "member");
     const plainCookie = await sessionCookie(plain);
-    const res = await pagePost("/api/billing/checkout", plainCookie, { company: admin.orgId, plan: "pro" });
+    const res = await pagePost("/api/billing/checkout", plainCookie, { company: admin.orgId, plan: "inventory" });
     expect(res.status).toBe(403);
     const portal = await pagePost("/api/billing/portal", plainCookie, { company: admin.orgId });
     expect(portal.status).toBe(403);
@@ -164,8 +164,8 @@ describe("who may pay", () => {
     const buyer = await newUser("portal", { plan: "free" });
     const fake = fakeStripe();
     const buyerCookie = await sessionCookie(buyer);
-    await buyPlan(buyerCookie, buyer.orgId, "pro", fake);
-    const again = await pagePost("/api/billing/checkout", buyerCookie, { company: buyer.orgId, plan: "team" });
+    await buyPlan(buyerCookie, buyer.orgId, "inventory", fake);
+    const again = await pagePost("/api/billing/checkout", buyerCookie, { company: buyer.orgId, plan: "inventory" });
     expect(again.status).toBe(409);
     const portal = await pagePost("/api/billing/portal", buyerCookie, { company: buyer.orgId });
     expect(portal.status).toBe(200);
@@ -178,8 +178,8 @@ describe("the webhook's narrow key into the database", () => {
     const one = await newUser("key-one", { plan: "free" });
     const two = await newUser("key-two", { plan: "free" });
     const fake = fakeStripe();
-    const a = await buyPlan(await sessionCookie(one), one.orgId, "pro", fake);
-    await buyPlan(await sessionCookie(two), two.orgId, "pro", fake);
+    const a = await buyPlan(await sessionCookie(one), one.orgId, "inventory", fake);
+    await buyPlan(await sessionCookie(two), two.orgId, "inventory", fake);
     const seen = await forStripeLookup({ kind: "session", id: a.sessionId }, async (tx) => ({
       checkouts: await tx.query<{ org_id: string }>("SELECT org_id FROM billing_checkouts"),
       accounts: await tx.query("SELECT org_id FROM billing_accounts"),
@@ -189,7 +189,7 @@ describe("the webhook's narrow key into the database", () => {
     expect(seen.accounts).toEqual([]);
     expect(seen.products).toEqual([]);
     await expect(
-      forStripeLookup({ kind: "session", id: a.sessionId }, (tx) => tx.query("UPDATE billing_checkouts SET plan = 'team'")),
+      forStripeLookup({ kind: "session", id: a.sessionId }, (tx) => tx.query("UPDATE billing_checkouts SET plan = 'inventory'")),
     ).rejects.toThrow(/read-only/);
     const none = await forStripeLookup({ kind: "customer", id: "cus_nobody" }, (tx) => tx.query("SELECT org_id FROM billing_accounts"));
     expect(none).toEqual([]);

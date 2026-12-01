@@ -5,7 +5,10 @@
 // Registered for ONE caller: `tenant` comes from the verified token (src/platform/tenant.ts).
 import type { McpServer, RequestStateCodec } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { inviteMember, listCompanyMembers, MEMBER_LIST_LIMIT, removeMember } from "../../platform/company";
+import { env } from "cloudflare:workers";
+import { countPeople, inviteMember, listCompanyMembers, MEMBER_LIST_LIMIT, removeMember } from "../../platform/company";
+import { forTenant } from "../../platform/db";
+import { lockPlan, withinLimit } from "../../platform/billing/limits";
 import { updateSettings, type CompanySettings } from "../../platform/settings";
 import { confirmFirst, confirmFields, type Sealed } from "../../platform/confirm";
 import { readOnly, databaseUnavailable, adminOnly, needsRole } from "../../platform/server";
@@ -142,7 +145,18 @@ export function registerCompanyTools(server: McpServer, tenant: TenantContext, c
     async ({ email, role }) => {
       if (!atLeast(tenant.role, "admin")) return adminOnly("invite people", tenant.role);
       try {
-        const result = await inviteMember(tenant, email, role);
+        // The plan's people limit (SPEC.md 7.2), counted with the company's
+        // billing row locked, so two invitations at once can't both take the
+        // last seat. Re-inviting someone already invited takes no new seat.
+        const result = await forTenant(tenant, "write", async (tx) => {
+          const plan = await lockPlan(tx);
+          const already = await env.DB.prepare(`SELECT 1 FROM "invitation" WHERE "organizationId" = ? AND lower("email") = ? AND "status" = 'pending'`)
+            .bind(tenant.orgId, email.trim().toLowerCase())
+            .first();
+          const fits = withinLimit(plan, "users", await countPeople(tenant.orgId), already ? 0 : 1, tenant.orgId);
+          if (!fits.ok) return { ok: false as const, message: fits.reason };
+          return inviteMember(tenant, email, role);
+        });
         if (!result.ok) return { content: [{ type: "text", text: result.message }], isError: true };
         logEvent(tenant, "member_invited", { role });
         const { ok: _ok, ...invite } = result;

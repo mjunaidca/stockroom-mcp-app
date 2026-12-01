@@ -56,10 +56,6 @@ CREATE UNIQUE INDEX suppliers_name_per_company ON suppliers (org_id, lower(name)
 SELECT public.enable_company_rls('suppliers');
 GRANT SELECT, INSERT, UPDATE ON suppliers TO stockroom_app;
 
--- A price list import belongs to one of the company's own suppliers.
-ALTER TABLE imports ADD CONSTRAINT imports_supplier
-  FOREIGN KEY (org_id, supplier_id) REFERENCES suppliers (org_id, supplier_id);
-
 -- What a supplier sells us: their code, our cost, and the pack it comes in
 -- (we order in whole packs).
 CREATE TABLE supplier_items (

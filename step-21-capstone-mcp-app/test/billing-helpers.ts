@@ -98,7 +98,7 @@ export function subscription(o: { id: string; customer: string; status: string; 
     status: o.status,
     cancel_at_period_end: o.cancelAtPeriodEnd ?? false,
     metadata: { stockroom_deployment: o.deployment ?? DEPLOYMENT },
-    items: { object: "list", data: [{ id: "si_test", price: { id: o.price ?? env.STRIPE_PRICE_PRO }, current_period_end: Math.floor(Date.now() / 1000) + 30 * 86400 }] },
+    items: { object: "list", data: [{ id: "si_test", price: { id: o.price ?? env.STRIPE_PRICE_INVENTORY }, current_period_end: Math.floor(Date.now() / 1000) + 30 * 86400 }] },
   };
 }
 
@@ -132,7 +132,7 @@ export function pagePost(path: string, cookie: Headers, body: unknown, origin = 
 
 // Buys a plan for a company end to end: the admin's checkout, then Stripe's
 // checkout.session.completed. Returns the Stripe ids for later events.
-export async function buyPlan(cookie: Headers, orgId: string, plan: "pro" | "team", fake: FakeStripe) {
+export async function buyPlan(cookie: Headers, orgId: string, plan: "inventory", fake: FakeStripe) {
   const res = await pagePost("/api/billing/checkout", cookie, { company: orgId, plan });
   if (!res.ok) throw new Error(`checkout failed: ${res.status} ${await res.text()}`);
   const { id: sessionId, params } = fake.checkouts.at(-1)!;
@@ -141,7 +141,7 @@ export async function buyPlan(cookie: Headers, orgId: string, plan: "pro" | "tea
   const customer = params.get("customer") ?? newCustomerId();
   const sub = newSubscriptionId();
   // What Stripe would hold once the checkout is paid.
-  fake.subscriptions.set(sub, subscription({ id: sub, customer, status: "active", price: params.get("line_items[0][price]") ?? env.STRIPE_PRICE_PRO }));
+  fake.subscriptions.set(sub, subscription({ id: sub, customer, status: "active", price: params.get("line_items[0][price]") ?? env.STRIPE_PRICE_INVENTORY }));
   const response = await sendWebhook(stripeEvent("checkout.session.completed", completedSession({ sessionId, reference, customer, subscription: sub })));
   return { sessionId, reference, customer, subscription: sub, response };
 }

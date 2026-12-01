@@ -4,18 +4,18 @@
 // Plans Stripe sells change through the webhook in normal use; a hand-set
 // paid plan keeps no Stripe subscription.
 //
-//   npm run db:plan -- <company-id> <free|pro|team|enterprise>        (.env)
+//   npm run db:plan -- <company-id> <free|inventory|enterprise>       (.env)
 //   npm run db:plan:neon -- <company-id> <plan>                        (.env.neon)
 //   npm run db:plan:staging -- <company-id> <plan>                     (.env.staging)
 //
 // Billing lives in the SHARED database for every company (0017_billing.sql),
 // so there is no --db option: even Indus Retail's plan is set here.
-// The company's meter re-reads the plan within 5 minutes (src/platform/billing/usage.ts).
+// Every limit check reads the plan in its own transaction, so it applies at once.
 import pg from "pg";
 import { pickTarget } from "./targets.ts";
 
 const [orgId, plan] = process.argv.slice(2);
-const PLANS = ["free", "pro", "team", "enterprise"];
+const PLANS = ["free", "inventory", "enterprise"];
 if (!orgId || !plan || !PLANS.includes(plan)) {
   console.error(`Usage: npm run db:plan -- <company-id> <${PLANS.join("|")}>`);
   process.exit(1);

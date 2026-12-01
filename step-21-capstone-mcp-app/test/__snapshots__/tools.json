@@ -631,6 +631,64 @@
     }
   },
   {
+    "name": "import_inventory_file",
+    "title": "Import a CSV file",
+    "description": "Import a CSV, upload a price list, load a stock count, import till sales: starts a background import. Admins only. kind: sales (columns date, sku, qty, reference: each receipt line becomes a sale, the same reference never counted twice), count (sku, counted_qty: the difference is recorded), price_list (supplier, supplier_sku, sku, name, unit_cost, pack_size: costs updated, new SKUs created). Paste up to 200 rows as csv; for a bigger file (or none pasted) it returns a one-time link, good for 15 minutes, to upload it on Stockroom's site. Spreadsheet formulas in cells are refused.",
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "sales",
+            "count",
+            "price_list"
+          ]
+        },
+        "csv": {
+          "description": "The CSV text, header first, up to 200 rows. Leave out to get an upload link.",
+          "type": "string",
+          "maxLength": 60000
+        }
+      },
+      "required": [
+        "kind"
+      ]
+    }
+  },
+  {
+    "name": "check_import",
+    "title": "Check an import",
+    "description": "Check an import, did the upload work, which rows failed: shows an import's progress (queued, running, finished or stopped), counts by outcome and the first 20 failed or refused rows with why. Admins only.",
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "import_id": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "import_id"
+      ]
+    }
+  },
+  {
     "name": "list_company_members",
     "title": "List company members",
     "description": "Lists the people in the user's company (the one they connected with), with each person's name, email, role (owner, admin or member) and when they joined. Only company admins may use it; for anyone else it returns a permission error. Shows at most 100 people.",
@@ -784,7 +842,7 @@
   {
     "name": "get_my_plan",
     "title": "Show my plan",
-    "description": "Plan: shows the user's company plan (Free, Pro, Team or Enterprise), its price and its billing status. Use it when the user asks about their plan, subscription or billing.",
+    "description": "Plan, limits, how many can we add, subscription: shows the company's plan (Free, Inventory or Enterprise), its price, its billing status, and how much of each limit is used: people, stocked products and imports this month. Use it when the user asks about their plan, subscription or billing.",
     "annotations": {
       "readOnlyHint": true,
       "destructiveHint": false,
@@ -813,12 +871,11 @@
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "properties": {
         "plan": {
-          "default": "pro",
-          "description": "Which plan to open. Default pro.",
+          "default": "inventory",
+          "description": "Which plan to open: inventory ($79 a month).",
           "type": "string",
           "enum": [
-            "pro",
-            "team"
+            "inventory"
           ]
         }
       }

@@ -11,6 +11,8 @@ import { forTenant } from "../../platform/db";
 import { confirmFields, confirmFirst, type Sealed } from "../../platform/confirm";
 import { adminOnly, databaseUnavailable, readOnly } from "../../platform/server";
 import { readSettings } from "../../platform/settings";
+import { lockPlan, withinLimit } from "../../platform/billing/limits";
+import { countStocked } from "../limits";
 import { atLeast, logEvent, type TenantContext } from "../../platform/tenant";
 import { fence, plainLine } from "../../platform/untrusted";
 import { findProduct, findProducts, findSupplier, notFound, pickOne } from "../catalog";
@@ -218,6 +220,14 @@ export function registerStockTools(server: McpServer, tenant: TenantContext, con
         const outcome = await forTenant(tenant, "write", async (tx) => {
           const [existing] = await tx.query<{ product_id: number }>("SELECT product_id FROM products WHERE org_id = $1 AND sku = $2", [tx.orgId, input.sku]);
           if (!existing && !input.name) return { error: `${input.sku} is a new SKU: give its name to create it.` };
+          // A new stocked product (or one switched back to stocked) counts
+          // against the plan (SPEC.md 7.2), checked with the billing row locked.
+          const [was] = existing ? await tx.query<{ stocked: boolean }>("SELECT stocked FROM products WHERE org_id = $1 AND product_id = $2", [tx.orgId, existing.product_id]) : [];
+          const becomesStocked = existing ? !was!.stocked && input.stocked === true : input.stocked !== false;
+          if (becomesStocked) {
+            const fits = withinLimit(await lockPlan(tx), "stocked_products", await countStocked(tx), 1, tx.orgId);
+            if (!fits.ok) return { error: fits.reason };
+          }
           let supplierId: number | null | undefined;
           let supplierName: string | null = null;
           if (input.preferred_supplier) {

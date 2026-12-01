@@ -27,7 +27,7 @@ export async function printPurchaseOrder(request: Request): Promise<Response> {
   if (!/^PO-[1-9][0-9]{0,8}$/i.test(poNumber) || !orgId) return page(404, "Not found", "<p>No such purchase order.</p>");
   const session = await auth.api.getSession({ headers: request.headers });
   if (!session) {
-    const signIn = new URL("/sign-in", url.origin);
+    const signIn = new URL("/", url.origin);
     signIn.searchParams.set("next", url.pathname + url.search);
     return Response.redirect(signIn.toString(), 302);
   }

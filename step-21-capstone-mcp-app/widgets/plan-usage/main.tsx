@@ -1,4 +1,4 @@
-// PlanUsage: the company's plan (Step 20; usage returns in Step 21 Prompt H).
+// PlanUsage: the company's plan and how much of each limit is used (SPEC.md 7.2).
 // Shown by get_my_plan.
 //
 // No checkout here, by design (book lesson 20.15: no screen holds a
@@ -17,8 +17,20 @@ interface Plan {
   plan_name: string;
   price: string;
   status: string;
+  usage: Record<"users" | "stocked_products" | "imports_this_month", { used: number; limit: number }>;
   billing_url: string | null;
   can_manage: boolean;
+}
+
+const LABELS = { users: "People", stocked_products: "Stocked products", imports_this_month: "Imports this month" } as const;
+
+function Bar({ used, limit }: { used: number; limit: number }) {
+  const share = Math.min(100, Math.round((used / Math.max(1, limit)) * 100));
+  return (
+    <div className="h-2 rounded bg-muted" role="progressbar" aria-valuenow={share} aria-valuemin={0} aria-valuemax={100}>
+      <div className={`h-2 rounded ${share >= 100 ? "bg-danger" : "bg-primary"}`} style={{ width: `${share}%` }} />
+    </div>
+  );
 }
 
 function PlanUsage() {
@@ -41,7 +53,17 @@ function PlanUsage() {
         <h2 className="text-base font-semibold">{plan.plan_name} plan</h2>
         <span className="text-muted-foreground">{plan.price}</span>
       </header>
-      {/* Step 21: what each plan includes (users, products, imports) returns in Prompt H. */}
+      {(Object.keys(LABELS) as (keyof typeof LABELS)[]).map((k) => (
+        <div key={k} className="space-y-1">
+          <div className="flex justify-between">
+            <span>{LABELS[k]}</span>
+            <span className="tabular-nums">
+              {plan.usage[k].used.toLocaleString("en-US")} of {plan.usage[k].limit.toLocaleString("en-US")}
+            </span>
+          </div>
+          <Bar used={plan.usage[k].used} limit={plan.usage[k].limit} />
+        </div>
+      ))}
       {plan.status === "past_due" && <p className="text-danger">The last payment failed; Stripe is retrying.</p>}
       {plan.billing_url && plan.can_manage && (
         <button type="button" className="rounded-md border px-3 py-1.5 hover:bg-muted" onClick={openBilling}>

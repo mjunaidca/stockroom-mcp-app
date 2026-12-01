@@ -48,7 +48,7 @@ const about: Record<WidgetName, { title: string; description: string }> = {
   },
   "plan-usage": {
     title: "Plan",
-    description: "The company's plan; admins get a button that opens the billing page in the browser. No payment happens in it. Shown by get_my_plan.",
+    description: "The company's plan and how much of its limits (people, stocked products, imports this month) is used; the owner gets a button that opens the billing page in the browser. No payment happens in it. Shown by get_my_plan.",
   },
 };
 

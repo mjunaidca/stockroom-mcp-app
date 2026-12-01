@@ -12,6 +12,9 @@ import { inputRequired, type McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { PAID_PLANS, PLANS } from "../../platform/plans";
 import { readAccount } from "../../platform/billing/billing";
+import { countPeople } from "../../platform/company";
+import { forTenant } from "../../platform/db";
+import { countImportsThisMonth, countStocked } from "../limits";
 import { billingPageUrl, clientCanOpenUrl, upsellOn } from "../../platform/billing/links";
 import { logEvent, type TenantContext } from "../../platform/tenant";
 import { readOnly, databaseUnavailable, needsRole } from "../../platform/server";
@@ -23,16 +26,21 @@ export function registerBillingTools(server: McpServer, tenant: TenantContext): 
     {
       title: "Show my plan",
       description:
-        "Plan: shows the user's company plan (Free, Pro, Team or Enterprise), its price and its billing status. " +
+        "Plan, limits, how many can we add, subscription: shows the company's plan (Free, Inventory or Enterprise), its price, its billing status, and how much of each limit is used: people, stocked products and imports this month. " +
         "Use it when the user asks about their plan, subscription or billing.",
       inputSchema: z.object({}),
       outputSchema: z.object({
-        plan: z.enum(["free", "pro", "team", "enterprise"]),
+        plan: z.enum(["free", "inventory", "enterprise"]),
         plan_name: z.string(),
         price: z.string(),
         status: z.string().describe("Stripe's subscription status (active, past_due, canceled...), or none for a company that never paid."),
         billing_url: z.string().nullable().describe("Our billing page, for the owner; payment happens on Stripe's page, never in the chat."),
         can_manage: z.boolean(),
+        usage: z.object({
+          users: z.object({ used: z.number(), limit: z.number() }).describe("Members plus pending invitations."),
+          stocked_products: z.object({ used: z.number(), limit: z.number() }),
+          imports_this_month: z.object({ used: z.number(), limit: z.number() }),
+        }),
       }),
       annotations: readOnly,
       _meta: { ui: { resourceUri: widget("plan-usage").uri } },
@@ -41,6 +49,16 @@ export function registerBillingTools(server: McpServer, tenant: TenantContext): 
       try {
         const account = await readAccount(tenant.orgId);
         const terms = PLANS[account.plan];
+        const [stocked, imports, people] = await Promise.all([
+          forTenant(tenant, "read", (tx) => countStocked(tx)),
+          forTenant(tenant, "read", (tx) => countImportsThisMonth(tx)),
+          countPeople(tenant.orgId),
+        ]);
+        const usage = {
+          users: { used: people, limit: terms.limits.users },
+          stocked_products: { used: stocked, limit: terms.limits.stocked_products },
+          imports_this_month: { used: imports, limit: terms.limits.imports_per_month },
+        };
         const canManage = tenant.role === "owner";
         const view = {
           plan: account.plan,
@@ -51,9 +69,11 @@ export function registerBillingTools(server: McpServer, tenant: TenantContext): 
           // the owner, the only one the billing page lets act (SPEC.md 2).
           billing_url: upsellOn() && canManage ? billingPageUrl(tenant.orgId) : null,
           can_manage: canManage,
+          usage,
         };
         const text =
-          `${view.plan_name} plan (${view.price})${account.status === "past_due" ? "; the last payment failed and Stripe is retrying" : ""}.` +
+          `${view.plan_name} plan (${view.price}): ${usage.users.used} of ${usage.users.limit} people, ${usage.stocked_products.used.toLocaleString("en-US")} of ${usage.stocked_products.limit.toLocaleString("en-US")} stocked products, ${usage.imports_this_month.used} of ${usage.imports_this_month.limit} imports this month` +
+          `${account.status === "past_due" ? "; the last payment failed and Stripe is retrying" : ""}.` +
           (view.billing_url ? ` Plans and billing: ${view.billing_url}` : canManage ? "" : " Only the company's owner can change the plan.");
         return { content: [{ type: "text", text }], structuredContent: view };
       } catch (error) {
@@ -74,7 +94,7 @@ export function registerBillingTools(server: McpServer, tenant: TenantContext): 
         "Upgrade plan: gives the user the link to upgrade their company's plan (or to manage or cancel a paid plan). Use it when the user asks to upgrade, subscribe or change their plan. " +
         "It changes nothing itself: the user pays on Stripe's page in their browser, and the plan changes once Stripe confirms. Only the company's owner can complete it. Never ask the user for card details.",
       inputSchema: z.object({
-        plan: z.enum(PAID_PLANS).default("pro").describe("Which plan to open. Default pro."),
+        plan: z.enum(PAID_PLANS).default("inventory").describe("Which plan to open: inventory ($79 a month)."),
       }),
       outputSchema: z.object({
         plan: z.enum(PAID_PLANS),

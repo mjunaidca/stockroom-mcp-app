@@ -31,8 +31,7 @@ export default defineConfig(async () => {
             // and webhooks are signed with this made-up endpoint secret.
             STRIPE_SECRET_KEY: "sk_test_only_for_vitest",
             STRIPE_WEBHOOK_SECRET: "whsec_test_only_for_vitest",
-            STRIPE_PRICE_PRO: "price_test_pro",
-            STRIPE_PRICE_TEAM: "price_test_team",
+            STRIPE_PRICE_INVENTORY: "price_test_inventory",
             TEST_MIGRATIONS: migrations,
             // The OWNER's address of the local test business database (rebuilt
             // by test/global-setup.ts). Only test setup code uses it, to plant

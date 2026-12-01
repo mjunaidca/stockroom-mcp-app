@@ -13,6 +13,10 @@ import { logEvent, requestIdFor, resolveTenant, tenantFrom, tenantKey, toAuthInf
 import { billingRoutes } from "./platform/billing/billing-routes";
 import { ADMIN_TOOLS, registerInventoryTools } from "./inventory/register";
 import { printPurchaseOrder } from "./inventory/purchasing/print";
+import { importUploadRoute } from "./inventory/imports/tools";
+import { consumeImports } from "./inventory/imports/consumer";
+import type { ImportMessage } from "./inventory/imports/start";
+import { span } from "./platform/telemetry";
 
 // The composition root: the ONLY file that imports both the platform
 // (src/platform/) and the product (src/inventory/) and wires them together.
@@ -124,6 +128,16 @@ const protectedMcp = requireMcpAuth(
 );
 
 export default {
+  // Step 21: the second door into this Worker. Cloudflare calls it with
+  // batches from the import queue and its dead-letter queue
+  // (src/inventory/imports/consumer.ts); /mcp is never involved.
+  async queue(batch: MessageBatch<ImportMessage>): Promise<void> {
+    const requestIds = [...new Set(batch.messages.map((m) => m.body?.tenant?.requestId).filter(Boolean))];
+    console.log(JSON.stringify({ event: "queue_batch", queue: batch.queue, size: batch.messages.length, requestIds: requestIds.slice(0, 20) }));
+    await span("queue consume", { "messaging.system": "cloudflare_queues", "messaging.destination.name": batch.queue, "messaging.batch.message_count": batch.messages.length }, () =>
+      consumeImports(batch),
+    );
+  },
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const { pathname } = new URL(request.url);
     // Step 20: the billing page's API and Stripe's webhook (src/platform/billing/billing-routes.ts).
@@ -138,8 +152,10 @@ export default {
       return auth.handler(withDefaultScopes(request));
     }
     if (pathname === "/mcp") return originValidationResponse(request, allowedOrigins()) ?? protectedMcp(request);
+    // Step 21: the import upload behind the one-time link (signed-in, same origin).
+    if (pathname === "/api/imports/upload" && request.method === "POST") return importUploadRoute(request);
     // Step 21: the printable purchase order, a signed-in page (send_purchase_order links to it).
     if (pathname.startsWith("/po/") && request.method === "GET") return printPurchaseOrder(request);
     return new Response("Not Found", { status: 404 });
   },
-} satisfies ExportedHandler<Env>;
+} satisfies ExportedHandler<Env, ImportMessage>;

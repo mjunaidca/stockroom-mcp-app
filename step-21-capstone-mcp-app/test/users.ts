@@ -17,8 +17,12 @@ export interface TestUser {
 let counter = 0;
 
 // Signs up a new user (which creates their personal company, with them as
-// admin) and returns a token for that company. A company with no billing row
-// is on Free; `plan` gives it another one (the billing tests use it).
+// owner) and returns a token for that company.
+//
+// Step 21: plans limit people, stocked products and imports (Free: 2 people,
+// 100 products, 2 imports a month). Tests from earlier prompts invite many
+// people and seed 60 products, so a test company starts on Enterprise unless
+// the test asks for another plan (the billing and limit tests ask for Free).
 export async function newUser(name = "user", opts: { plan?: Plan } = {}): Promise<TestUser> {
   const email = `${name}-${Date.now()}-${counter++}@example.com`;
   const { user } = await auth.api.signUpEmail({
@@ -26,8 +30,9 @@ export async function newUser(name = "user", opts: { plan?: Plan } = {}): Promis
   });
   const [membership] = await membershipsOf(user.id);
   if (!membership) throw new Error("sign-up did not create a personal company");
-  if (opts.plan && opts.plan !== "free") {
-    await withTestDb((db) => db.query("INSERT INTO billing_accounts (org_id, plan, status) VALUES ($1, $2, 'active')", [membership.organizationId, opts.plan]));
+  const plan = opts.plan ?? "enterprise";
+  if (plan !== "free") {
+    await withTestDb((db) => db.query("INSERT INTO billing_accounts (org_id, plan, status) VALUES ($1, $2, 'active')", [membership.organizationId, plan]));
   }
   return { email, userId: user.id, orgId: membership.organizationId, token: await tokenFor(user.id, membership.organizationId) };
 }
