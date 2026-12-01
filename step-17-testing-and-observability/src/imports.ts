@@ -14,6 +14,7 @@
 // - admins only; at most 1,000 rows and 100 KB per call.
 import type { TenantTx } from "./db";
 import type { TenantEnvelope } from "./tenant";
+import { span } from "./spans";
 
 export const IMPORT_MAX_ROWS = 1000;
 export const IMPORT_MAX_BYTES = 100_000;
@@ -252,7 +253,11 @@ export async function stopImport(db: TenantTx, importId: number, reason: string)
 // sendBatch takes at most 100 messages per call.
 export async function sendEnvelopes(queue: Queue<ImportMessage>, messages: ImportMessage[]): Promise<void> {
   for (let i = 0; i < messages.length; i += 100) {
-    await queue.sendBatch(messages.slice(i, i + 100).map((body) => ({ body })));
+    const chunk = messages.slice(i, i + 100);
+    // Step 17: a span per batch, so the trace shows the hand-off to the queue.
+    await span("queue send", { "messaging.system": "cloudflare_queues", "messaging.destination.name": "stockroom-mcp-order-imports", "messaging.batch.message_count": chunk.length }, () =>
+      queue.sendBatch(chunk.map((body) => ({ body }))),
+    );
   }
 }
 

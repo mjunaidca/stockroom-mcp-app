@@ -40,7 +40,7 @@ Every one of the 30 tools is called by name in at least two test files.
 1. **No test notices a reworded tool.** A description change passes every test, and that change is exactly Stockroom's worry. Add a **tool contract test**: it reads `tools/list` and checks that every tool has a description, the right annotations (`readOnlyHint`, `destructiveHint`) and bounded inputs, and compares names and descriptions with a recorded snapshot. A wording change then fails on purpose until someone updates the snapshot, and the snapshot diff is the signal to run the eval.
 2. **Expected errors hide real ones.** About 12 "uncaught exception" lines print on every green run (cancelled reports, a database that stays down on purpose, an approval that times out). A real new error would drown in them. Silence exactly those known messages, and make any *other* uncaught error fail the run.
 3. **No behavioural eval.** The whole of prompt 4 (below).
-4. **No log tests.** Once prompt 5 adds one log line per tool call, a test runs a full flow and checks every line has the fields we chose and none carries an email, a name, an argument value or a secret.
+4. **No log tests.** Done in prompt 5: `test/telemetry.test.ts` checks the tool-call line's exact fields and that a full call leaks no value, email, token or secret.
 5. **We don't know which branches are untested.** Run a coverage report once (Cloudflare's Vitest integration supports Istanbul coverage), read it for real holes, and fix only what matters. A report, not a gate: a coverage percentage rewards testing easy lines.
 
 ### What prompt 3 found

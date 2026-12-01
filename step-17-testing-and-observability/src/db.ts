@@ -23,6 +23,7 @@
 import { env } from "cloudflare:workers";
 import { Client, type QueryResultRow } from "pg";
 import type { TenantContext } from "./tenant";
+import { span } from "./spans";
 
 // Postgres cancels any statement that runs longer than this, so one slow
 // query can't hold the Worker (or the database) for long.
@@ -77,6 +78,17 @@ export function connectionStringFor(tenant: TenantRoute): string {
 // If anything in `work` throws, the whole transaction rolls back, so a write
 // tool never leaves half an order behind.
 export async function forTenant<T>(tenant: TenantRoute, access: Access, work: (tx: TenantTx) => Promise<T>): Promise<T> {
+  // Step 17: one span per transaction, so a trace shows how long each tool
+  // waited on Neon (connect, the queries, commit). Which database, never SQL
+  // or parameters.
+  return span(
+    "neon transaction",
+    { "db.system.name": "postgresql", "db.operation.name": access === "read" ? "read-only transaction" : "transaction", "stockroom.tier": tenant.tier ?? "shared" },
+    () => runTransaction(tenant, access, work),
+  );
+}
+
+async function runTransaction<T>(tenant: TenantRoute, access: Access, work: (tx: TenantTx) => Promise<T>): Promise<T> {
   const { orgId } = tenant;
   // An empty company would fail closed anyway (it matches no row), but a
   // caller without a company is a bug upstream, so say so loudly.

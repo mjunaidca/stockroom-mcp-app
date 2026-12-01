@@ -26,6 +26,7 @@ import { env } from "cloudflare:workers";
 import { forTenant, describeDbError, type TenantRoute, type TenantTx } from "./db";
 import { fromCursor, headSeq, toCursor, toOccurrence, type EventName } from "./events";
 import { currentTenant, logEvent, tenantRoute, type TenantContext, type TenantEnvelope } from "./tenant";
+import { span } from "./spans";
 
 export const EVENTS_QUEUE = "stockroom-mcp-events";
 
@@ -44,7 +45,10 @@ export type EventMessage =
 export async function publishEvents(tenant: TenantContext, eventIds: string[]): Promise<void> {
   if (eventIds.length === 0) return;
   try {
-    await (env.EVENTS as Queue<EventMessage>).send({ kind: "fanout", tenant: { orgId: tenant.orgId, userId: tenant.userId, requestId: tenant.requestId }, eventIds });
+    // Step 17: a span, so the tool call's trace shows the hand-off to the queue.
+    await span("queue send", { "messaging.system": "cloudflare_queues", "messaging.destination.name": EVENTS_QUEUE, "messaging.batch.message_count": 1 }, () =>
+      (env.EVENTS as Queue<EventMessage>).send({ kind: "fanout", tenant: { orgId: tenant.orgId, userId: tenant.userId, requestId: tenant.requestId }, eventIds }),
+    );
   } catch (error) {
     logEvent(tenant, "events_publish_failed", { events: eventIds.length, kind: error instanceof Error ? error.name : "unknown" });
   }
@@ -432,7 +436,12 @@ export async function consumeEvents(batch: MessageBatch<EventMessage>): Promise<
   const deadLetters = batch.queue.endsWith("-dlq");
   const send = async (messages: EventMessage[]) => {
     // sendBatch takes at most 100 messages at a time.
-    for (let i = 0; i < messages.length; i += 100) await (env.EVENTS as Queue<EventMessage>).sendBatch(messages.slice(i, i + 100).map((body) => ({ body })));
+    for (let i = 0; i < messages.length; i += 100) {
+      const chunk = messages.slice(i, i + 100);
+      await span("queue send", { "messaging.system": "cloudflare_queues", "messaging.destination.name": EVENTS_QUEUE, "messaging.batch.message_count": chunk.length }, () =>
+        (env.EVENTS as Queue<EventMessage>).sendBatch(chunk.map((body) => ({ body }))),
+      );
+    }
   };
   for (const message of batch.messages) {
     const body = message.body;

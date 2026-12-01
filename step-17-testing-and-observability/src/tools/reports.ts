@@ -5,6 +5,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
 import { forTenant } from "../db";
+import { span } from "../spans";
 import { widget } from "../widgets";
 import { APPROVAL_WAIT, closeReport, findReport, REPORT_STAGES, reportPeriod, reportText, reportView, runStatus, sendApproval, startReport, type ApprovalPayload, type ReportParams, type ReportRow } from "../sales-report";
 import { clientSupportsTasks, taskFor } from "../tasks";
@@ -114,7 +115,12 @@ export function registerReportTools(server: McpServer, tenant: TenantContext, co
       // envelope from the verified token; the run re-checks it every step.
       const params: ReportParams = { tenant: toEnvelope(tenant), reportId: started.reportId, from: period.from, to: period.to };
       try {
-        await env.SALES_REPORT.create({ id: started.runId, params });
+        // Step 17: a span, so the tool call's trace shows the Workflow start.
+        // The run itself is its own invocation; its log lines carry the same
+        // requestId (the envelope), which is how the two are joined.
+        await span("workflow start", { "stockroom.workflow": "sales-report", "stockroom.run_id": started.runId }, () =>
+          env.SALES_REPORT.create({ id: started.runId, params }),
+        );
       } catch (error) {
         logEvent(tenant, "report_start_failed", { runId: started.runId, kind: error instanceof Error ? error.name : "unknown" });
         await closeReport(tenant.orgId, started.reportId, "failed", "Failed: the report could not be started. Nothing was built; start it again.").catch(() => {});

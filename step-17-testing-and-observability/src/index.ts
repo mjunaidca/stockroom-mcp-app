@@ -12,6 +12,7 @@ import { confirmationCodec, reportConfirmations } from "./confirm";
 import { withDefaultScopes } from "./auth/default-scopes";
 import { SCOPES } from "./scopes";
 import { auditTools } from "./audit";
+import { span, traceTools } from "./telemetry";
 import { logEvent, requestIdFor, resolveTenant, tenantFrom, tenantKey, toAuthInfo, type AccessTokenClaims, type TenantContext } from "./tenant";
 import { consumeImports } from "./import-consumer";
 import { registerTasks } from "./tasks";
@@ -40,6 +41,9 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
   // a changed, expired or someone else's confirmation never reaches our code.
   const confirmations = confirmationCodec(tenant);
   const server = new McpServer({ name: "stockroom-mcp", version: "1.0.0" }, { requestState: { verify: confirmations.verify } });
+  // Step 17: one log line and one span per tool call (src/telemetry.ts),
+  // installed before everything else so it sees what the client saw.
+  traceTools(server, tenant, authInfo?.clientId ?? "unknown");
   // Step 16: the audit log (src/audit.ts), installed FIRST so the write
   // limit and the scopes wrap it: a call they refuse is still recorded.
   auditTools(server, tenant, authInfo?.clientId ?? "unknown");
@@ -173,8 +177,15 @@ export default {
   // Step 15: the events queue (and its dead-letter queue) goes to the
   // webhook delivery consumer (src/webhooks.ts).
   async queue(batch: MessageBatch<ImportMessage | EventMessage>): Promise<void> {
-    if (batch.queue.startsWith(EVENTS_QUEUE)) await consumeEvents(batch as MessageBatch<EventMessage>);
-    else await consumeImports(batch as MessageBatch<ImportMessage>);
+    // Step 17: a span for the batch, and one log line naming the queue, the
+    // batch size and every request that sent a message in it, so a search
+    // for a tool call's requestId finds the consumer run too.
+    const requestIds = [...new Set(batch.messages.map((m) => (m.body as { tenant?: { requestId?: string } }).tenant?.requestId).filter(Boolean))];
+    console.log(JSON.stringify({ event: "queue_batch", queue: batch.queue, size: batch.messages.length, requestIds: requestIds.slice(0, 20) }));
+    await span("queue consume", { "messaging.system": "cloudflare_queues", "messaging.destination.name": batch.queue, "messaging.batch.message_count": batch.messages.length }, async () => {
+      if (batch.queue.startsWith(EVENTS_QUEUE)) await consumeEvents(batch as MessageBatch<EventMessage>);
+      else await consumeImports(batch as MessageBatch<ImportMessage>);
+    });
   },
   fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> | Response {
     const { pathname } = new URL(request.url);
