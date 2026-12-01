@@ -57,6 +57,10 @@ Every one of the 30 tools is called by name in at least two test files.
 - **Where it runs:** on the laptop, by hand, before a deploy that changed a tool's wording (the contract test tells you when). Not in CI and not on every commit: it costs subscription usage. CI runs only the free tests. This headless run is the README's "automated run"; it replaces the Claude API connector the README names (decided in DISCUSSION.md).
 - **What we do with failures:** description-only fixes now (no renames: steps 05 to 16 are graded on these names). The overlap itself is redesigned in step 21, using this eval and today's baseline as the "before".
 
+### Baseline (2026-12-01)
+
+30/30 cases pass, each 3 of 3 runs, with Sonnet 5.5 through Claude Code. The descriptions are clear enough for Claude; the live ChatGPT miss on "anything new?" points at the client's model, so the manual pass in ChatGPT is the check that matters for it.
+
 ## Not in step 17
 
 Staging and production environments, CI that blocks a deploy, rollbacks (step 18). The backlog in NOTES.md (audit retention, DNS check, consent tick boxes, delivery-note field, re-sending failed events).

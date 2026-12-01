@@ -58,3 +58,13 @@ Claude: half right. It is about being first to know, but it fires only when *our
 **Q2. Why does a coverage target make tests worse than a one-time report?**
 Muhammad: because with models it's an average, not deterministic.
 Claude: that is the right answer to the earlier question (why an eval needs a pass rate). Coverage is about our code, which is deterministic. A target makes the number the goal (Goodhart's law): people write tests that run lines without checking anything, and the percentage rises while the safety doesn't. A one-time report is used to find holes, not to be satisfied.
+
+## After prompt 4: teach-back
+
+**Q1. Every case passed 3 of 3. Does that mean our tools are well designed?**
+Muhammad: it just means the model is able to pick the one we expect.
+Claude: right. And we wrote the 30 cases knowing the tools, so the requests lean toward the descriptions' own words. Real users phrase things differently, and other models (ChatGPT) read the same words differently. A pass is evidence that the descriptions work for Claude on our phrasing, not proof of good design; the manual pass and real logs widen it.
+
+**Q2. Why must the eval's system prompt never name a tool?**
+Muhammad: because it's intent testing; naming the tool would hand over the call.
+Claude: right. A prompt that says "use list_recent_events for what's new" would pass case 01 even with a bad description, so the eval would measure the prompt, not the thing we change and ship.

@@ -27,7 +27,8 @@
     "db:app-role:neon": "node --env-file=.env.neon db/app-role.ts",
     "embed": "node --env-file=.env db/embed.ts",
     "embed:neon": "node --env-file=.env.neon db/embed.ts",
-    "eval:retrieval": "node --env-file-if-exists=.env evals/retrieval.ts"
+    "eval:retrieval": "node --env-file-if-exists=.env evals/retrieval.ts",
+    "evals": "node evals/run.ts"
   },
   "dependencies": {
     "@better-auth/cimd": "1.7.28",
