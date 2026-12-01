@@ -22,3 +22,11 @@ Issue-ready findings for panaversity/learn-mcp.
 - **Status:** open.
 - **Where:** "What you will build" and prompts 2 and 3 say `generate_sales_report`; step 13's prompts build `start_sales_report` and `get_report_status`.
 - **Proposed fix:** say "the step 13 sales report Workflow" or use step 13's tool names.
+
+## 4. Claude does not ask for Tasks from a custom connector (yet)
+
+- **Status:** open, checked 2026-12-01.
+- **Where:** the step's support note ("Tasks is generally available in Claude") and the client matrix (Claude web: yes).
+- **Problem:** live, a claude.ai custom connector's `tools/call` declares only `io.modelcontextprotocol/ui` in its per-request capabilities, never `io.modelcontextprotocol/tasks`, and the calls come from Claude's Cowork backend (`x-anthropic-client: Cowork`). A spec-compliant server therefore never hands Claude a task, and learners can't see the task flow live.
+- **Evidence:** our `report_started` log line: `"asTask":false,"clientExtensions":["io.modelcontextprotocol/ui"]`.
+- **Proposed fix:** say in the step that the task flow may only be testable through automated tests (or a small client built on `@modelcontextprotocol/ext-tasks/client`) until Claude declares the extension, and make the screenshots item accept the fallback flow with this note.
