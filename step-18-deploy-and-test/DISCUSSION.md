@@ -42,3 +42,21 @@ Claude: right. Concretely: a release drops `orders.delivery_note`; we roll the c
 **Q2. Why must the Workflow name change in staging but not the Durable Object?**
 Muhammad: not sure.
 Claude: a Workflow's `name` is unique across the whole Cloudflare account, so two Workers can't both own `stockroom-mcp-sales-report`. A Durable Object class belongs to the Worker that defines it: `stockroom-mcp-staging`'s `UserState` objects are a separate set from `stockroom-mcp`'s even with the same class and object names. Two shops can both have a locker "A1"; only one company in the city can be called "Stockroom Reports Ltd".
+
+## Prompt 3: configure environments
+
+**Correction to pick 1 (same goal, different mechanism).** A schema-only Neon branch would not work for us: our migration runner records what ran in `schema_migrations` (data, so not copied) and migration 0001 loads the demo company's rows (also data). On a schema-only branch the runner would re-run 0001 and fail, and the seed would find no demo company to copy. Staging instead gets a new empty Neon project (`stockroom-staging`, databases `neondb` and `stockroom_indus`) built by our 16 migrations from zero, as CI does. Still no customer row; it also proves the migrations rebuild the database from nothing.
+
+**Safe default.** `npm run deploy` now deploys staging; production needs `npm run deploy:production`. The dangerous action must be named.
+
+**A trap found:** `db/app-role.ts` always wrote the new password into `.env.neon`, whatever database it ran on. Now it writes to the file it was started with (`DB_ENV_FILE`).
+
+## After prompt 3: teach-back
+
+**Q1. Why can't a production sign-in work on staging, even with the same email?**
+Muhammad: both databases are different.
+Claude: right, and there are two locks, not one. The account and company live in production's D1, so staging has never heard of them. And even a stolen production token fails: it is signed with production's key (staging has its own `BETTER_AUTH_SECRET` and signing keys) and its audience is production's `/mcp` URL, which staging refuses.
+
+**Q2. Why does `npm run deploy` go to staging, not production?**
+Muhammad: you changed values, I guess.
+Claude: not quite. It's about habit. `npm run deploy` is the command people type without thinking (every earlier step used it). If the short, habitual command hits customers, one tired moment ships an untested change to them. So the short command does the harmless thing, and production needs the longer `npm run deploy:production`, typed on purpose. Pattern: **safe default, dangerous action named explicitly** (like `git push --force` needing the extra word). From prompt 4, CI does production deploys anyway, behind an approval.

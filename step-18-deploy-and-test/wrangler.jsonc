@@ -1,5 +1,13 @@
 {
 	"$schema": "node_modules/wrangler/config-schema.json",
+	// Step 18: everything at the TOP LEVEL of this file is PRODUCTION (and
+	// what `npm run dev` uses locally). STAGING is the "env.staging" block at
+	// the end: a second Worker, stockroom-mcp-staging, with its own D1, KV,
+	// queues, Workflow, Hyperdrive and secrets. Cloudflare does not let an
+	// environment inherit bindings, so staging lists every one itself: if
+	// one is missing, the deploy fails instead of borrowing production's.
+	// Plan and reasons: ENVIRONMENTS.md.
+	//
 	// The Worker's name. It becomes part of the public URL:
 	// https://stockroom-mcp.<your-subdomain>.workers.dev
 	// From step 13 to step 20 every step deploys to this ONE stable Worker
@@ -212,5 +220,89 @@
 			"database_id": "6b3f8f2e-8dfb-43dc-bd93-0b9a5413efec",
 			"migrations_dir": "migrations"
 		}
-	]
+	],
+	// ---------------------------------------------------------------------
+	// Step 18: STAGING. Deploys as the Worker "stockroom-mcp-staging"
+	// (<name>-<env>), with `npm run deploy:staging`. Nothing here points at
+	// a production resource. Ids are not secrets; secrets are set with
+	//   npx wrangler secret put <NAME> --env staging
+	"env": {
+		"staging": {
+			"vars": {
+				"BETTER_AUTH_URL": "https://stockroom-mcp-staging.mjunaidca.workers.dev",
+				"EMBEDDINGS": "workers-ai"
+			},
+			"ai": { "binding": "AI", "remote": true },
+			// Own namespace ids, so staging's traffic never counts against
+			// production's limits.
+			"ratelimits": [
+				{ "name": "MCP_CALLS", "namespace_id": "1801", "simple": { "limit": 300, "period": 60 } },
+				{ "name": "SEARCH_CALLS", "namespace_id": "1802", "simple": { "limit": 30, "period": 60 } }
+			],
+			// Staging's own Neon project (stockroom-staging), built from our
+			// migrations, so it holds only the demo company and seeded test
+			// companies, never a customer row. Two configs, caching off, as
+			// stockroom_app, like production's.
+			"hyperdrive": [
+				{
+					"binding": "HYPERDRIVE",
+					"id": "394577a63d5a4a8fbda0d33aa6a116db",
+					"localConnectionString": "postgres://stockroom_app:unused-local-trust@localhost:5432/stockroom_step18_dev"
+				},
+				{
+					"binding": "HYPERDRIVE_INDUS",
+					"id": "06717a9f97de48d1be76eb81ea4c06cd",
+					"localConnectionString": "postgres://stockroom_app:unused-local-trust@localhost:5432/stockroom_step18_indus_dev"
+				}
+			],
+			"kv_namespaces": [{ "binding": "SETTINGS_CACHE", "id": "d3a776934dec45e782c255e683bb9c68" }],
+			// Same class; the objects belong to this Worker, so they are a
+			// separate set from production's.
+			"durable_objects": {
+				"bindings": [{ "name": "USER_STATE", "class_name": "UserState" }]
+			},
+			"queues": {
+				"producers": [
+					{ "binding": "ORDER_IMPORTS", "queue": "stockroom-mcp-staging-order-imports" },
+					{ "binding": "EVENTS", "queue": "stockroom-mcp-staging-events" }
+				],
+				// The same settings as production, so staging behaves the same.
+				"consumers": [
+					{
+						"queue": "stockroom-mcp-staging-order-imports",
+						"max_batch_size": 5,
+						"max_batch_timeout": 2,
+						"max_retries": 5,
+						"retry_delay": 30,
+						"dead_letter_queue": "stockroom-mcp-staging-order-imports-dlq",
+						"max_concurrency": 3
+					},
+					{ "queue": "stockroom-mcp-staging-order-imports-dlq", "max_batch_size": 10, "max_retries": 10, "retry_delay": 60 },
+					{
+						"queue": "stockroom-mcp-staging-events",
+						"max_batch_size": 10,
+						"max_batch_timeout": 1,
+						"max_retries": 4,
+						"retry_delay": 60,
+						"dead_letter_queue": "stockroom-mcp-staging-events-dlq",
+						"max_concurrency": 5
+					},
+					{ "queue": "stockroom-mcp-staging-events-dlq", "max_batch_size": 10, "max_retries": 3 }
+				]
+			},
+			// Workflow names are unique in the whole account, so staging's
+			// carries its own name.
+			"workflows": [
+				{ "name": "stockroom-mcp-staging-sales-report", "binding": "SALES_REPORT", "class_name": "SalesReportWorkflow" }
+			],
+			"d1_databases": [
+				{
+					"binding": "DB",
+					"database_name": "stockroom-mcp-staging-auth",
+					"database_id": "1e8730fc-8d42-4d63-9333-2c3f7fcd66bb",
+					"migrations_dir": "migrations"
+				}
+			]
+		}
+	}
 }

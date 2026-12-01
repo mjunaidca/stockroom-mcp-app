@@ -12,6 +12,9 @@
 //   npx wrangler hyperdrive create stockroom-mcp-sales --caching-disabled --connection-string="$APP_DATABASE_URL"
 //
 // Run it again to rotate the password (then: wrangler hyperdrive update).
+// Step 18: staging has its own Neon project and its own file, .env.staging
+// (npm run db:app-role:staging), so the string is written back to the file
+// the script was started with (DB_ENV_FILE), never into production's.
 // Roles are per Neon branch, so each branch needs its own run.
 import { randomBytes } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
@@ -51,13 +54,13 @@ try {
     app.password = password;
     // Hyperdrive wants the DIRECT address; it pools by itself.
     app.hostname = app.hostname.replace("-pooler.", ".");
-    const file = ".env.neon";
+    const file = process.env.DB_ENV_FILE ?? ".env.neon";
     const before = await readFile(file, "utf8").catch(() => "");
     const kept = before.split("\n").filter((line) => line && !line.startsWith(`${appVar}=`));
     await writeFile(file, [...kept, `${appVar}="${app.toString()}"`, ""].join("\n"), { mode: 0o600 });
     console.log(`stockroom_app has a new password on ${owner.hostname}${owner.pathname}.`);
-    console.log(`Its connection string is ${appVar} in .env.neon. Next:`);
-    console.log('  set -a; source .env.neon; set +a');
+    console.log(`Its connection string is ${appVar} in ${file}. Next:`);
+    console.log(`  set -a; source ${file}; set +a`);
     console.log(`  npx wrangler hyperdrive create ${hyperdriveName} --caching-disabled --connection-string="$` + appVar + `"`);
   }
 } finally {
