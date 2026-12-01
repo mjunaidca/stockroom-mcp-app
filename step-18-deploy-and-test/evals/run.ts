@@ -19,6 +19,7 @@
 //
 // One-time setup: see evals/README.md (sign in once with `claude mcp login`).
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -42,6 +43,13 @@ const MODEL = opt("model", "claude-sonnet-5-5");
 const RUNS = Number(opt("runs", "3"));
 const ONLY = opt("case", "");
 const PARALLEL = Number(opt("parallel", "3"));
+// Step 18: CI passes the config evals/ci-signin.ts wrote (it carries a token);
+// on the laptop the default config relies on `claude mcp login`.
+const MCP_CONFIG = opt("mcp-config", join(HERE, "mcp.json"));
+// Step 18: the fingerprint of the tool contract (names, descriptions,
+// schemas: everything the model reads). The report records it, so CI can tell
+// whether today's wording was already measured (evals/needs-eval.ts).
+const CONTRACT = createHash("sha256").update(readFileSync(join(HERE, "..", "test", "__snapshots__", "tools.json"))).digest("hex").slice(0, 16);
 // Right in at least two thirds of the runs: 2 of 3, or 1 of 1.
 const NEEDED = Math.ceil((RUNS * 2) / 3);
 
@@ -60,7 +68,7 @@ function runTurn(text: string, resumeId?: string): Promise<{ calls: Call[]; repl
     "--output-format", "stream-json", "--verbose",
     "--model", MODEL,
     "--tools", "",
-    "--strict-mcp-config", "--mcp-config", join(HERE, "mcp.json"),
+    "--strict-mcp-config", "--mcp-config", MCP_CONFIG,
     "--allowedTools", `mcp__${SERVER}`,
     "--system-prompt-file", join(HERE, "system-prompt.md"),
     "--setting-sources", "local",
@@ -194,6 +202,9 @@ const report = [
   `Model ${MODEL} through Claude Code headless, against the local server, ${RUNS} run(s) per case. Cost reported by Claude Code: $${cost.toFixed(2)} (counted against the subscription, not billed separately).`,
   "",
   `**${summary}**`,
+  "",
+  `Tool contract: ${CONTRACT}`,
+  `Verdict: ${selected.length === cases.length && passed === selected.length ? "PASS" : selected.length === cases.length ? "FAIL" : "PARTIAL (not every case ran)"}`,
   "",
   "| Case | Who | Right runs | Verdict | Tools called (in order) |",
   "| --- | --- | --- | --- | --- |",

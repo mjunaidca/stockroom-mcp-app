@@ -60,3 +60,10 @@ Claude: right, and there are two locks, not one. The account and company live in
 **Q2. Why does `npm run deploy` go to staging, not production?**
 Muhammad: you changed values, I guess.
 Claude: not quite. It's about habit. `npm run deploy` is the command people type without thinking (every earlier step used it). If the short, habitual command hits customers, one tired moment ships an untested change to them. So the short command does the harmless thing, and production needs the longer `npm run deploy:production`, typed on purpose. Pattern: **safe default, dangerous action named explicitly** (like `git push --force` needing the extra word). From prompt 4, CI does production deploys anyway, behind an approval.
+
+## Prompt 4: CI gate (options)
+
+Muhammad asked: (1) why not a `staging` branch that deploys staging, with a merge to `main` deploying production? (2) Isn't running Claude Code headless in CI just config?
+Claude: (1) Branch per environment vs one trunk with promotion of the same commit. The deciding question: is what reaches production exactly what staging ran? Branches drift (hotfixes on `main`), and a merge can produce code staging never ran; industry practice has moved to trunk-based delivery (DORA). For a solo developer with fast-forward merges both work; pick offered. (2) Three parts: Claude Code's sign-in in CI (`claude setup-token`, a GitHub secret: config); a server to test (a throwaway local server in CI on the test database); and a sign-in for that server (no browser in CI, but our tests already mint tokens). Doable; new option B′: run the eval in CI only when the tool contract snapshot changed.
+
+**Picks (prompt 4):** one trunk with an Approve button (A); the eval runs in CI only when tool wording changed (B′); Pick 2 not answered, taken as A (unsigned live check after each deploy), the recommended default.

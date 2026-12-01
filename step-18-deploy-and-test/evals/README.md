@@ -3,7 +3,7 @@
 Two question sets live here.
 
 - `retrieval.json` (step 08): does search find the right policy passage? `npm run eval:retrieval`, free, runs in CI.
-- `cases.json` (step 17): does a real model choose the right tool for 30 realistic requests? `npm run evals`, by hand on your laptop, before a deploy that changes a tool's wording (the contract test, `test/contract.test.ts`, fails when that happens). It uses your Claude subscription, so it is not run in CI.
+- `cases.json` (step 17): does a real model choose the right tool for 30 realistic requests? `npm run evals`, before a production deploy that changes a tool's wording (the contract test, `test/contract.test.ts`, fails when that happens). Step 18: CI runs it automatically on a push to `main` when the wording changed and no passing report has that wording yet (`evals/needs-eval.ts`); you can still run it on the laptop and commit the report, and CI then skips it. It uses your Claude subscription (in CI through `CLAUDE_CODE_OAUTH_TOKEN`).
 
 ## How the tool-choice eval runs
 
@@ -21,3 +21,13 @@ Two question sets live here.
    The browser opens the local sign-in and consent pages; sign in as the eval account. Claude Code keeps the token for that URL and refreshes it.
 
 Then `npm run evals` (or `npm run evals -- --case 01-whats-new --runs 1` to try one).
+
+## In CI (step 18)
+
+The `eval` job in `.github/workflows/step-18.yml`:
+
+1. `node evals/needs-eval.ts` hashes `test/__snapshots__/tools.json` (everything the model reads). If a committed report in `results/` has that `Tool contract:` and `Verdict: PASS`, or CI already passed it (a cache keyed by the hash), the job stops: nothing to measure.
+2. Otherwise it builds a throwaway local server in the job (Postgres service, our migrations, local D1, fresh keys), signs the eval account in **without a browser** with `node evals/ci-signin.ts` (the real OAuth flow as Claude Code's client: sign in, consent, code, token; it also makes Sana a member through a real invitation), seeds the demo sales and alpha policies, and runs `node evals/run.ts --mcp-config <the file ci-signin wrote>`.
+3. Every case must pass. The report is kept as the run's `eval-report` artifact. Production waits for this job.
+
+`ci-signin.ts` also works on the laptop against `npm run dev`: it is how you can run the eval without `claude mcp login`.
