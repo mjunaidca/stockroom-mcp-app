@@ -6,7 +6,7 @@ From step 13 to step 20 every step deploys to this one stable Worker.
 
 ## In my words
 
-**Done when:** (Muhammad writes this)
+**Done when:** every push runs the tests in CI (including the cross-tenant suite), a script measures whether Claude picks the right tool for 30 realistic requests, and any live tool call can be followed through Neon, the queue and the Workflow in the Cloudflare dashboard.
 
 **What I learned:** (Muhammad writes three lines at the end)
 
@@ -20,6 +20,7 @@ From step 13 to step 20 every step deploys to this one stable Worker.
 ## Progress
 
 - Prompt 1 (copy), 2026-12-01: copied step 16 at tag `step-16-done` (c62e466) with `git archive`, skipping README, NOTES, DISCUSSION, BOOTCAMP-FEEDBACK, the screenshots, env files, `node_modules`, `.wrangler`, `dist`. Kept SECURITY.md and TENANCY.md (living documents). The README's new Worker (`learn-mcp-step-17`) and new Neon branch are superseded by the standing decision that steps 13 to 20 deploy to `stockroom-mcp` and share its D1, queues, Workflow and Neon databases (migrations stay additive; latest is 0016 on both). Renamed only the local database names (`step16` to `step17`) and the package description. `compatibility_date` stays `2026-11-30`. CI: `.github/workflows/step-17.yml` (also fixes step 16's watch path, which named `step-15.yml`). Typecheck clean, 361 tests pass, `npm run eval:retrieval` passes.
+- Prompt 3 (tests), 2026-12-01: three gaps from TESTING.md closed. `test/contract.test.ts` (8): rules every tool follows (description of 150+ characters, all four annotations and consistent, destructive tools take a confirmation, an output schema, every input bounded, no company or user ID as input) and a recorded copy of everything the model reads (`test/__snapshots__/tools.json`); proven to fail on a reworded description; accept new wording with `npm run test:update` after running the eval. `npm test` now runs through `test/run.ts`: hides exactly the 13 runtime lines tests cause on purpose (listed with their tests) and fails the run on any other uncaught exception, proven by removing one from the list (`npm run test:raw` shows everything). `npm run coverage` (Istanbul, a report, no threshold): 91% statements, 84% branches. The one hole that mattered: `src/auth/options.ts` at 40%, because tests mint tokens directly and never run the sign-in pages, so the logic that decides which company a token carries had never run in a test. Moved into `src/auth/company-choice.ts` (pure, same behaviour) with `test/company-choice.test.ts` (7). Also fixed the Vite warning about imports without `.ts`. 376 tests pass, typecheck clean.
 
 ## Backlog (carried over from step 16, not step 17 work)
 

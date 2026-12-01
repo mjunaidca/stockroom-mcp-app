@@ -1,16 +1,14 @@
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
-import { TEST_APP_URL, TEST_APP_URL_INDUS, TEST_OWNER_URL, TEST_OWNER_URL_INDUS } from "./test/global-setup";
+import { TEST_APP_URL, TEST_APP_URL_INDUS, TEST_OWNER_URL, TEST_OWNER_URL_INDUS } from "./test/global-setup.ts";
 
 // Runs the tests inside the real Workers runtime (workerd), not in Node,
 // using the same wrangler.jsonc as `wrangler dev` and `wrangler deploy`.
 //
-// A passing run still prints about 12 "uncaught exception" lines from the
-// runtime itself. Each is a test doing something on purpose: cancelling a
-// report run ("User called terminate"), a database that stays down until the
-// run fails ("Neon is down"), and an approval wait that runs out
-// (WorkflowTimeoutError). A refusal (a removed or demoted person) is no
-// longer one of them: it ends the run normally (src/sales-report.ts).
+// The runtime prints about 13 "uncaught exception" lines that tests cause on
+// purpose (a cancelled report, a database kept down, an approval wait that
+// runs out). `npm test` runs Vitest through test/run.ts, which hides exactly
+// those and fails the run on any other one (step 17).
 export default defineConfig(async () => {
   // Read the D1 migrations here (in Node) and hand them to the test setup
   // file, which applies them to the test copy of the auth database.
@@ -58,6 +56,15 @@ export default defineConfig(async () => {
       // The Worker bundles Better Auth, so the first request in a fresh
       // runtime can take a few seconds; 5 s (the default) timed out once.
       testTimeout: 15_000,
+      // Step 17: `npm run coverage`, a report to find untested code, not a
+      // gate (no threshold: a target rewards tests that run lines without
+      // checking anything). Istanbul is the provider the Workers integration
+      // supports. The HTML report lands in coverage/ (git-ignored).
+      coverage: {
+        provider: "istanbul" as const,
+        include: ["src/**/*.ts"],
+        reporter: ["text-summary", "text", "html"],
+      },
     },
   };
 });

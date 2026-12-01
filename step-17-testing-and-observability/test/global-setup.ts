@@ -6,7 +6,7 @@
 // refuses any database whose name doesn't end in _test.
 import { userInfo } from "node:os";
 import pg from "pg";
-import { migrate, readMigrations } from "../db/migrate";
+import { migrate, readMigrations } from "../db/migrate.ts";
 
 export const TEST_OWNER_URL = process.env.TEST_OWNER_URL ?? `postgres://${userInfo().username}@localhost:5432/stockroom_step17_test`;
 // The same database as the connector role. The Hyperdrive binding insists

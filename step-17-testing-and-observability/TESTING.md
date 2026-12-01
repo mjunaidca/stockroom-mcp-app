@@ -43,6 +43,11 @@ Every one of the 30 tools is called by name in at least two test files.
 4. **No log tests.** Once prompt 5 adds one log line per tool call, a test runs a full flow and checks every line has the fields we chose and none carries an email, a name, an argument value or a secret.
 5. **We don't know which branches are untested.** Run a coverage report once (Cloudflare's Vitest integration supports Istanbul coverage), read it for real holes, and fix only what matters. A report, not a gate: a coverage percentage rewards testing easy lines.
 
+### What prompt 3 found
+
+- Contract rules: all 30 tools already pass (every input bounded by a limit, pattern or enum; annotations complete; destructive tools confirm).
+- Coverage (2026-12-01): 91% of statements, 84% of branches. Read for holes, not for the number. The hole that mattered: which company a sign-in connects (`src/auth/company-choice.ts`) had never run in a test, because tests mint tokens directly. Now tested. Other low spots are error paths already covered by name in other tests (database down, webhook retries) or Better Auth wiring that only runs in the browser flow (checked by hand in each client).
+
 ## The behavioural eval (prompt 4)
 
 - **Cases:** 30. Twenty single prompts and ten short conversations (two to four turns), from a sales manager (admin) and staff, in plain words. Each names the expected tool (or a short list when two are honestly right), the arguments that matter and, through the tool, the widget. Near neighbours are deliberate: "anything new?", "how are we doing this month?", "order 5 chairs for Karachi" versus "start an order and I'll add more".

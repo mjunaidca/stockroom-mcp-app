@@ -10,6 +10,7 @@ import { cimd } from "@better-auth/cimd";
 import { SCOPES } from "../scopes";
 import { displayNameProblem } from "../untrusted";
 import { allowedClientMetadataUrl, fetchAllowedClientMetadata } from "./client-allowlist";
+import { companyForConsent, needsCompanyPicker } from "./company-choice";
 
 // One membership row: the company and the user's role in it.
 export interface Membership {
@@ -163,23 +164,11 @@ export function authOptions({ baseURL, membershipsOf, registerTenant }: AuthSett
         // when the user has more than one.
         postLogin: {
           page: PAGES.selectCompany,
-          shouldRedirect: async ({ user, session, isContinuation }) => {
-            const memberships = await membershipsOf(user.id);
-            if (memberships.length <= 1) return false;
-            if (!isContinuation) return true;
-            // Returning from the picker proves nothing by itself: check the
-            // chosen company really is one of theirs.
-            const chosen = session.activeOrganizationId as string | null | undefined;
-            return !memberships.some((m) => m.organizationId === chosen);
-          },
+          shouldRedirect: async ({ user, session, isContinuation }) =>
+            needsCompanyPicker(await membershipsOf(user.id), session.activeOrganizationId as string | null | undefined, isContinuation),
           // The consent (and every token from it) is tied to this company.
-          consentReferenceId: async ({ user, session }) => {
-            const chosen = session.activeOrganizationId as string | null | undefined;
-            const memberships = await membershipsOf(user.id);
-            const match = memberships.find((m) => m.organizationId === chosen) ?? memberships[0];
-            if (!match) throw new Error("This account does not belong to any company.");
-            return match.organizationId;
-          },
+          consentReferenceId: async ({ user, session }) =>
+            companyForConsent(await membershipsOf(user.id), session.activeOrganizationId as string | null | undefined),
         },
         // Put the company into the access token. The role is NOT put here:
         // /mcp looks it up on every request, so a demotion bites at once.
