@@ -69,3 +69,5 @@ _Drafted by Claude at Muhammad's request (2026-12-01 17:18: "you do these, we kn
 - **Findability is part of the UI.** The first live test failed with the right tool in the list: claude.ai searches tools and never found `show_dashboard`. A fixed app has a menu; a generative one depends on the tool's name and first words matching what people say. Renaming to `show_sales_dashboard` fixed it; an eval that hands the model every tool could not have caught it.
 
 **What I'd carry to step 21:** fewer, intent-named tools (the dashboard showed that `answer_business_question`, `get_sales_summary` and `show_sales_dashboard` overlap), and a live "is it found?" check in a searching client next to the eval.
+- Release, 2026-12-01 17:32: two runs were waiting for approval (the baseline 7616759 and c0ee419); the baseline was approved first by mistake, so production ran ci 7616759 (step 18's code, live check 4/4, nothing broken). Lesson: reject a stale waiting run before approving, since two waiting runs look alike in the list.
+- Production released 2026-12-01 17:38: run 46701629858 (c0ee419) approved, `stockroom-mcp` version 4331990c (ci c0ee419), live check 4/4.
