@@ -27,6 +27,7 @@
     "db:migrate:staging": "env -u OWNER_DATABASE_URL -u OWNER_DATABASE_URL_INDUS -u APP_DATABASE_URL -u APP_DATABASE_URL_INDUS STOCKROOM_ENV=staging node --env-file=.env.staging db/migrate.ts",
     "db:seed": "node --env-file=.env db/seed.ts",
     "db:seed:neon": "node --env-file=.env.neon db/seed.ts",
+    "db:seed:inventory": "node --env-file=.env db/seed-inventory.ts",
     "db:plan": "node --env-file=.env db/set-plan.ts",
     "db:plan:neon": "node --env-file=.env.neon db/set-plan.ts",
     "db:plan:staging": "env -u OWNER_DATABASE_URL -u OWNER_DATABASE_URL_INDUS -u APP_DATABASE_URL -u APP_DATABASE_URL_INDUS STOCKROOM_ENV=staging node --env-file=.env.staging db/set-plan.ts",

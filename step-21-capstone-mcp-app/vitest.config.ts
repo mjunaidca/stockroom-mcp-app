@@ -1,6 +1,6 @@
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
-import { TEST_APP_URL, TEST_APP_URL_INDUS, TEST_OWNER_URL, TEST_OWNER_URL_INDUS } from "./test/global-setup.ts";
+import { TEST_APP_URL, TEST_APP_URL_INDUS, TEST_APP_URL_INV, TEST_OWNER_URL, TEST_OWNER_URL_INDUS, TEST_OWNER_URL_INV } from "./test/global-setup.ts";
 
 // Runs the tests inside the real Workers runtime (workerd), not in Node,
 // using the same wrangler.jsonc as `wrangler dev` and `wrangler deploy`.
@@ -48,11 +48,18 @@ export default defineConfig(async () => {
             TEST_OWNER_DATABASE_URL: TEST_OWNER_URL,
             // The same for Indus Retail's dedicated test database (step 07).
             TEST_OWNER_DATABASE_URL_INDUS: TEST_OWNER_URL_INDUS,
+            // Step 21: Stockroom Inventory's test database (its own fresh
+            // migrations), until the sales code is deleted.
+            TEST_OWNER_DATABASE_URL_INV: TEST_OWNER_URL_INV,
           },
           // The Worker's HYPERDRIVE binding points at the same test database
           // as the connector role, so every tool call in a test runs under
           // row-level security exactly as it does in production.
-          hyperdrives: { HYPERDRIVE: TEST_APP_URL, HYPERDRIVE_INDUS: TEST_APP_URL_INDUS },
+          // Step 21: HYPERDRIVE_INVENTORY exists ONLY in tests (not in
+          // wrangler.jsonc): the inventory tests route through the real
+          // forTenant to the inventory test database while HYPERDRIVE still
+          // serves the sales tests. It goes away when sales is deleted.
+          hyperdrives: { HYPERDRIVE: TEST_APP_URL, HYPERDRIVE_INDUS: TEST_APP_URL_INDUS, HYPERDRIVE_INVENTORY: TEST_APP_URL_INV },
         },
       }),
     ],
