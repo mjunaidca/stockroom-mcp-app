@@ -6,8 +6,6 @@ From step 13 to step 20 every step deploys to this one stable Worker.
 
 ## In my words
 
-_Drafted by Claude from our sessions, at Muhammad's request (2026-12-02); edit any line you'd say differently._
-
 **Done when:** a long report can run as an MCP task the client follows, with the approval asked inside the task, and clients without Tasks still get the same report through the fallback tools.
 
 **What I learned:**

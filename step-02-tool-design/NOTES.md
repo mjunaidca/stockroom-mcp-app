@@ -7,8 +7,6 @@ A notes toolset (`list_notes`, `get_note`, `create_note`, `delete_note`) stored 
 
 ## In my words
 
-_Drafted by Claude from our sessions, at Muhammad's request (2026-12-02); edit any line you'd say differently._
-
 **Done when:** a model can manage notes through four small, well-named tools without guessing: each tool says what it does and when, refuses bad input with an error it can fix, and the same store answers in Claude and ChatGPT.
 
 **What I learned:**

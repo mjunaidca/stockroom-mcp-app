@@ -6,14 +6,12 @@ Live `/mcp` URL: https://learn-mcp-step-08.mjunaidca.workers.dev/mcp
 
 ## In my words
 
-**Done when:** We have semantic search live and working, getting the right context for users' questions to the agent.
-
-_(Lines marked ✍ drafted by Claude from our sessions at Muhammad's request, 2026-12-02; his own words are unmarked.)_
+**Done when:** semantic search is live: a question in plain words finds the right policy passage, cites the document and line, and says "I don't know" when nothing fits.
 
 **What I learned:**
-- ✍ Search by meaning finds the rule behind words a user never typed ("money off for a first order" finds the discount rule), but it needs a threshold to say "I don't know".
-- ✍ The threshold is measured, not guessed: a question set with off-topic questions moved it from 0.5 to 0.54.
-- ✍ Vectors live next to the rows in Neon under the same row-level security, so search can't leak across companies.
+- Search by meaning finds the rule behind words a user never typed ("money off for a first order" finds the discount rule), but it needs a threshold to say "I don't know".
+- The threshold is measured, not guessed: a question set with off-topic questions moved it from 0.5 to 0.54.
+- Vectors live next to the rows in Neon under the same row-level security, so search can't leak across companies.
 
 ## Local setup
 

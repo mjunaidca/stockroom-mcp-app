@@ -6,14 +6,12 @@ From step 13 to step 20 every step deploys to this one stable Worker.
 
 ## In my words
 
-**Done when:** a client that suport events can use officlal evets xtension to use events
+**Done when:** Stockroom announces new orders and reached monthly targets as events: clients with the Events extension can poll or receive signed webhooks, and Claude and ChatGPT, which don't support it yet, see the same events through `list_recent_events`.
 
 **What I learned:**
-
-- In my words now stockroom macp support event drivn workflows with different delivrry mechanims like webhooks, subscriptions, api calls
-- events extension
-- how to design them
-- fallbacks
+- An event is the server saying "this happened". I built poll and signed webhook delivery, plus a fallback tool for clients without Events.
+- The event is saved in the same transaction as the order, so there is never an order nobody hears about; delivery happens afterwards and can repeat safely.
+- Check what a client really does, not what the support matrix says: ChatGPT never subscribed (no `events/*` calls, 0 subscriptions), so the fallback is what people use today.
 
 ## Local setup
 

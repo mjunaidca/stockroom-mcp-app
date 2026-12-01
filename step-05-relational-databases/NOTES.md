@@ -9,8 +9,6 @@ The Step 04 server (OAuth sign-in with Better Auth on D1, companies and roles), 
 
 ## In my words
 
-_Drafted by Claude from our sessions, at Muhammad's request (2026-12-02); edit any line you'd say differently._
-
 **Done when:** the server answers business questions from a real sales database on Neon, designed from a flat sheet up to third normal form, with read-only schema tools.
 
 **What I learned:**

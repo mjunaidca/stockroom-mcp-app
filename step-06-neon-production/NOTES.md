@@ -9,8 +9,6 @@ The Step 05 sales server, made ready for paying customers. The Worker now reache
 
 ## In my words
 
-_Drafted by Claude from our sessions, at Muhammad's request (2026-12-02); edit any line you'd say differently._
-
 **Done when:** orders can be listed page by page and created safely through Hyperdrive, with row-level security forced on every table so one company can never read or write another's rows.
 
 **What I learned:**

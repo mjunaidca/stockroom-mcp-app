@@ -8,14 +8,12 @@ From step 13 to step 20 every step deploys to this one stable Worker.
 
 ## In my words
 
-**Done when:** we now have seperate staging envvironemnt to test each change before we move new updates to production that impact all customers.
+**Done when:** we have a separate staging environment, so every change is tested there before it reaches production, where it affects every customer.
 
-**What I learned:** i leanred how to seyp production and stagin envrionmnts
-
-_(Lines marked ✍ drafted by Claude from our sessions at Muhammad's request, 2026-12-02; his own words are unmarked.)_
-
-- ✍ The same commit goes to staging first and to production only after my Approve; the button is the release decision.
-- ✍ A rollback is one command because migrations only add; dropping something waits until no version that uses it can come back.
+**What I learned:**
+- The same commit goes to staging first and to production only after I click Approve; that button is the release decision.
+- Staging has its own database, sign-in data, queues and secrets, so a test can never touch a real customer.
+- A rollback is one command because migrations only add; dropping something waits until no version that uses it can come back.
 
 ## Local setup
 

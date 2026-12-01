@@ -6,12 +6,12 @@ Live `/mcp` URL: https://learn-mcp-step-09.mjunaidca.workers.dev/mcp
 
 ## In my words
 
-**Done when:** Stockroom MCP users can now get interactive UI and widgets in their managed AI platform usage.
+**Done when:** Stockroom users get interactive widgets inside Claude and ChatGPT (an order form, an orders table and a sales chart) filled with their own company's data.
 
 **What I learned:**
-- MCP UI apps.
-- How to design them and their flow.
-- Practical experience.
+- A widget is a small web page the server ships with a tool; the host shows it when that tool finishes, so screens come from tools, not from a website.
+- Placing an order with a form always takes two steps (prepare, then create), because a screen appears only after a tool finishes. I chose a pre-filled form for review, and `create_order` stays direct for orders that are already complete.
+- Widgets load no outside scripts and show all text as plain text, so customer data can't run code on the screen.
 
 ## Local setup
 

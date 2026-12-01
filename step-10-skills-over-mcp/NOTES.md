@@ -6,12 +6,12 @@ Live `/mcp` URL: https://learn-mcp-step-10.mjunaidca.workers.dev/mcp
 
 ## In my words
 
-**Done when:** Stockroom is serving business logic with skills as procedures making the ai workers like claude.ai capable of managle full ops.
+**Done when:** each company's own rules (monthly target, product terms, sign-off steps) reach the AI as a skill, so Claude and ChatGPT follow that company's procedure, and no company ever sees another's.
 
 **What I learned:**
-- how to server skill over mcps with new extension
-- the problem solving cycle its not just add a skill but understand its impact on busiess and overall agent context
-- remove diplication behavior changes across different client sliek ahtgpt and claude
+- A skill is a procedure the server serves over MCP: one shared skill for everyone, plus a per-company playbook served only to that company and never cached for others.
+- Adding a skill is not the job; the job is checking what it changes in the agent's behaviour and context, in each client.
+- Admin text is data, not instructions: only allowed characters, and every line quoted as a fact, so a playbook line can't steer the model.
 
 ## Local setup
 

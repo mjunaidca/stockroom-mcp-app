@@ -6,13 +6,12 @@ Live `/mcp` URL: https://learn-mcp-step-12.mjunaidca.workers.dev/mcp
 
 ## In my words
 
-**Done when:** now the businesses can bring old CSVs and get them processed in the new system.
+**Done when:** a company can bring its old orders as a CSV, the import runs in the background, and the status shows what was imported and which rows failed and why.
 
 **What I learned:**
-
-- what queues are
-- how to use Cloudflare Queues
-- the designs and problems around queues, and how to implement them
+- A queue is for many independent pieces of work: each order stands alone, so one bad row never stops the rest.
+- Queues deliver at least once, so every write must be safe to repeat; the client's own order reference is the key that stops duplicates.
+- Background work re-checks the person: if an admin is removed or demoted mid-import, the import stops.
 
 ## Local setup
 

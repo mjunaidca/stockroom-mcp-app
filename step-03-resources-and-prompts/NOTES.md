@@ -7,8 +7,6 @@ The Step 02 notes server, now also publishing each note as a resource (`note://{
 
 ## In my words
 
-_Drafted by Claude from our sessions, at Muhammad's request (2026-12-02); edit any line you'd say differently._
-
 **Done when:** notes show up as resources the user can attach, and a prompt summarizes recent notes, in both clients; and I know when a resource or a prompt beats a tool.
 
 **What I learned:**

@@ -6,12 +6,9 @@ From step 13 to step 20 every step deploys to this one stable Worker.
 
 ## In my words
 
-(Written by Claude at Muhammad's request, 2026-12-01, from his answers in this step.)
-
 **Done when:** every risk in SECURITY.md has a fix and a test that proves it, destructive tools ask the person before acting, and the hardened server works in Claude and ChatGPT.
 
 **What I learned:**
-
 - The model can be steered by text in our own data, so every rule that matters lives on the server, with two guards (tool checks plus the database), never in the prompt.
 - Scopes limit the app and roles limit the person; a confirmation is one person's yes, sealed and bound to who and what, and the log records who did what without storing values.
 - A spec-correct design still has to meet real clients: Claude showed the form but its model didn't know, and ChatGPT never asked for our scopes until the server proposed them on the consent page.

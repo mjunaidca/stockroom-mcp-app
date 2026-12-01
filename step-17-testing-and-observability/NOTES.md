@@ -8,12 +8,10 @@ From step 13 to step 20 every step deploys to this one stable Worker.
 
 **Done when:** every push runs the tests in CI (including the cross-tenant suite), a script measures whether Claude picks the right tool for 30 realistic requests, and any live tool call can be followed through Neon, the queue and the Workflow in the Cloudflare dashboard.
 
-**What I learned:** I learned about tracing and evals care.
-
-_(Lines marked ✍ drafted by Claude from our sessions at Muhammad's request, 2026-12-02; his own words are unmarked.)_
-
-- ✍ Tests prove the code; evals prove the model picks the right tool; both run before a release, and a changed tool description means the eval runs again.
-- ✍ A trace shows where time goes: most of a tool call was two Neon connections, which led to one transaction per request in step 19.
+**What I learned:**
+- Tests prove the code works; evals prove the model still picks the right tool, and a changed tool description means the eval runs again.
+- A trace shows where the time goes: most of a tool call was two Neon connections, which led to one transaction per request in step 19.
+- One structured log line per tool call, with the company and the tool but no personal data, answers "who did what" without storing values.
 
 ## Local setup
 

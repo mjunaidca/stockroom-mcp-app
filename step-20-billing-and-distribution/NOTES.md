@@ -8,8 +8,6 @@ From step 13 to step 20 every step ships to this one stable Worker, through stag
 
 ## In my words
 
-_Drafted by Claude at Muhammad's request (2026-12-02 00:40 PKT: "please do this ... yourself")._
-
 **Done when:** a company on Free reaches its limit in Claude or ChatGPT, is told so plainly with a way to upgrade, pays on Stripe's own page, and its very next call works on Pro, while no person, browser, model or forged Stripe letter can change another company's plan.
 
 **What I learned:**

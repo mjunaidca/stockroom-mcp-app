@@ -7,8 +7,6 @@ Live `/mcp` URL: https://learn-mcp-step-07.mjunaidca.workers.dev/mcp
 
 ## In my words
 
-_Drafted by Claude from our sessions, at Muhammad's request (2026-12-02); edit any line you'd say differently._
-
 **Done when:** many companies use one server, small ones in a shared database and an enterprise one (Indus) in its own, and a cross-tenant test suite proves none can see another's data.
 
 **What I learned:**

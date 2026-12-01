@@ -7,8 +7,6 @@ A minimal remote MCP server on Cloudflare Workers with two read-only tools, `gre
 
 ## In my words
 
-_Drafted by Claude from our sessions, at Muhammad's request (2026-12-02); edit any line you'd say differently._
-
 **Done when:** a remote MCP server on Cloudflare answers `greet` and `get_time` at its public `/mcp` URL, and Claude and ChatGPT both call it and show the answer.
 
 **What I learned:**

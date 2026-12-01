@@ -9,8 +9,6 @@ The Step 03 notes server (four notes tools with tags, `note://{id}` resources, t
 
 ## In my words
 
-_Drafted by Claude from our sessions, at Muhammad's request (2026-12-02); edit any line you'd say differently._
-
 **Done when:** a person signs in through OAuth from Claude or ChatGPT, picks a company if they have several, and every tool call is limited to that person and company, checked again on every request.
 
 **What I learned:**

@@ -8,8 +8,6 @@ From step 13 to step 20 every step ships to this one stable Worker, now through 
 
 ## In my words
 
-_Drafted by Claude at Muhammad's request (2026-12-01 17:18: "you do these, we know what we did")._
-
 **Done when:** a manager asks "how did we do last quarter?" in plain words, in Claude or ChatGPT, and gets one dashboard the model put together from our approved parts, filled with only their own company's numbers, with bars that open the orders behind them.
 
 **What I learned:**
