@@ -1,8 +1,22 @@
 Live MCP URL: https://learn-mcp-step-06.mjunaidca.workers.dev/mcp
 
+> **Retired on 2026-12-01.** The `learn-mcp-step-06` Worker and its auth database `learn-mcp-step-06-auth` were deleted because the Cloudflare free plan allows 10 D1 databases and one auth database per step had reached that limit (decision in step 18's DISCUSSION.md). The URL above no longer answers. The D1 export is kept off the repo, on Muhammad's laptop, at `~/stockroom-backups/d1-2026-12-01/learn-mcp-step-06-auth.sql` (it holds accounts, so it is not committed). Everything this step built still runs on the live server `https://stockroom-mcp.mjunaidca.workers.dev/mcp` (steps 13 to 20 ship there), and this step's code is unchanged at its `step-06-done` tag.
+
 # Step 06 notes: production data tools on Neon
 
 The Step 05 sales server, made ready for paying customers. The Worker now reaches Neon only through Cloudflare Hyperdrive, as a least-privilege role (`stockroom_app`). Row-level security is forced on every company table. There are three new tools: `list_orders` (filters and cursor paging), `get_sales_summary` (totals by month, product or customer) and `create_order` (validated, one transaction). A data matrix proves the companies stay apart.
+
+
+## In my words
+
+_Drafted by Claude from our sessions, at Muhammad's request (2026-12-02); edit any line you'd say differently._
+
+**Done when:** orders can be listed page by page and created safely through Hyperdrive, with row-level security forced on every table so one company can never read or write another's rows.
+
+**What I learned:**
+- Row-level security puts the company check inside the database, a second guard behind the code's own filter.
+- The company is set per transaction (set_config with true) because pooled connections are shared between companies.
+- Writes need a transaction and a duplicate check, so a retried call doesn't create the order twice.
 
 ## Progress
 

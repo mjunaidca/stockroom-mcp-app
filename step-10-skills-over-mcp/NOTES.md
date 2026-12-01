@@ -2,6 +2,8 @@
 
 Live `/mcp` URL: https://learn-mcp-step-10.mjunaidca.workers.dev/mcp
 
+> **Retired on 2026-12-01.** The `learn-mcp-step-10` Worker and its auth database `learn-mcp-step-10-auth` were deleted because the Cloudflare free plan allows 10 D1 databases and one auth database per step had reached that limit (decision in step 18's DISCUSSION.md). The URL above no longer answers. The D1 export is kept off the repo, on Muhammad's laptop, at `~/stockroom-backups/d1-2026-12-01/learn-mcp-step-10-auth.sql` (it holds accounts, so it is not committed). Everything this step built still runs on the live server `https://stockroom-mcp.mjunaidca.workers.dev/mcp` (steps 13 to 20 ship there), and this step's code is unchanged at its `step-10-done` tag.
+
 ## In my words
 
 **Done when:** Stockroom is serving business logic with skills as procedures making the ai workers like claude.ai capable of managle full ops.

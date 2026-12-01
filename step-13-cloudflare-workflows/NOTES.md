@@ -10,9 +10,11 @@ From step 13 to step 20 every step deploys to this one stable Worker.
 
 **What I learned:**
 
--
--
--
+_(Lines marked ✍ drafted by Claude from our sessions at Muhammad's request, 2026-12-02; his own words are unmarked.)_
+
+- ✍ A Workflow keeps each finished step, so a job that waits days for an approval or survives a crash continues where it stopped instead of starting over.
+- ✍ Work outside a step runs again on every replay; anything that must happen once goes inside a step.
+- ✍ The person who started a job may be removed before it ends, so every step re-checks who they are now.
 
 ## Local setup
 

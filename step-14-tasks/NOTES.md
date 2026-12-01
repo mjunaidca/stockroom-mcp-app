@@ -6,13 +6,14 @@ From step 13 to step 20 every step deploys to this one stable Worker.
 
 ## In my words
 
-**Done when:**
+_Drafted by Claude from our sessions, at Muhammad's request (2026-12-02); edit any line you'd say differently._
+
+**Done when:** a long report can run as an MCP task the client follows, with the approval asked inside the task, and clients without Tasks still get the same report through the fallback tools.
 
 **What I learned:**
-
--
--
--
+- Tasks let a call return a ticket and finish later, instead of one long tool call or the model polling.
+- Spec support and real support differ: claude.ai and ChatGPT did not declare Tasks, so the fallback door is what people use today.
+- Build the standard way and a fallback together, and log what each client declares so you know which door it used.
 
 ## Local setup
 
@@ -57,3 +58,7 @@ Client support for Tasks (official matrix, 2026-12-01): Claude on the web YES; C
 - Widgets: four (orders-table, sales-chart, order-form, task-status); a local AppBridge preview host lives in the step 14 thread's scratchpad recipe (vite + `@modelcontextprotocol/ext-apps/app-bridge`).
 
 - Live test in ChatGPT (Indus), 2026-12-01 07:00 UTC, while the Worker still ran step 15's code (be1d9ffb): **PASS.** "Start the sales report for the year ending 2026-11" found Indus's report for 2025-12-01 to 2026-11-30 (`rpt-4e189ac0...`, started 2026-11-30 19:55 UTC and approved at 20:01 UTC in the earlier test), so `start_sales_report` returned the existing run instead of starting a second one, and "What's the status of that report?" showed it as published with its totals (172 orders, PKR 9,081,070). Screenshot `chatgpt.png`. Whether ChatGPT used the Tasks methods or the plain tool calls could not be read: Wrangler's login had expired, so the Worker log wasn't available.
+
+## Screenshots
+
+- `chatgpt.png` (2026-12-02): ChatGPT, a new report period (year ending September 2026): started, then the TaskStatus widget showing it built (150 orders, PKR 7.9M), draft ready and waiting for approval. Taken on the live `stockroom-mcp` server on 2026-12-02 (this step's own Worker was retired or replaced; its features run there).

@@ -10,6 +10,11 @@ From step 13 to step 20 every step deploys to this one stable Worker.
 
 **What I learned:** I learned about tracing and evals care.
 
+_(Lines marked ✍ drafted by Claude from our sessions at Muhammad's request, 2026-12-02; his own words are unmarked.)_
+
+- ✍ Tests prove the code; evals prove the model picks the right tool; both run before a release, and a changed tool description means the eval runs again.
+- ✍ A trace shows where time goes: most of a tool call was two Neon connections, which led to one transaction per request in step 19.
+
 ## Local setup
 
 - Local Postgres 17 with pgvector. Databases `stockroom_step17_dev`, `stockroom_step17_indus_dev` (cloned from step 16's with `createdb -T`, so they have the seed data and migrations up to 0016), and `stockroom_step17_test`, `stockroom_step17_indus_test` for the tests.
@@ -35,3 +40,7 @@ From step 13 to step 20 every step deploys to this one stable Worker.
 - An `audit_log` retention job (needs the owner role; the Worker can't delete).
 - The 12 expected but noisy test errors (`vitest.config.ts`).
 - Live finding: ChatGPT answers "anything new?" with `list_orders`, not `list_recent_events`. A ready-made first eval case.
+
+## Screenshots
+
+- `ci.png`: the step's CI run passing on GitHub (tests, cross-tenant suite, retrieval set). `evals.png`: the behavioural eval results (every case passing). Both added 2026-12-02, next to `trace.png`.

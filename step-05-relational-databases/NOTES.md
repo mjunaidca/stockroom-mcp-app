@@ -1,8 +1,22 @@
 Live MCP URL: https://learn-mcp-step-05.mjunaidca.workers.dev/mcp
 
+> **Retired on 2026-12-01.** The `learn-mcp-step-05` Worker and its auth database `learn-mcp-step-05-auth` were deleted because the Cloudflare free plan allows 10 D1 databases and one auth database per step had reached that limit (decision in step 18's DISCUSSION.md). The URL above no longer answers. The D1 export is kept off the repo, on Muhammad's laptop, at `~/stockroom-backups/d1-2026-12-01/learn-mcp-step-05-auth.sql` (it holds accounts, so it is not committed). Everything this step built still runs on the live server `https://stockroom-mcp.mjunaidca.workers.dev/mcp` (steps 13 to 20 ship there), and this step's code is unchanged at its `step-05-done` tag.
+
 # Step 05 notes: sales data on Neon Postgres
 
 The Step 04 server (OAuth sign-in with Better Auth on D1, companies and roles), with its business data moved to Postgres on Neon: a sales schema normalized from a flat spreadsheet to 3NF, behind three read-only tools. Auth stays in D1. The KV notes tools, resources and prompt of steps 2 to 4 are gone, and so is the KV binding.
+
+
+## In my words
+
+_Drafted by Claude from our sessions, at Muhammad's request (2026-12-02); edit any line you'd say differently._
+
+**Done when:** the server answers business questions from a real sales database on Neon, designed from a flat sheet up to third normal form, with read-only schema tools.
+
+**What I learned:**
+- Normalising (1NF to 3NF) removes repeated data so one fact lives in one place and can't disagree with itself.
+- Business data moved from KV to Postgres because questions need joins and totals, which SQL does well.
+- Read-only transactions make sure a reporting tool can never change data, whatever SQL runs.
 
 ## Progress
 

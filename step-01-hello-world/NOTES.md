@@ -4,6 +4,18 @@ Live MCP URL: https://learn-mcp-step-01.mjunaidca.workers.dev/mcp
 
 A minimal remote MCP server on Cloudflare Workers with two read-only tools, `greet` and `get_time`. No auth, no storage, no state.
 
+
+## In my words
+
+_Drafted by Claude from our sessions, at Muhammad's request (2026-12-02); edit any line you'd say differently._
+
+**Done when:** a remote MCP server on Cloudflare answers `greet` and `get_time` at its public `/mcp` URL, and Claude and ChatGPT both call it and show the answer.
+
+**What I learned:**
+- A remote MCP server is just a web endpoint that speaks JSON-RPC at /mcp; Claude and ChatGPT connect to it by URL, nothing installed.
+- Create the MCP server per request and keep only configuration at module level: a server object shared between requests mixed them up and broke (500s).
+- Tool results should carry structured content and clear errors (a bad timezone is a tool error the model can explain, not a crash).
+
 ## What is in this folder
 
 | File | What it is |

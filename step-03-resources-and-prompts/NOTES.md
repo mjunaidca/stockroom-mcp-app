@@ -4,6 +4,18 @@ Live MCP URL: https://learn-mcp-step-03.mjunaidca.workers.dev/mcp
 
 The Step 02 notes server, now also publishing each note as a resource (`note://{id}`) and offering one prompt (`summarize_notes`). The four notes tools stay, so the same data is reachable all three ways.
 
+
+## In my words
+
+_Drafted by Claude from our sessions, at Muhammad's request (2026-12-02); edit any line you'd say differently._
+
+**Done when:** notes show up as resources the user can attach, and a prompt summarizes recent notes, in both clients; and I know when a resource or a prompt beats a tool.
+
+**What I learned:**
+- Tools are for the model to act, resources are for the user to attach, prompts are user-started templates.
+- Clients read the resource list when they connect, so a new resource only appears after reconnecting (seen live in Claude).
+- Prompts are rarely used now; skills (step 10) are the better home for reusable procedures.
+
 ## Progress
 
 - Prompt 1 (2026-11-28): copied Step 02's source and config (`src/index.ts`, `src/notes.ts`, `test/notes.test.ts`, `package.json`, `package-lock.json`, `tsconfig.json`, `vitest.config.ts`, `wrangler.jsonc`, `worker-configuration.d.ts`). Left out Step 02's own teaching files (`src/bad-tool.ts`, `TOOL-DESIGN-COMPARISON.md`) and my per-step files. Renamed the Worker, the npm package and the `McpServer` name to `learn-mcp-step-03`. `npm install`, `npm run typecheck` and `npm test` (6 tests) pass with the pins unchanged (`agents` 0.34.1 still peers `@modelcontextprotocol/server` 2.4.0). The `NOTES` binding now points at the new `learn-mcp-step-03-notes` namespace (id `bf23d6f4...4a42`); the second binding the Wrangler wizard added (`learn_mcp_step_03_notes`, `remote: true`) was removed so tests stay local.

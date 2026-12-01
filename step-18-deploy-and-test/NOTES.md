@@ -12,6 +12,11 @@ From step 13 to step 20 every step deploys to this one stable Worker.
 
 **What I learned:** i leanred how to seyp production and stagin envrionmnts
 
+_(Lines marked ✍ drafted by Claude from our sessions at Muhammad's request, 2026-12-02; his own words are unmarked.)_
+
+- ✍ The same commit goes to staging first and to production only after my Approve; the button is the release decision.
+- ✍ A rollback is one command because migrations only add; dropping something waits until no version that uses it can come back.
+
 ## Local setup
 
 - Local Postgres 17 with pgvector. Databases `stockroom_step18_dev`, `stockroom_step18_indus_dev`, `stockroom_step18_test`, `stockroom_step18_indus_test`, cloned from step 17's with `createdb -T` (seed data and migrations up to 0016).

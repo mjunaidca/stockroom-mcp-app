@@ -2,6 +2,20 @@
 
 Live `/mcp` URL: https://learn-mcp-step-07.mjunaidca.workers.dev/mcp
 
+> **Retired on 2026-12-01.** The `learn-mcp-step-07` Worker and its auth database `learn-mcp-step-07-auth` were deleted because the Cloudflare free plan allows 10 D1 databases and one auth database per step had reached that limit (decision in step 18's DISCUSSION.md). The URL above no longer answers. The D1 export is kept off the repo, on Muhammad's laptop, at `~/stockroom-backups/d1-2026-12-01/learn-mcp-step-07-auth.sql` (it holds accounts, so it is not committed). Everything this step built still runs on the live server `https://stockroom-mcp.mjunaidca.workers.dev/mcp` (steps 13 to 20 ship there), and this step's code is unchanged at its `step-07-done` tag.
+
+
+## In my words
+
+_Drafted by Claude from our sessions, at Muhammad's request (2026-12-02); edit any line you'd say differently._
+
+**Done when:** many companies use one server, small ones in a shared database and an enterprise one (Indus) in its own, and a cross-tenant test suite proves none can see another's data.
+
+**What I learned:**
+- The company comes only from the verified token, resolved once per request; no tool ever takes a company ID.
+- Tiers (shared vs dedicated database) are a routing decision in one place; tools never know which they got.
+- Everything that names data (KV keys, logs, objects) starts with the company, built by one helper.
+
 ## Local setup
 
 - Local Postgres 17 (Homebrew; start it with `LC_ALL=en_US.UTF-8`), databases `stockroom_step07_dev` and `stockroom_step07_test`.

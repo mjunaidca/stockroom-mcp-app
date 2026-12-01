@@ -2,9 +2,18 @@
 
 Live `/mcp` URL: https://learn-mcp-step-08.mjunaidca.workers.dev/mcp
 
+> **Retired on 2026-12-01.** The `learn-mcp-step-08` Worker and its auth database `learn-mcp-step-08-auth` were deleted because the Cloudflare free plan allows 10 D1 databases and one auth database per step had reached that limit (decision in step 18's DISCUSSION.md). The URL above no longer answers. The D1 export is kept off the repo, on Muhammad's laptop, at `~/stockroom-backups/d1-2026-12-01/learn-mcp-step-08-auth.sql` (it holds accounts, so it is not committed). Everything this step built still runs on the live server `https://stockroom-mcp.mjunaidca.workers.dev/mcp` (steps 13 to 20 ship there), and this step's code is unchanged at its `step-08-done` tag.
+
 ## In my words
 
 **Done when:** We have semantic search live and working, getting the right context for users' questions to the agent.
+
+_(Lines marked ✍ drafted by Claude from our sessions at Muhammad's request, 2026-12-02; his own words are unmarked.)_
+
+**What I learned:**
+- ✍ Search by meaning finds the rule behind words a user never typed ("money off for a first order" finds the discount rule), but it needs a threshold to say "I don't know".
+- ✍ The threshold is measured, not guessed: a question set with off-topic questions moved it from 0.5 to 0.54.
+- ✍ Vectors live next to the rows in Neon under the same row-level security, so search can't leak across companies.
 
 ## Local setup
 

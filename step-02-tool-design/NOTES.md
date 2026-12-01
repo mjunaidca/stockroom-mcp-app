@@ -4,6 +4,18 @@ Live MCP URL: https://learn-mcp-step-02.mjunaidca.workers.dev/mcp
 
 A notes toolset (`list_notes`, `get_note`, `create_note`, `delete_note`) stored in Workers KV, designed so the model calls the right tool. Built on a copy of Step 01.
 
+
+## In my words
+
+_Drafted by Claude from our sessions, at Muhammad's request (2026-12-02); edit any line you'd say differently._
+
+**Done when:** a model can manage notes through four small, well-named tools without guessing: each tool says what it does and when, refuses bad input with an error it can fix, and the same store answers in Claude and ChatGPT.
+
+**What I learned:**
+- Tool names, descriptions and schemas are prompts for the model; a vague one gets called at the wrong time.
+- Errors are part of the design: say what happened and what to do next, never just fail.
+- Annotations (read-only, destructive, idempotent) let the client decide when to ask the user first.
+
 ## Progress
 
 - Prompt 1 (2026-11-27): copied Step 01's source and config (`src/`, `test/`, `package.json`, `package-lock.json`, `tsconfig.json`, `vitest.config.ts`, `wrangler.jsonc`, `worker-configuration.d.ts`). Renamed the Worker, the npm package and the `McpServer` name to `learn-mcp-step-02`. `npm install`, `npm run typecheck` and `npm test` pass with the Step 01 pins unchanged (`agents` 0.34.1 still peers `@modelcontextprotocol/server` 2.4.0).

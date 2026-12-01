@@ -2,6 +2,8 @@
 
 Live `/mcp` URL: https://learn-mcp-step-12.mjunaidca.workers.dev/mcp
 
+> **Retired on 2026-12-01.** The `learn-mcp-step-12` Worker and its auth database `learn-mcp-step-12-auth` were deleted because the Cloudflare free plan allows 10 D1 databases and one auth database per step had reached that limit (decision in step 18's DISCUSSION.md). The URL above no longer answers. The D1 export is kept off the repo, on Muhammad's laptop, at `~/stockroom-backups/d1-2026-12-01/learn-mcp-step-12-auth.sql` (it holds accounts, so it is not committed). Everything this step built still runs on the live server `https://stockroom-mcp.mjunaidca.workers.dev/mcp` (steps 13 to 20 ship there), and this step's code is unchanged at its `step-12-done` tag.
+
 ## In my words
 
 **Done when:** now the businesses can bring old CSVs and get them processed in the new system.
@@ -44,3 +46,7 @@ Today the CSV travels as text inside the tool call, so it passes through the mod
 - `currentTenant(orgId, userId, requestId)` in `src/tenant.ts` is the "authority now" check for any background work; `tenantRoute(orgId)` routes work that has no person behind it.
 - New write tools must be added to the sample map in `test/write-limit.test.ts`; consumers bypass the limiter, so they re-check D1 themselves.
 - Latest Neon migration: `0011_order_imports.sql` (on both databases).
+
+## Screenshots
+
+- `chatgpt.png` (2026-12-02): ChatGPT, a bulk import of 9 orders (7 queued, 2 rejected at once: an invalid date and a zero quantity), then its status: finished, 5 imported, 4 failed. Taken on the live `stockroom-mcp` server on 2026-12-02 (this step's own Worker was retired or replaced; its features run there).

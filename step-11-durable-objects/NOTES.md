@@ -2,6 +2,8 @@
 
 Live `/mcp` URL: https://learn-mcp-step-11.mjunaidca.workers.dev/mcp
 
+> **Retired on 2026-12-01.** The `learn-mcp-step-11` Worker and its auth database `learn-mcp-step-11-auth` were deleted because the Cloudflare free plan allows 10 D1 databases and one auth database per step had reached that limit (decision in step 18's DISCUSSION.md). The URL above no longer answers. The D1 export is kept off the repo, on Muhammad's laptop, at `~/stockroom-backups/d1-2026-12-01/learn-mcp-step-11-auth.sql` (it holds accounts, so it is not committed). Everything this step built still runs on the live server `https://stockroom-mcp.mjunaidca.workers.dev/mcp` (steps 13 to 20 ship there), and this step's code is unchanged at its `step-11-done` tag.
+
 ## In my words
 
 **Done when:** StockRoom MCP is now stateful for each user using Durable Objects: work is resumable across chats and clients, an exact per-user write limit tells the agent when to retry, drafts are cleaned up after 24 hours, state is never shared across users or companies, and it works in Claude and ChatGPT.

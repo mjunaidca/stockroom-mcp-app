@@ -1,8 +1,22 @@
 Live MCP URL: https://learn-mcp-step-04.mjunaidca.workers.dev/mcp
 
+> **Retired on 2026-12-01.** The `learn-mcp-step-04` Worker and its auth database `learn-mcp-step-04-auth` were deleted because the Cloudflare free plan allows 10 D1 databases and one auth database per step had reached that limit (decision in step 18's DISCUSSION.md). The URL above no longer answers. The D1 export is kept off the repo, on Muhammad's laptop, at `~/stockroom-backups/d1-2026-12-01/learn-mcp-step-04-auth.sql` (it holds accounts, so it is not committed). Everything this step built still runs on the live server `https://stockroom-mcp.mjunaidca.workers.dev/mcp` (steps 13 to 20 ship there), and this step's code is unchanged at its `step-04-done` tag.
+
 # Step 04 notes: notes behind sign-in, per user and per company
 
 The Step 03 notes server (four notes tools with tags, `note://{id}` resources, the `summarize_notes` prompt), now behind OAuth sign-in with Better Auth and D1. Every user belongs to a company with a role, and each user sees only their own notes.
+
+
+## In my words
+
+_Drafted by Claude from our sessions, at Muhammad's request (2026-12-02); edit any line you'd say differently._
+
+**Done when:** a person signs in through OAuth from Claude or ChatGPT, picks a company if they have several, and every tool call is limited to that person and company, checked again on every request.
+
+**What I learned:**
+- The token says WHO and WHICH COMPANY; the server re-checks membership and role in D1 on every call, so removal works at once.
+- Client ID Metadata Documents let Claude and ChatGPT sign in without registering a client first.
+- Live testing found real bugs (a CIMD fetch refused a 304, a company picker loop) that local tests could not.
 
 ## Progress
 
