@@ -14,6 +14,7 @@ import { callConfirmed, callTool, modernRpc, refillWrites, rpc } from "./helpers
 import { seedCompany } from "./sales-db";
 import { joinCompany, newUser, tokenFor, type TestUser } from "./users";
 import { ADMIN_TOOLS, METHOD_SCOPES, scopeForTool, SCOPES } from "../src/scopes";
+import { withDefaultScopes } from "../src/auth/default-scopes";
 import { deliver, fanOut, type EventMessage } from "../src/webhooks";
 import { captureQueue, ORDER, receiver } from "./event-helpers";
 
@@ -165,5 +166,36 @@ describe("no token passthrough", () => {
       expect(request.authorization).toBeNull();
       expect(request.body).not.toContain(admin.token);
     }
+  });
+});
+
+// Step 16, after the live test: ChatGPT asks only for the sign-in scopes.
+describe("clients that ask for no Stockroom scope", () => {
+  const authorize = (scope: string | null, method = "GET") => {
+    const url = new URL("https://example.com/api/auth/oauth2/authorize?client_id=https%3A%2F%2Fchatgpt.com%2Foauth%2Fclient.json&response_type=code");
+    if (scope !== null) url.searchParams.set("scope", scope);
+    return new Request(url, { method });
+  };
+  const scopeOf = (r: Request) => new URL(r.url).searchParams.get("scope");
+
+  it("get the three proposed on our consent page (added to the request before Better Auth sees it)", () => {
+    expect(scopeOf(withDefaultScopes(authorize("openid email profile offline_access")))).toBe(
+      "openid email profile offline_access stockroom:read stockroom:write stockroom:admin",
+    );
+    expect(scopeOf(withDefaultScopes(authorize(null)))).toBe("stockroom:read stockroom:write stockroom:admin");
+  });
+
+  it("a client that asks for some Stockroom scopes gets exactly what it asked; other paths and POSTs are untouched", () => {
+    expect(scopeOf(withDefaultScopes(authorize("openid stockroom:read")))).toBe("openid stockroom:read");
+    const post = authorize("openid", "POST");
+    expect(withDefaultScopes(post)).toBe(post);
+    const other = new Request("https://example.com/api/auth/oauth2/token?scope=openid");
+    expect(withDefaultScopes(other)).toBe(other);
+  });
+
+  it("the 401 names the scopes to ask for (the first place the spec tells clients to look)", async () => {
+    const response = await post({ method: "tools/list", params: {} });
+    expect(response.status).toBe(401);
+    expect(response.headers.get("www-authenticate")).toMatch(/scope="stockroom:read stockroom:write stockroom:admin"/);
   });
 });

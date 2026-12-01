@@ -8,7 +8,9 @@ import { skillsExtension } from "./skills";
 import { auth } from "./auth/auth";
 import { limitWrites } from "./write-limit";
 import { requireToolScopes } from "./scopes";
-import { confirmationCodec } from "./confirm";
+import { confirmationCodec, reportConfirmations } from "./confirm";
+import { withDefaultScopes } from "./auth/default-scopes";
+import { SCOPES } from "./scopes";
 import { auditTools } from "./audit";
 import { logEvent, requestIdFor, resolveTenant, tenantFrom, tenantKey, toAuthInfo, type AccessTokenClaims, type TenantContext } from "./tenant";
 import { consumeImports } from "./import-consumer";
@@ -48,6 +50,8 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
   // Step 16: every tool, resource read and extension method needs the right
   // OAuth scope in the token (src/scopes.ts). Also before any tool.
   requireToolScopes(server);
+  // Step 16: a confirmed action's result says it was confirmed (src/confirm.ts).
+  reportConfirmations(server);
 
   // Step 10: Skills over MCP. Attached before any request is handled (the
   // SDK requires it), and built for THIS caller, like every tool below.
@@ -148,7 +152,12 @@ const protectedMcp = requireMcpAuth(
     const token = request.headers.get("Authorization")?.replace(/^Bearer\s+/i, "") ?? "";
     return handler.fetch(request, { authInfo: toAuthInfo(token, claims as AccessTokenClaims, resolved.ctx) });
   },
-  { resource: `${env.BETTER_AUTH_URL}/mcp` },
+  {
+    resource: `${env.BETTER_AUTH_URL}/mcp`,
+    // Step 16: the 401 also names the scopes to ask for, the first place the
+    // MCP spec tells a client to look (before scopes_supported).
+    challengeScopes: Object.values(SCOPES),
+  },
 );
 
 // Step 11: the Durable Object class must be exported from the Worker's main
@@ -174,7 +183,7 @@ export default {
     // root: /.well-known/oauth-authorization-server and
     // /.well-known/oauth-protected-resource/mcp. The plugins answer both.
     if (pathname.startsWith("/api/auth/") || pathname.startsWith("/.well-known/")) {
-      return auth.handler(request);
+      return auth.handler(withDefaultScopes(request));
     }
     if (pathname === "/mcp") return originValidationResponse(request, allowedOrigins()) ?? protectedMcp(request);
     return new Response("Not Found", { status: 404 });

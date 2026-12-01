@@ -56,6 +56,8 @@ describe("with a form (elicitation)", () => {
     const { requestState } = (await ask(admin, "remove_member", { email: ali.email })).result!;
     const done = (await answer(admin, "remove_member", { email: ali.email }, requestState!, { confirm_text: ali.email.toUpperCase() })).result!;
     expect(done.isError).toBeFalsy();
+    // The model never sees the form, so the result says it happened (live test, Claude).
+    expect(done.content![0]!.text).toContain(`The user confirmed this in the server's form, typing ${ali.email}.`);
     expect(await isMember(ali, admin.orgId)).toBe(false);
   });
 

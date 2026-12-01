@@ -24,7 +24,7 @@
 // The key (CONFIRM_KEY) is its own Wrangler secret, used for nothing else:
 // rotating it only cancels confirmations in flight (at most 5 minutes old).
 // Never ask for passwords, tokens or payment details in these forms.
-import { createRequestStateCodec, inputRequired, inputResponse, type InputRequiredResult, type RequestStateCodec, type ServerContext } from "@modelcontextprotocol/server";
+import { createRequestStateCodec, inputRequired, inputResponse, type InputRequiredResult, type McpServer, type RequestStateCodec, type ServerContext } from "@modelcontextprotocol/server";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
 import { logEvent, type TenantContext } from "./tenant";
@@ -95,6 +95,30 @@ export function clientCanElicit(ctx: ServerContext): boolean {
   return caps.elicitation.form !== undefined || caps.elicitation.url === undefined;
 }
 
+// Step 16, after the live test: with a form, the CLIENT shows the question
+// and sends the answer back itself; the model only sees the final result.
+// In Claude the model then told the user "it removed the member straight
+// away without that step", which was false (the audit log shows
+// confirmation_asked, then ok). So a confirmed action's result says how it
+// was confirmed. confirmFirst notes it here, per request; reportConfirmations
+// adds the sentence to the tool's successful result.
+const confirmedBy = new WeakMap<object, string>();
+
+export function reportConfirmations(server: McpServer): void {
+  const register = server.registerTool.bind(server);
+  const wrapped = (name: string, config: unknown, handler: (...args: never[]) => unknown) => {
+    const reporting = async (...args: never[]) => {
+      const result = (await handler(...args)) as { isError?: boolean; content?: { type: string; text?: string }[] };
+      const note = confirmedBy.get(args[1] as object);
+      const first = result?.content?.[0];
+      if (note && !result.isError && first?.type === "text") first.text = `${first.text}\n${note}`;
+      return result;
+    };
+    return register(name, config as never, reporting as never);
+  };
+  server.registerTool = wrapped as typeof server.registerTool;
+}
+
 const matches = (typed: string | undefined, expected: string) => typed !== undefined && typed.trim().toLowerCase() === expected.trim().toLowerCase();
 
 // Call right before the action, after the cheap checks (role, the thing
@@ -131,6 +155,7 @@ export async function confirmFirst(
       logEvent(tenant, "confirmation_refused", { tool, reason: "mismatch" });
       return { go: false, reply: refusal(`What was entered did not match. Nothing was changed. ${instruction}`) };
     }
+    confirmedBy.set(ctx, ask.typed ? `The user confirmed this in the server's form, typing ${ask.typed}.` : "The user confirmed this in the server's form.");
     return { go: true };
   }
 
@@ -153,6 +178,7 @@ export async function confirmFirst(
       logEvent(tenant, "confirmation_refused", { tool, reason: "mismatch" });
       return { go: false, reply: refusal(`What the user typed did not match. Nothing was changed. ${instruction}`) };
     }
+    confirmedBy.set(ctx, "Confirmed with the confirmation code and the text the user typed.");
     return { go: true };
   }
 
