@@ -21,12 +21,12 @@ Staging: **https://stockroom-inventory-staging.mjunaidca.workers.dev/mcp** (same
 
 <!-- Only Muhammad writes in this section: the "Done when" sentence at the start, and three lines on what he learned at the end. -->
 
-**Done when:** 
+**Done when:** a clerk at Ridgeline asks Claude or ChatGPT "what should I order this week?", gets one list per supplier with the reason for every line, turns it into a purchase order in one click, and an order over $2,500 waits for a manager who didn't build it, while Gulf Coast, in the same database, never sees any of it.
 
 **What I learned:**
-1. 
-2. 
-3. 
+1. The rules that must never break belong in the database, not in the tools: row-level security keeps companies apart and the stock ledger can't be edited, so one buggy tool can't leak or corrupt anything.
+2. A rule is only as good as the loopholes it closes: "you can't approve your own order" was not enough until it also covered shared drafts, split orders and an old "yes" on an order that had grown.
+3. Testing what the model chooses is not testing what the user gets: the eval passed for days while "half inch PEX elbows" found nothing, because it only checked the tool, not the result.
 
 ## The full checklist (details for the to-do above)
 
@@ -180,7 +180,10 @@ The first run scored 18/25, and the failures taught something: the model was rig
 
 ## Cross-client results
 
-PENDING (Muhammad): `evals/manual-pass.md` in claude.ai, Claude Desktop and ChatGPT.
+Done by Muhammad on production, 2026-12-02 (screenshots in this folder):
+- **claude.ai:** "How many half inch PEX elbows" shows the stock table (`claude.png`); "What should I order this week?" loads the weekly-reorder-review and company-playbook skills and shows the dashboard and reorder form (`claude-2.png`); "Approve PO-8" shows the server's confirmation form and then the approved PO card (`claude-3.png`, `claude-4.png`).
+- **ChatGPT:** the half inch search shows the stock table (`chatgpt.png`); the reorder form (`chatgpt-2.png`); "Approve PO-7" asks for a yes and ChatGPT's own allow prompt, then approves (`chatgpt-3.png`). Seen once: "Couldn't open Track purchase orders" (the PO card) in ChatGPT, with Retry, while ChatGPT's allow prompt was open; the approval itself went through. Not reproduced or explained yet: a known gap.
+- Claude Desktop: not run separately (same connector as claude.ai).
 
 ## Staging setup
 

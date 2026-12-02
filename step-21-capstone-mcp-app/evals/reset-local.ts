@@ -37,7 +37,7 @@ run("npm", ["run", "db:seed", "--", orgId, "ridgeline"]);
 run("npm", ["run", "db:plan", "--", orgId, "enterprise"]);
 // The buying playbook the 28-buying-rules case reads.
 const sections = JSON.stringify([
-  { title: "Preferred suppliers", items: ["Summit for PEX and copper", "Prairie only for heating parts"] },
+  { title: "Preferred suppliers", items: ["Summit for PEX and copper", "Prairie for heating parts and pumps"] },
   { title: "Sign-off", items: ["The owner or an admin approves orders over the approval limit", "Nobody approves an order they built or added to"] },
 ]);
 run("psql", [name, "-qc", `SELECT set_config('app.tenant_id', '${orgId.replace(/'/g, "")}', false); INSERT INTO company_playbook (org_id, sections, updated_by) VALUES ('${orgId.replace(/'/g, "")}', '${sections}', 'eval-setup')`]);
