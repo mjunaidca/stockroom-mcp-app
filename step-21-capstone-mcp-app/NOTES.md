@@ -1,8 +1,19 @@
 # Step 21 notes: Stockroom Inventory
 
-Live `/mcp` URL: **https://stockroom-inventory.mjunaidca.workers.dev/mcp** (production, deployed 2026-12-02; smoke test passed)
+Live `/mcp` URL: **https://stockroom-inventory.mjunaidca.workers.dev/mcp** (production, commit `086f460`, deployed by CI after Muhammad's Approve on 2026-12-02; `/version` reports `086f460`; smoke test 4 of 4)
 
-Staging: **https://stockroom-inventory-staging.mjunaidca.workers.dev/mcp** (live 2026-12-02; smoke test passed)
+Staging: **https://stockroom-inventory-staging.mjunaidca.workers.dev/mcp** (same commit; smoke test passed in CI)
+
+**Final numbers:** 329 tests in 31 files pass; eval 30/30 (`evals/results/2026-12-02-04-24-claude-sonnet-5-5.md`); acceptance tests 4 pass, 1 partial (`evals/acceptance/2026-12-02-run.md`); grade so far in `SELF-GRADE.md`.
+
+## Final to-do (Muhammad's)
+
+1. **Connect** "Stockroom Inventory" in claude.ai and in ChatGPT (production URL above) and run the manual pass (`evals/manual-pass.md`) in claude.ai, Claude Desktop and ChatGPT. Include **approving a PO over $2,500 through the confirmation form in the Claude app**: that closes acceptance test 3.
+2. **Screenshots:** `claude.png` and `chatgpt.png` in this folder, three screens each (stock table, reorder form, PO card).
+3. **In my words:** rewrite the draft below yourself.
+4. **Demo video** (up to 3 minutes, script below) and **defence** (up to 10 minutes, `DEFENCE-CUES.md`); links under "Recordings".
+5. Optional, but it lifts CLIENT.md: a classmate playing the owner runs the five tests.
+6. Then **tag `step-21-done`** on the commit that holds your screenshots and words, push it, and **submit the form** with the production URL.
 
 ## In my words
 
@@ -17,16 +28,16 @@ Staging: **https://stockroom-inventory-staging.mjunaidca.workers.dev/mcp** (live
 2. Rules belong in plain functions that return a reason; tools only gather facts, ask the rule and show its sentence, which is what makes the model's answers explainable.
 3. Extensions are worth adding only with a fallback: Skills and Tasks make Claude better, but every client still works through plain tools (`get_company_playbook`, `check_import`).
 
-## What Muhammad must do to finish (Claude did everything else)
+## The full checklist (details for the to-do above)
 
 Claude worked under Muhammad's delegation ("commit and iteratively commit and complete the project", 2026-12-01 23:18 UTC; "do all for me", "you can run stripe cmds", 2026-12-02 03:03 UTC). Staging and production are deployed, with all their secrets set (generated or read from files and piped into Wrangler, never shown). Commits are pushed to `main` (you said "push", 2026-12-02); production ships only through your Approve in CI.
 
-1. **Approve production** in GitHub Actions (`step-21`, environment `production`) for the final-pass commits. Staging redeploys on its own after the tests.
+1. ~~Approve production~~ done (run 46810224176, 2026-12-02).
 2. **Try the upgrade on staging:** on the /billing page you are signed in to, press Upgrade and pay with Stripe's test card 4242 4242 4242 4242 (any future date, any CVC). The page should come back showing the Inventory plan. Claude checked the steps up to Stripe's Checkout page; finishing payment needs a browser.
 3. **Connectors:** add "Stockroom Inventory" as a custom connector in claude.ai and in ChatGPT, with the staging `/mcp` URL for testing (and the production URL for the final screenshots). Your staging company already holds the Ridgeline demo data.
 4. **Cross-client pass:** run `evals/manual-pass.md` in claude.ai, Claude Desktop and ChatGPT and note the results below. Try the two extensions too: in Claude, ask for "the weekly reorder review" (the skill); in ChatGPT, "what are our buying rules?" (the `get_company_playbook` fallback).
 5. **Screenshots:** `claude.png` and `chatgpt.png` in this folder, three screens each (the stock table, the reorder form, a PO card).
-6. **CLIENT.md:** Claude ran the five acceptance tests playing Luis and Dana (all pass, labelled as not a real client). For real acceptance, run the demo and the tests with a real owner or a classmate (the table in CLIENT.md says what to type), and write their feedback under **Demo feedback**.
+6. **CLIENT.md:** Claude ran the five acceptance tests playing Luis and Dana (4 pass, 1 partial, labelled as not a real client). For real acceptance, run the demo and the tests with a real owner or a classmate (the table in CLIENT.md says what to type), and write their feedback under **Demo feedback**.
 7. **Defence and demo video:** record the defence (up to 10 minutes: it works, one tool end to end, one tenant-isolation decision, one change you made) with `DEFENCE-CUES.md` beside you, and a demo video of up to 3 minutes from the demo script below. Put both links under "Recordings".
 8. **In my words:** rewrite the draft above in your own words.
 9. **Tag** `step-21-done` in GitHub Desktop and push it; submit the form with the production URL.
@@ -188,6 +199,7 @@ Done by Claude on 2026-12-02, with new resources only (nothing of step 20's touc
 
 ## Log
 
+- 2026-12-02 04:40 UTC: production on `086f460` after Muhammad's Approve (CI run 46810224176, all green); `/version` and the smoke test checked by Claude. Before it: Codex round 2 (7 fixed), the acceptance run, the self-grade and its fixes, eval 30/30, 329 tests.
 - 2026-12-02 03:20 UTC: Stripe set up, staging redeployed with billing, production deployed with its secrets, smoke tests passed on both.
 - 2026-12-02 03:00 UTC: Neon databases migrated, Hyperdrives created, staging deployed and seeded (Ridgeline, Gulf Coast), smoke test passed. Production resources are ready; the production deploy goes through CI (your Approve).
 - 2026-12-01/02: prompts A to H committed one by one (baseline copy, rename to stockroom-inventory, platform/product reorganisation, inventory schema and isolation tests, sales deleted, SPEC.md and rules, owner role and the inventory tools and widgets, plans and imports). Local Postgres 17; no cloud resources created before staging.
