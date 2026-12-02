@@ -9,7 +9,7 @@
 //   npm run db:plan:staging -- <company-id> <plan>                     (.env.staging)
 //
 // Billing lives in the SHARED database for every company (0017_billing.sql),
-// so there is no --db option: even Indus Retail's plan is set here.
+// so there is no --db option.
 // Every limit check reads the plan in its own transaction, so it applies at once.
 import pg from "pg";
 import { pickTarget } from "./targets.ts";

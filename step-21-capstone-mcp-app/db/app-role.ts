@@ -2,14 +2,13 @@
 //
 //   npm run db:app-role                       local Postgres: LOGIN, no password (it trusts this computer)
 //   npm run db:app-role:neon                  Neon: LOGIN with a new random password
-//   npm run db:app-role -- --db indus         the same for Indus Retail's own database (also :neon)
 //
 // On Neon it writes the connector's connection string to .env.neon as
 // APP_DATABASE_URL (git ignores .env.neon) and prints only what to run next,
 // never the password. You then hand that string to Hyperdrive:
 //
 //   set -a; source .env.neon; set +a
-//   npx wrangler hyperdrive create stockroom-inventory-sales --caching-disabled --connection-string="$APP_DATABASE_URL"
+//   npx wrangler hyperdrive create stockroom-inventory --caching-disabled --connection-string="$APP_DATABASE_URL"
 //
 // Run it again to rotate the password (then: wrangler hyperdrive update).
 // Step 18: staging has its own Neon project and its own file, .env.staging
@@ -21,13 +20,13 @@ import { readFile, writeFile } from "node:fs/promises";
 import pg from "pg";
 import { pickTarget } from "./targets.ts";
 
-// Step 07: one database at a time. `-- --db indus` for Indus Retail's own
+// Step 07: one database at a time (step 21 has only the shared one). `-- --db <name>` for another
 // database; the default is the shared one. It writes APP_DATABASE_URL (shared)
 // or APP_DATABASE_URL_INDUS, so each Hyperdrive config gets its own password.
 const target = pickTarget();
 const ownerUrl = target.url;
 const appVar = target.name === "shared" ? "APP_DATABASE_URL" : `APP_DATABASE_URL_${target.name.toUpperCase()}`;
-const hyperdriveName = target.name === "shared" ? "stockroom-inventory-sales" : `stockroom-inventory-${target.name}`;
+const hyperdriveName = target.name === "shared" ? "stockroom-inventory" : `stockroom-inventory-${target.name}`;
 const owner = new URL(ownerUrl);
 const local = ["localhost", "127.0.0.1", "::1"].includes(owner.hostname);
 

@@ -1,5 +1,5 @@
 // Step 16, prompt 6: the audit log (risk R6): who did what, when, with what
-// result, kept in Neon (db/migrations/0016_audit_log.sql), per company under
+// result, kept in Neon (db/migrations/0002_platform.sql), per company under
 // row-level security, append-only for the Worker.
 //
 // Installed once in createServer, BEFORE the write limit and the scopes

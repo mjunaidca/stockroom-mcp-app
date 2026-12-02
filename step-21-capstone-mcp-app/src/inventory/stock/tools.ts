@@ -14,7 +14,7 @@ import { readSettings } from "../../platform/settings";
 import { lockPlan, withinLimit } from "../../platform/billing/limits";
 import { countStocked } from "../limits";
 import { atLeast, logEvent, type TenantContext } from "../../platform/tenant";
-import { fence, plainLine } from "../../platform/untrusted";
+import { fence, plainLine, quoteValue } from "../../platform/untrusted";
 import { findProduct, findProducts, findSupplier, notFound, pickOne } from "../catalog";
 import { widget } from "../widgets";
 import { recordCount, recordMovement, stockFacts, type StockRow } from "./queries";
@@ -62,7 +62,7 @@ const toItem = (r: StockRow): StockItem => ({
 });
 
 const line = (i: StockItem) =>
-  `- ${i.sku} ${i.name}: ${i.on_hand} on hand, ${i.on_order} on order` +
+  `- ${i.sku} ${quoteValue(i.name)}: ${i.on_hand} on hand, ${i.on_order} on order` +
   (i.next_expected ? ` (due ${i.next_expected})` : "") +
   (i.in_draft ? `, ${i.in_draft} on a draft` : "") +
   (i.low ? `, LOW (reorder point ${i.reorder_point})` : "") +
@@ -157,8 +157,8 @@ export function registerStockTools(server: McpServer, tenant: TenantContext, con
           const decision = await confirmFirst(ctx, tenant, confirmations, "adjust_stock", { sku, kind, qty, reason, note }, { confirmation_code, confirm_text }, {
             summary:
               kind === "counted"
-                ? `Record a count of ${qty} for ${row.sku} ${row.name}: the books say ${row.onHand}, so this changes stock by ${change > 0 ? "+" : ""}${change}. ${limit.reason}`
-                : `Change the stock of ${row.sku} ${row.name} by ${qty > 0 ? "+" : ""}${qty} (${reason}${note ? `: ${note}` : ""}), from ${row.onHand} to ${row.onHand + qty}. ${limit.reason}`,
+                ? `Record a count of ${qty} for ${row.sku} ${quoteValue(row.name)}: the books say ${row.onHand}, so this changes stock by ${change > 0 ? "+" : ""}${change}. ${limit.reason}`
+                : `Change the stock of ${row.sku} ${quoteValue(row.name)} by ${qty > 0 ? "+" : ""}${qty} (${reason}${note ? `: ${note}` : ""}), from ${row.onHand} to ${row.onHand + qty}. ${limit.reason}`,
           });
           if (!decision.go) return decision.reply;
         }

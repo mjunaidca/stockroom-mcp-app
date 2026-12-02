@@ -157,7 +157,7 @@ export function registerPurchasingTools(server: McpServer, tenant: TenantContext
         };
         const text = data.suppliers.length
           ? data.suppliers
-              .map((g) => `${quoteValue(g.supplier)} (${g.reason}):\n${g.lines.map((l) => `- ${l.sku} ${l.name}: ${l.reason}`).join("\n")}`)
+              .map((g) => `${quoteValue(g.supplier)} (${g.reason}):\n${g.lines.map((l) => `- ${l.sku} ${quoteValue(l.name)}: ${l.reason}`).join("\n")}`)
               .join("\n") +
             (data.no_supplier_set.length ? `\nNo supplier set (can't be drafted): ${data.no_supplier_set.map((l) => l.sku).join(", ")}.` : "") +
             "\nNothing is ordered yet: draft_purchase_order makes a supplier's draft."

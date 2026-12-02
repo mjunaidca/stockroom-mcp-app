@@ -1,0 +1,67 @@
+# Client: Ridgeline Supply Co.
+
+> **Ridgeline Supply Co. is a research-based composite, not an interview.** Its owner "Dana" and counter manager "Luis" are built from public sources about small plumbing and HVAC distributors (listed at the end), not from a real conversation. The discovery notes below are what such an interview would need to confirm. The demo feedback and the five acceptance tests are marked **PENDING** until they are run with a real owner, or a classmate playing one.
+
+## Discovery notes (to confirm in a 30-minute call)
+
+**The business.** A two-location plumbing and HVAC supply counter selling to contractors: about 3,000 SKUs from about 40 suppliers, 6 counter and warehouse staff, an owner (Dana) and a counter manager (Luis).
+
+**How they track stock today.** QuickBooks Online holds the products and the purchase orders. On-hand quantities are only as good as the last receipt somebody remembered to enter, so the real numbers live in a shared spreadsheet that Luis updates after each count. QuickBooks' reorder points exist, but they only raise a low-stock alert and create a PO for one supplier at a time ([QuickBooks help: set up and use reorder points](https://quickbooks.intuit.com/learn-support/en-us/help-articles/set-up-and-use-reorder-points/00/262139); [reorder inventory from vendors](https://quickbooks.intuit.com/learn-support/en-us/help-articles/reorder-inventory-or-supplies-from-vendors/00/359007)). Nobody trusts the alerts, because on-hand is wrong.
+
+**What hurts (in their words, to be confirmed):**
+- "In June we ran out of condenser fan motors in the first heat wave. Three contractors went to the supplier across town, and one didn't come back." A stockout in peak season costs more than the motors.
+- "Every supplier sends a new price list as a PDF or a spreadsheet, and Luis retypes the changes into QuickBooks. It takes him a morning, and he still misses some."
+- "Any order over $2,500 has to come to me. I find out about it when the invoice arrives." The owner wants to approve big orders *before* they go out, without being the bottleneck for small ones.
+- "Monday morning is 'what do we need to order' by walking the aisles with a clipboard."
+
+**What they have tried.** Spreadsheets (most small businesses still do: in one vendor survey, 84.8% use spreadsheets and 22% dedicated inventory software, [inFlow, State of Inventory Management 2026](https://inflowinventory.com/blog/state-of-inventory-management-2026), a vendor's own survey). A trial of a dedicated inventory app: reviewers like the stock tracking but complain about the QuickBooks integration ([Software Advice reviews](https://www.softwareadvice.com/inventory-management/inflow-inventory-profile/reviews/), [Capterra reviews](https://www.capterra.com/p/78431/inFlow-Inventory/reviews/), [G2 reviews](https://www.g2.com/products/inflow-inventory/reviews_and_filters)); at $99 to $699 a month and another screen for the staff to learn, it was dropped.
+
+**Why a chat assistant.** The staff already use ChatGPT or Claude on their phones. Asking "do we have half inch ball valves?" or "what should I order from Summit?" in words beats learning another app, and the owner can approve from the same chat.
+
+**Questions still open for the call:** How many SKUs are really stocked versus special order? Which suppliers have minimum orders or free-freight thresholds that matter? Who may adjust stock today, and what goes wrong? Does the till export a daily CSV of sales (date, SKU, qty, receipt number)?
+
+## Proposal (one page)
+
+**Problem.** Ridgeline runs out of the parts that matter in season and overbuys the rest, because on-hand quantities are wrong and reordering is a Monday-morning walk with a clipboard.
+
+**Solution.** Stockroom Inventory: connect it to Claude or ChatGPT, and the team keeps the shelf right by asking.
+
+**In scope (v1):**
+- Stock by name or SKU: on hand, on order, the next delivery date (`check_stock`).
+- The weekly reorder review: what to buy, from whom, how many and why, grouped by supplier with minimum-order and free-freight gaps; one click turns a supplier's lines into a draft PO (`review_reorders`, `draft_purchase_order`).
+- Purchase orders with Dana's rule built in: under $2,500 goes straight through, over it waits for her approval, and nobody approves their own big order. Then send, print, and track what is late.
+- Receiving deliveries by packing slip, stock counts and adjustments with staff limits, all through one stock ledger that can't be edited after the fact.
+- Imports: the till's daily sales, a stock count, and supplier price lists (no more retyping).
+- A dashboard: stock value, what is low, what is late, what isn't selling.
+- Two companies kept apart by the database itself (row-level security), tested on every change.
+
+**Out of scope (v1):** QuickBooks sync, barcodes, more than one warehouse, lots and expiry, emailing POs to suppliers, supplier portals, single sign-on.
+
+**Price.** Setup **$299** (invoiced): import the product list and supplier price lists, set reorder points from 90 days of sales, connect the team's Claude or ChatGPT. Then **$79 a month** (the Inventory plan: 10 people, 10,000 stocked products, 60 imports a month).
+
+**The costs behind it.** One Worker and one shared Neon database serve every client (row-level security keeps them apart), so the platform cost is shared:
+- **Cloudflare:** the free plan covers a pilot; Workers Paid is $5 a month for the whole account, and a client of Ridgeline's size stays well inside its included requests.
+- **Neon:** the free plan holds a few small clients; past that, a paid plan is usage-based (check [Neon's plans](https://neon.com/docs/introduction/plans) when quoting) and is shared by all clients.
+- **Stripe:** about 2.9% + 30¢ per card payment in the US, roughly $2.59 of each $79.
+
+At ten clients that comes to a few dollars a month of direct cost per client, so $79 pays mostly for support time and the weekly review the product replaces. The exact figures belong in NOTES.md once staging and production have run for a month.
+
+## Demo feedback
+
+**PENDING.** To be filled after a live demo with a real owner, or a classmate playing Dana: what they tried, what confused them, what they asked for.
+
+## Five acceptance tests (in the client's words)
+
+Each is **PENDING** until the client tries it and says pass or fail.
+
+1. **Luis:** "I type 'do we have condenser fan motors' on my phone at the counter and I see how many are on the shelf, how many are coming and when." *PENDING*
+2. **Luis:** "On Monday I ask what to order and get one list per supplier, with how many to buy and why, and I can turn Summit's list into an order without retyping it." *PENDING*
+3. **Dana:** "An order over $2,500 can't go out until I approve it, and I can approve it from my phone. Small orders don't wait for me." *PENDING*
+4. **Luis:** "When Summit sends a new price list, I upload it once and the costs change. Rows it couldn't read are listed so I can fix them." *PENDING*
+5. **Dana:** "If someone takes stock off the books, I can see who, when and why, and nobody can quietly change the number afterwards." *PENDING*
+
+## Sources
+
+- U.S. Census Bureau, [Business Trends and Outlook Survey](https://www.census.gov/newsroom/press-releases/2026/btos-may-7.html) (BTOS), for the small-business conditions behind the composite. The plan named a lonelyentrepreneur.com summary of BTOS; I could not find that page, so this cites the Census Bureau directly.
+- Intuit, [QuickBooks Online: set up and use reorder points](https://quickbooks.intuit.com/learn-support/en-us/help-articles/set-up-and-use-reorder-points/00/262139) and [reorder inventory from vendors](https://quickbooks.intuit.com/learn-support/en-us/help-articles/reorder-inventory-or-supplies-from-vendors/00/359007).
+- inFlow Inventory reviews on [Software Advice](https://www.softwareadvice.com/inventory-management/inflow-inventory-profile/reviews/), [Capterra](https://www.capterra.com/p/78431/inFlow-Inventory/reviews/) and [G2](https://www.g2.com/products/inflow-inventory/reviews_and_filters); inFlow's own [State of Inventory Management 2026](https://inflowinventory.com/blog/state-of-inventory-management-2026) survey (a vendor's survey: read its numbers as indicative).

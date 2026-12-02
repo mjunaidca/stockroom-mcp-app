@@ -24,10 +24,12 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-// Step 19: `sources` are the dashboard panels a right show_sales_dashboard call must
-// include (any order, more allowed); `widget` is the screen the user should
-// see, for the report (it follows from the tool, so it is not judged).
-// `args` are checked on the other tools' calls, `dashboardArgs` on show_sales_dashboard's.
+// Step 21: `sources` are the dashboard parts a right show_inventory_dashboard
+// call must include (any order, more allowed); `widget` is the screen the user
+// should see, for the report (it follows from the tool, so it is not judged).
+// `args` are checked on the other tools' calls, `dashboardArgs` on the
+// dashboard's. An empty `expect` is a trap: it passes when no tool in
+// `avoid` was called (calling nothing, or only reading, is right).
 interface Turn { user: string; expect: string[]; avoid?: string[]; args?: Record<string, unknown>; dashboardArgs?: Record<string, unknown>; sources?: string[]; widget?: string }
 interface Case { id: string; who: string; turns: Turn[] }
 interface Call { tool: string; input: Record<string, unknown> }
@@ -132,24 +134,26 @@ function argMatches(expected: unknown, actual: unknown): boolean {
   return JSON.stringify(expected) === JSON.stringify(actual);
 }
 
-// The sources a show_sales_dashboard call asked for, in order.
+const DASHBOARD = "show_inventory_dashboard";
+// The parts a dashboard call asked for (the tool's default when none given).
 function panelSources(c: Call): string[] {
-  const panels = c.input.panels;
-  return Array.isArray(panels) ? panels.map((p) => String((p as { source?: unknown }).source)) : [];
+  const parts = c.input.parts;
+  return Array.isArray(parts) ? parts.map(String) : ["kpis", "low_stock", "late_orders"];
 }
-// How a call reads in the report: dashboards show their panels.
-const callLabel = (c: Call) => (c.tool === "show_sales_dashboard" ? `show_sales_dashboard[${panelSources(c).join(",")}]` : c.tool);
+// How a call reads in the report: dashboards show their parts.
+const callLabel = (c: Call) => (c.tool === DASHBOARD ? `${DASHBOARD}[${panelSources(c).join(",")}]` : c.tool);
 
 function judge(turn: Turn, calls: Call[]): { pass: boolean; why: string } {
   const avoided = calls.find((c) => turn.avoid?.includes(c.tool));
   if (avoided) return { pass: false, why: `called ${avoided.tool}, which this request should not use` };
+  if (turn.expect.length === 0) return { pass: true, why: "" };
   const right = calls.filter((c) => turn.expect.includes(c.tool));
   if (!right.length) return { pass: false, why: calls.length ? `expected ${turn.expect.join(" or ")}` : "called no tool" };
   const has = (c: Call, want: Record<string, unknown>) => Object.entries(want).every(([k, v]) => argMatches(v, c.input[k]));
   // Step 19: a turn may accept a dashboard OR another tool. Each kind of call
   // is judged by its own rules, and one right call of either kind is enough.
-  const others = right.filter((c) => c.tool !== "show_sales_dashboard");
-  const dashboards = right.filter((c) => c.tool === "show_sales_dashboard");
+  const others = right.filter((c) => c.tool !== DASHBOARD);
+  const dashboards = right.filter((c) => c.tool === DASHBOARD);
   const otherOk = others.some((c) => !turn.args || has(c, turn.args));
   const dashOk = dashboards.some((c) => (!turn.dashboardArgs || has(c, turn.dashboardArgs)) && (!turn.sources || turn.sources.every((s) => panelSources(c).includes(s))));
   if (!otherOk && !dashOk) {
@@ -179,10 +183,12 @@ async function runCase(c: Case): Promise<{ runs: TurnResult[][]; costUsd: number
   return { runs, costUsd };
 }
 
-// ---- schedule: cases in parallel, except those sharing the order draft ---
-// The draft lives in one Durable Object per person, so two draft cases at
-// once would see each other's lines. They run one after another.
-const usesDraft = (c: Case) => c.turns.some((t) => t.expect.some((tool) => tool.endsWith("_order_draft")));
+// ---- schedule: cases in parallel, except those that move purchase orders ---
+// Step 21: cases that draft, submit, approve, send, receive or cancel POs
+// share the same few POs, so they run one after another in their own lane;
+// the read-only cases run alongside.
+const PO_WRITES = ["draft_purchase_order", "submit_purchase_order", "approve_purchase_order", "send_purchase_order", "receive_delivery", "cancel_purchase_order"];
+const usesDraft = (c: Case) => c.turns.some((t) => t.expect.some((tool) => PO_WRITES.includes(tool)));
 const results = new Map<string, Awaited<ReturnType<typeof runCase>>>();
 
 async function worker(queue: Case[]) {

@@ -1,68 +1,80 @@
-> **To be rewritten for Stockroom Inventory in Prompt I.** This file still describes the step 20 sales assistant (copied with the code in step 21). Its names, resources and threats are out of date: the sales tools, Durable Objects, Workflows, queues, Events, Skills and the dedicated tier were removed in Prompt E. Read SPEC.md and the code, not this file, until it is rewritten.
+# Stockroom Inventory: testing
 
-# Testing plan (step 17)
+How the tests run, what each layer catches, and what to do when the tool contract changes.
 
-What can go wrong with Stockroom's server, which net catches it, and what we still need to add. Step 17 proves and watches the server as it is; staging, release gates and rollbacks are step 18.
+## How to run them
 
-## Three nets, three kinds of failure
+You need a local Postgres 17 with an empty test database, made once:
 
-| Net | Catches | Can't catch | Runs |
-| --- | --- | --- | --- |
-| **Unit tests** | One function giving a wrong answer: a total, a cursor, a sealed confirmation that should fail | Whether the pieces work together; whether the model uses them | Every push (CI), free |
-| **Integration tests over MCP** | A real call as a signed-in person going wrong end to end: auth, scopes, role, row-level security, the Durable Object, the queue consumer, the Workflow, an event | Which tool a model *chooses* | Every push (CI), free |
-| **Isolation tests** (part of integration) | Company A seeing or changing company B's data, by any door | Same as above | Every push (CI), free |
-| **Behavioural eval** | The model choosing the wrong tool, wrong arguments, or the wrong next tool across several turns, after a description changes | Bugs inside a tool (it only looks at choices) | By hand before a deploy, costs subscription usage |
-| **Manual pass in each client** | What only the real app does: claude.ai's own prompt, ChatGPT's model, the widget really showing, the confirmation form | Anything at scale or repeatably | Once per step, by hand |
-| **Logs, traces, metrics** (prompt 5) | What none of the above predicted, after it happens | Nothing in advance | Always on, in production |
+```bash
+createdb stockroom_step21_test
+```
 
-## What the server has, and where it is already tested
+Then, from this folder:
 
-Counted from the code on 2026-12-01: 30 tools, 361 tests in 34 files, all run inside the Workers runtime (workerd) with real bindings against local Postgres.
+```bash
+npm test            # build the widgets, then every test through test/run.ts
+npm run test:raw    # the same tests, output unfiltered
+npm run coverage    # a coverage report in coverage/ (a report to read, not a gate)
+```
 
-| Part | Tests today |
-| --- | --- |
-| Sign-in, tokens, scopes, Origin | `auth`, `scopes`, `hardening` |
-| Tenant context, router, shared and dedicated databases | `tenancy/*` (56 tests) |
-| Cross-tenant attacks (guessed IDs, copied cursors, injected claims, caches, replayed confirmations, audit log) | `tenancy/cross-tenant`, `isolation`, `events-isolation`, `data-matrix` |
-| Sales tools (orders, summary, questions, schema) | `sales`, `orders` |
-| Search and policies (pgvector) | `search`, `embed`, `policy-admin`, plus the retrieval question set (`npm run eval:retrieval`) |
-| Widgets (MCP Apps) | `widgets` |
-| Skills over MCP, playbooks | `skills`, `playbook` |
-| Durable Objects (draft order, write limit) | `draft`, `write-limit`, `tenancy/user-state` |
-| Queues (bulk import) | `import-start`, `import-consumer` |
-| Workflows and Tasks (sales report) | `sales-report`, `report-tools`, `report-approval`, `tasks` |
-| Events | `events`, `event-flow`, `events-isolation` |
-| Confirmations, injection, audit | `confirm`, `injection`, `audit` |
-| Clean-up alarms | `cleanup` |
+What happens:
 
-Every one of the 30 tools is called by name in at least two test files.
+- **`test/global-setup.ts`** runs once, in Node, before any test. It drops and rebuilds the `public` schema of `stockroom_step21_test` from `db/migrations/`, then lets the connector role `stockroom_app` log in. It refuses any database whose name does not end in `_test`, so it can't wipe your dev or Neon data. Set `TEST_OWNER_URL` to use another address (CI does).
+- **`vitest.config.ts`** runs every test inside the real Workers runtime (workerd) with the same `wrangler.jsonc` as a deploy, and fixed test values for the secrets (never your `.dev.vars`). The `HYPERDRIVE` binding points at the test database **as `stockroom_app`**, so every tool call in a test runs under row-level security exactly as in production. Stripe is never called: `test/billing-helpers.ts` answers for it.
+- **`test/apply-migrations.ts`** applies the D1 migrations (`migrations/`) to the test copy of the auth database.
+- **`test/run.ts`** runs Vitest and fails the run on any "uncaught exception" line from the runtime, even if every test passed. Its list of expected lines is empty in step 21: the tests that caused them (the sales assistant's Workflows and Tasks) are gone. A test that causes one on purpose must add it there, with the reason.
 
-## Gaps (the work for prompts 3 to 5)
+## The layers
 
-1. **No test notices a reworded tool.** A description change passes every test, and that change is exactly Stockroom's worry. Add a **tool contract test**: it reads `tools/list` and checks that every tool has a description, the right annotations (`readOnlyHint`, `destructiveHint`) and bounded inputs, and compares names and descriptions with a recorded snapshot. A wording change then fails on purpose until someone updates the snapshot, and the snapshot diff is the signal to run the eval.
-2. **Expected errors hide real ones.** About 12 "uncaught exception" lines print on every green run (cancelled reports, a database that stays down on purpose, an approval that times out). A real new error would drown in them. Silence exactly those known messages, and make any *other* uncaught error fail the run.
-3. **No behavioural eval.** The whole of prompt 4 (below).
-4. **No log tests.** Done in prompt 5: `test/telemetry.test.ts` checks the tool-call line's exact fields and that a full call leaks no value, email, token or secret.
-5. **We don't know which branches are untested.** Run a coverage report once (Cloudflare's Vitest integration supports Istanbul coverage), read it for real holes, and fix only what matters. A report, not a gate: a coverage percentage rewards testing easy lines.
+| Layer | Where | What it catches | Needs a database |
+|---|---|---|---|
+| **Rules** | `test/rules/` | A wrong answer from a pure function: a reorder quantity, a PO move that should be refused, an adjustment over the limit, a CSV row or formula cell | No |
+| **Integration through `/mcp`** | `test/*.test.ts`, `test/inventory/` | A real tool call as a signed-in person going wrong end to end: token, scopes, role, confirmation, write limit, row-level security, the queue consumer, the webhook | Yes |
+| **Tenancy** | `test/tenancy/`, `test/inventory/cross-tenant.test.ts`, `test/inventory/data-matrix.test.ts` | One company seeing or changing another's data, by any door | Yes |
+| **Tool contract** | `test/contract.test.ts` + `test/__snapshots__/tools.json` | A tool's wording, annotations or input schema changing without anyone noticing | Yes (it lists the tools through `/mcp`) |
+| **Boundary** | `test/boundary.test.ts` | A file under `src/platform/` importing product code | No |
+| **Behavioural eval** | `evals/` | The model choosing the wrong tool or arguments after wording changes | Runs a local server; see RELEASE.md |
 
-### What prompt 3 found
+### Rules (no database)
 
-- Contract rules: all 30 tools already pass (every input bounded by a limit, pattern or enum; annotations complete; destructive tools confirm).
-- Coverage (2026-12-01): 91% of statements, 84% of branches. Read for holes, not for the number. The hole that mattered: which company a sign-in connects (`src/platform/auth/company-choice.ts`) had never run in a test, because tests mint tokens directly. Now tested. Other low spots are error paths already covered by name in other tests (database down, webhook retries) or Better Auth wiring that only runs in the browser flow (checked by hand in each client).
+The rules are plain functions in `src/inventory/*/rules.ts`, so they are tested without a database or a request:
 
-## The behavioural eval (prompt 4)
+- `test/rules/stock.test.ts`: on order, available, needs-reorder, suggested quantity rounded to packs, the reason text, supplier gaps, adjustment limits.
+- `test/rules/purchasing.test.ts`: walks the whole PO transition table (only the listed moves exist), who may do what, the approval limit and the self-approval rule, late and expected dates, receiving.
+- `test/rules/imports.test.ts`: CSV parsing, headers, formula cells, per-kind row checks, summing sales per (reference, sku).
 
-- **Cases:** 30. Twenty single prompts and ten short conversations (two to four turns), from a sales manager (admin) and staff, in plain words. Each names the expected tool (or a short list when two are honestly right), the arguments that matter and, through the tool, the widget. Near neighbours are deliberate: "anything new?", "how are we doing this month?", "order 5 chairs for Karachi" versus "start an order and I'll add more".
-- **Runner:** Claude Code headless (`claude -p`) with only our server attached (`--strict-mcp-config`, `--tools ""`), a short sales-assistant system prompt instead of the coding one, model Sonnet 5.5, against the **local** server and databases signed in as a seeded test person, so writes are harmless and the data is the same every run.
-- **Judging:** we read the tool calls in order from `--output-format stream-json`. Each case runs three times and passes if at least two match; the report also says how consistent it was (3 of 3, 2 of 3).
-- **Output:** a results table per run in `evals/results/`, and the manual pass tables for claude.ai, Claude Desktop and ChatGPT.
-- **Where it runs:** on the laptop, by hand, before a deploy that changed a tool's wording (the contract test tells you when). Not in CI and not on every commit: it costs subscription usage. CI runs only the free tests. This headless run is the README's "automated run"; it replaces the Claude API connector the README names (decided in DISCUSSION.md).
-- **What we do with failures:** description-only fixes now (no renames: steps 05 to 16 are graded on these names). The overlap itself is redesigned in step 21, using this eval and today's baseline as the "before".
+### Integration
 
-### Baseline (2026-12-01)
+Each test signs a person up, mints a real token and calls tools through `/mcp` (helpers in `test/helpers.ts`, `test/users.ts`; demo inventory from `seedDemo` in `test/inventory/db.ts`). The inventory tests are in `test/inventory/`: `stock-tools`, `purchasing-tools` (including the printable PO), `movements` (the ledger), `imports` (the queue consumer, called directly with messages), `dashboard` and `plans`. The platform tests are at the top of `test/`: `auth`, `scopes`, `confirm`, `injection`, `audit`, `rate-limit`, `telemetry`, `billing`, `billing-attacks`, `hardening`, `company-choice` and `review-fixes`.
 
-30/30 cases pass, each 3 of 3 runs, with Sonnet 5.5 through Claude Code. The descriptions are clear enough for Claude; the live ChatGPT miss on "anything new?" points at the client's model, so the manual pass in ChatGPT is the check that matters for it.
+### Tenancy
 
-## Not in step 17
+- `test/inventory/data-matrix.test.ts` reads the database's own catalog: every table with `org_id` has forced RLS and exactly the one-company policy, the connector's grants are exactly the pinned list, nobody but a superuser holds TRUNCATE, the connector can't skip policies or change the schema, and with no company set every table is empty. **A new table that skips `enable_company_rls` fails here.**
+- `test/inventory/cross-tenant.test.ts` attacks the inventory tables directly as company B.
+- `test/tenancy/` covers the tenant context, the helpers and router, company settings and members, and calls every tool from both companies (`test/tenancy/cross-tenant.test.ts`).
 
-Staging and production environments, CI that blocks a deploy, rollbacks (step 18). The backlog in NOTES.md (audit retention, DNS check, consent tick boxes, delivery-note field, re-sending failed events).
+## How many
+
+About 300 `it(...)` cases in 29 files (counted 2026-12-02; a few loop over tools or companies, so the run reports a little more):
+
+| Folder | Files | Cases |
+|---|---|---|
+| `test/rules/` | 3 | 54 |
+| `test/inventory/` | 8 | 87 |
+| `test/tenancy/` | 4 | 41 |
+| `test/` (platform, contract, boundary) | 14 | 118 |
+
+## When the tool contract changes
+
+`test/contract.test.ts` checks every tool (each has a description, all four annotations, a declared output shape, a limit on every input, no company or person ID, and destructive tools that ask first) and compares the full contract (name, title, description, annotations, input schema, widget) with `test/__snapshots__/tools.json`, which holds the 21 tools.
+
+A changed description or schema fails "matches the recorded wording (a change here means: run the eval)" on purpose. Then:
+
+1. Read the snapshot diff: is the change intended?
+2. `npm run test:update` records the new wording.
+3. Run the behavioural eval (`npm run evals`, see `evals/README.md`) and commit its report with the change. `evals/needs-eval.ts` hashes `tools.json`, and the release pipeline refuses production for a wording with no passing report (RELEASE.md).
+
+## The boundary test
+
+`test/boundary.test.ts` scans every file under `src/platform/` and fails if one imports from outside it. It first proves it found the platform files (so it can't pass by reading nothing), and proves its checker catches a planted import. This is what keeps the platform reusable and every tenancy guard in one place (TENANCY.md section 4).

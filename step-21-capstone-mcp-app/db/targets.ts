@@ -5,7 +5,7 @@
 // They come from the env file the script was started with (.env locally,
 // .env.neon for Neon):
 //   OWNER_DATABASE_URL          the shared database           -> target "shared"
-//   OWNER_DATABASE_URL_INDUS    Indus Retail's own database   -> target "indus"
+//   OWNER_DATABASE_URL_<NAME>   another database (none in step 21: one shared database)
 // Any OWNER_DATABASE_URL_<NAME> adds a target <name>. Its Worker binding is
 // HYPERDRIVE_<NAME>, so the names line up across scripts, wrangler.jsonc and
 // the D1 tenant registry.

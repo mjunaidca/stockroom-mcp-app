@@ -15,6 +15,7 @@
 // in Excel or Sheets must never run a formula someone planted in a supplier
 // price list (OWASP "CSV injection").
 import { z } from "zod";
+import { plainLine } from "../../platform/untrusted";
 
 export const IMPORT_KINDS = ["sales", "count", "price_list"] as const;
 export type ImportKind = (typeof IMPORT_KINDS)[number];
@@ -137,11 +138,13 @@ const ROW_SCHEMAS = {
     reference: z.string().min(1, "is empty").max(60, "is longer than 60 characters"),
   }),
   count: z.object({ sku, counted_qty: wholeUnits(0) }),
+  // Names become text the model reads (check_stock, review_reorders), so they
+  // follow the same one-plain-line rule as every name a person types.
   price_list: z.object({
-    supplier: z.string().min(1, "is empty").max(120, "is longer than 120 characters"),
+    supplier: plainLine(120),
     supplier_sku: z.string().max(40, "is longer than 40 characters"),
     sku,
-    name: z.string().min(1, "is empty").max(120, "is longer than 120 characters"),
+    name: plainLine(120),
     unit_cost: money,
     pack_size: wholeUnits(1),
   }),

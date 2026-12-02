@@ -1,126 +1,98 @@
-> **To be rewritten for Stockroom Inventory in Prompt I.** This file still describes the step 20 sales assistant (copied with the code in step 21). Its names, resources and threats are out of date: the sales tools, Durable Objects, Workflows, queues, Events, Skills and the dedicated tier were removed in Prompt E. Read SPEC.md and the code, not this file, until it is rewritten.
+# Stockroom Inventory: how companies are kept apart
 
-# TENANCY.md: how Stockroom keeps companies apart
+A **tenant** is one customer company: a distributor or retailer that uses Stockroom Inventory. One deployment of this MCP server serves all of them, from one set of tables. This file explains how a request becomes "this company", how the database keeps every company to its own rows, and which tests prove it. A cross-tenant leak fails the step outright, so every rule here has a test.
 
-A decision record for Step 07. A **tenant** is one customer company: a distributor or retailer that buys Stockroom. One deployment of this MCP server serves all of them.
+## 1. One tier: shared tables with row-level security
 
-## 1. The three isolation models
+Every company lives in the same Neon database, in the same tables. Every company row carries `org_id`, and **row-level security** (RLS: a Postgres feature that filters rows by a policy on every query, whatever the SQL says) shows each transaction only the rows of the company it is for.
 
-| | Shared tables + RLS (pool) | Schema per company (bridge) | Database or Neon project per company (silo) |
-| --- | --- | --- | --- |
-| **How** | One set of tables; every row carries `org_id`; row-level security filters by the company set for the transaction | Same database, one Postgres schema (`acme.orders`, `beta.orders`) per company | Each company gets its own database; on Neon, its own project with its own compute |
-| **Isolation** | Logical. Two guards: `WHERE org_id = $1` in every query and a forced RLS policy that still filters if the `WHERE` is forgotten. One bug in the policy or a role with `BYPASSRLS` crosses every company | Logical, by `search_path`. A wrong `search_path` on a pooled connection reads another company's tables | Physical. A query can only see the database it is connected to; a cross-company read needs the wrong connection, not a wrong row filter |
-| **Cost** | A few rows per company. Cheapest by far | A full set of tables per company; the catalog grows with every company | One compute per company. On Neon an idle project scales to zero and is close to free, but each one still counts against the plan (Launch 100 projects, Scale 1,000) |
-| **Migrations** | Once | Once per company, inside one database | Once per company database; needs a runner that loops over every tenant and records which version each is on |
-| **Noisy neighbours** | One company's heavy query slows everyone on the same compute | Same as pool: one compute | None between companies: each project scales on its own |
-| **Backups and restore** | One backup for all; restoring one company means extracting its rows | Restore per schema is awkward; Neon warns it limits per-customer point-in-time restore | Per company point-in-time restore, without touching anyone else |
-| **Compliance and residency** | Every company shares one region and one set of keys | Same as pool | Each project can sit in the region a contract requires, with its own credentials and deletion story |
+The dedicated tier the sales assistant had (a separate Neon project per enterprise company) is **out of scope for v1** (SPEC.md section 10). The router that would pick a database still exists and **fails closed**: `connectionStringFor` in `src/platform/db.ts` returns the shared database for the `shared` tier and throws `TenantRoutingError` for anything else, so a company registered on another tier is refused, never quietly sent to the shared database.
 
-What the sources say:
+## 2. How a request becomes a tenant
 
-- **Book lesson 19.7:** start every company in shared tables, and move one out only for a reason you can write down (a contract, its size, its own backup schedule).
-- **Neon's multitenancy guide:** recommends a project per tenant where possible, does not recommend schema per tenant for SaaS, and keeps a separate control-plane catalog of which tenant lives where. This is vendor guidance, and Neon sells projects, so we weigh it against the book.
-- **Industry practice (AWS SaaS Lens pool/bridge/silo, used by most B2B SaaS):** pool by default, silo as a paid or compliance tier. Bridge is the least common today.
+1. **The token says which company.** When a person connects Claude or ChatGPT, they pick a company (`src/platform/auth/company-choice.ts`), and Better Auth puts it in the access token as the `org_id` claim (`ORG_CLAIM` in `src/platform/auth/options.ts`). A token speaks for one company for its whole life. There is no switch-company tool, and no tool, resource or widget ever takes a company or user ID as input.
+2. **The token is verified** by `requireMcpAuth` in `src/index.ts`: signature, issuer, expiry, and audience = this server's `/mcp`.
+3. **Membership, role and tier are read fresh from D1 on every request** (`resolveTenant` and `currentTenant` in `src/platform/tenant.ts`): one query joins `member` with the `tenant` registry. A removed member or a demoted admin is refused on their next call, not when their token expires.
+4. **The registry fails closed.** A company with no `tenant` row is refused with 403 (`no_tenant_record`), never treated as shared. Companies are added to the registry on the shared tier when they are created (`registerTenant`).
+5. **The result is a `TenantContext`**: `orgId`, `userId`, `role` (`owner`, `admin` or `member`), `tier` and `requestId`. `createServer` in `src/index.ts` builds a fresh `McpServer` for each request, and every tool closes over this context.
 
-## 2. Decision
+Two guards decide what a call may do, checked independently: the OAuth **scope** the client was granted (`src/platform/scopes.ts`) and the person's **role** in this company. A member whose client holds `stockroom:admin` is still refused an admin tool.
 
-- **Shared tier (default): shared tables with forced row-level security**, as built in Step 06. Every small distributor Stockroom signs lands here.
-- **Enterprise tier: a separate Neon project per company**, reached through its own Hyperdrive config. This is for the large retailer that insists on its own database: physical isolation, its own compute (no noisy neighbours), its own backups and region.
-- **No schema-per-company tier.** It costs migration effort like a silo but isolates like a pool.
-- **The dedicated database runs the same migrations, including RLS.** Its connector role and policy are the same as the shared database's, so a bug in the router alone is not enough to leak: a dedicated database still filters by `app.tenant_id`.
+## 3. The database side
 
-Choices Muhammad made for this step (see DISCUSSION.md): a Neon branch `step-07` for the shared database, a separate Neon project for the enterprise company, and the tenant registry in D1.
+### The one door: `forTenant`
 
-### Where "which tier is this company" lives
+Every query reaches Postgres through `forTenant(tenant, "read" | "write", work)` in `src/platform/db.ts`. It:
 
-In **D1**, beside the companies and members (the auth control plane), in a `tenant` table: `org_id`, `tier` (`shared` or `dedicated`) and `hyperdrive_binding` (null for shared). The router has to know a company's tier *before* it knows which Postgres to open, so the registry can't live in one of those Postgres databases. Every new company gets a `shared` row when it is created. A company with no row is refused rather than treated as shared, so a missing row can't silently send an enterprise company to the shared database.
+- opens a connection through Hyperdrive (`env.HYPERDRIVE`), logged in as the connector role `stockroom_app`;
+- starts a transaction (`BEGIN READ ONLY` for reads, so Postgres refuses any write in it);
+- names the company for **this transaction only** with `SELECT set_config('app.tenant_id', $1, true)`, a bound parameter, never pasted text. Hyperdrive pools connections in transaction mode, so a setting that outlived the transaction could leak to the next company's request;
+- commits, or rolls everything back if anything throws.
 
-### Known costs of this design
+The one exception is `forStripeLookup`: a Stripe webhook knows only a Checkout session or customer ID, so it opens a read-only transaction that sets `app.stripe_session` or `app.stripe_customer` instead, and two narrow policies in `db/migrations/0002_platform.sql` let it read exactly that one billing row.
 
-- A Hyperdrive binding is static Worker configuration, so onboarding an enterprise company means `wrangler hyperdrive create`, a binding in `wrangler.jsonc`, a registry row and a deploy. That is acceptable for a handful of paid enterprise customers. Self-service silos would need a different design (for example, connection details in a secret store), which is out of scope.
-- Migrations now run across several databases. `npm run db:migrate:all` loops over every tenant database and stops at the first failure, so no database is left half a version ahead without anyone noticing.
+### The policy: `enable_company_rls`
 
-## 3. Where the server touches company data, and how each gets the tenant context
+`db/migrations/0001_roles_rls.sql` defines one helper that every company table calls right after `CREATE TABLE`, so the rule is written once:
 
-There is one **tenant context**, `{ orgId, userId, role, tier, requestId }`, resolved once per request in `/mcp` from the verified token plus a fresh D1 read of the membership and the registry. The company comes only from the token. The role and the membership come from the database on every request, so a removal or a demotion takes effect on the next call. Every handler gets this context, and none of them takes a company or user ID as input.
+- `ENABLE ROW LEVEL SECURITY` and `FORCE ROW LEVEL SECURITY` (FORCE applies it to the table's owner too);
+- one policy, `one_company`, `FOR ALL`, with both `USING (org_id = current_setting('app.tenant_id', true))` (which rows a query sees, updates or deletes) and the same `WITH CHECK` (which rows it may write);
+- `REVOKE TRUNCATE`, because TRUNCATE empties a table without looking at rows.
 
-| Touchpoint | Today (Step 06) | Step 07 |
-| --- | --- | --- |
-| Token, then caller | `resolveCaller` reads role from D1 `member` | `resolveTenant` reads membership, role **and** tier in one D1 query; no row means 403 |
-| Sales reads: `describe_schema`, `answer_business_question`, `compare_designs`, `list_orders`, `get_sales_summary` | `forTenant(orgId, "read")` on the shared Hyperdrive | `forTenant(ctx, "read")`: the router picks the shared or dedicated Hyperdrive from `ctx.tier`; tool code unchanged apart from passing `ctx` |
-| Sales write: `create_order` | `forTenant(orgId, "write")`, `created_by = userId` | Same, through the router |
-| `list_company_members` (D1) | `WHERE organizationId = caller.orgId`, admin only | Same, with `ctx` |
-| New `list_my_companies` (D1) | none | The user's memberships from D1; says to reconnect to switch |
-| New `get_company_settings` / `update_company_settings` | none | A `company_settings` table in Postgres under RLS (in whichever database the company lives in), cached in KV at `tenantKey(ctx, "settings")` = `org:<orgId>:settings`; cache deleted on update |
-| New `invite_member` / `remove_member` | none | Better Auth organization API, always for `ctx.orgId`; admin only |
-| Resources and prompts | none (removed in Step 05 with the notes) | none yet. Any future resource URI or prompt reads through the same `ctx` |
-| KV | none (the notes KV was removed in Step 05) | One `SETTINGS_CACHE` namespace; every key built only by `tenantKey(ctx, ...)` |
-| Logs | `database_call_failed` logs `tool, orgId`; client-metadata logs carry no company | One `logEvent(ctx, event, fields)` helper adds `orgId`, `userId`, `requestId` to every tool log line; never rows, SQL, parameters or tokens |
-| Later steps | none | `tenantObjectName(ctx)` for Durable Objects (Step 11); `TenantEnvelope { orgId, userId, requestId }` for queue messages, Workflow params, tasks and events (Steps 12 to 15), re-checked by the handler |
+It fails closed: with no company set, `current_setting(..., true)` is NULL, `org_id = NULL` is never true, and the query sees and writes nothing.
 
-## 4. Test results
+### The connector role
 
-`npm test` runs everything (106 tests on 2026-11-29, all passing, against two local test databases: the shared one and Indus Retail's dedicated one). The tenancy suite is `test/tenancy/`, 45 tests in 5 files. The Step 06 data matrix (`test/data-matrix.test.ts`) still runs on the shared database, now with `company_settings` as its eleventh table.
+`stockroom_app` is created in SQL with `NOBYPASSRLS`, `NOSUPERUSER`, `NOCREATEDB` and `NOCREATEROLE`, and gets table-by-table grants for only what the tools need. It has no `UPDATE` or `DELETE` on `stock_movements` or `audit_log`, may only update `count_needed` on `stock_levels`, and cannot change the schema. Migrations run as the owner, from the laptop (`db/migrate.ts`); the Worker never sees the owner's address.
 
-The suite uses two companies on different tiers, each with a unique marker (customer name, email, order number): **Alpha** on the shared tier and **Indus** on the dedicated tier. A stray copy of Alpha's rows is also planted inside Indus's database, to stand for a bad restore or a routing bug.
+**Hyperdrive caching is off** for every config: a cached answer is keyed on the SQL text and parameters, and the company is set earlier in the transaction, so a cache could hand one company another's result.
 
-| Attempt | File | Result |
-| --- | --- | --- |
-| Every tool (14 calls) as Alpha with Indus's customer, email and name as arguments, and the same the other way round | cross-tenant | Each sees its own marker, nothing of the other's |
-| Create an order for the other company's customer | cross-tenant | "Not found", word for word the same as for a customer nobody has |
-| Replay the other company's `list_orders` cursor | cross-tenant | Only my own orders |
-| Read the other company's settings, and poison its KV entry | cross-tenant | Each reads only `org:<own id>:settings` |
-| Guessed resource URIs (`note://<B id>`, an order URI, a KV key) and listing resources and prompts | cross-tenant | Empty lists; every read refused |
-| A tool with every `org_id = $1` stripped from its SQL, on both databases | cross-tenant | Row-level security alone keeps each to its own rows (Indus never sees the stray Alpha copy) |
-| A correctly signed token for a company the user doesn't belong to | cross-tenant, context | 403 |
-| A token with no company, or a company that isn't a string | cross-tenant | 403 |
-| Access after removal (Indus member removed with `remove_member`) | cross-tenant, company, context | 403 on the very next call |
-| A demoted admin calling an admin tool | context | Permission denied (403); can still read sales |
-| `org_id`, `orgId`, `company` slipped into tool arguments | context | Ignored: still only own data |
-| Any tool input field naming a company, user, tenant or account | context | None exists |
-| A company missing from the tenant registry | context | 403, never treated as shared |
-| A dedicated company with no binding, a shared one with one, a connection string as binding | context | Refused by the D1 CHECK (a test found the NULL hole) |
-| A dedicated company whose binding doesn't exist in the Worker | router | Tool error; nothing written to the shared database |
-| Each company's rows and writes land only in its own database | router, company | Yes, for orders and settings |
-| Member calling `update_company_settings`, `invite_member`, `remove_member` | company | Permission denied (403) |
-| Accepting another person's invitation; removing the only admin; removing someone from another company | company | Refused |
-| Tenant-scoped names (`tenantKey`, `tenantObjectName`, `TenantEnvelope`) | helpers | Company always first; a `:` in a part can't fake another prefix |
+### Keys that start with the company
 
-### Live test (2026-11-29, deployed version 4cd5cc76)
+Every primary key, unique key and foreign key starts with `org_id` (`db/migrations/0003_inventory.sql`): `products (org_id, product_id)`, `UNIQUE (org_id, sku)`, `purchase_orders (org_id, po_id)`, and so on. A foreign key from one of B's rows can therefore only point at another of B's rows. Composite keys also carry business rules: a PO line's key `(org_id, po_id, supplier_id)` makes its supplier the PO's supplier, and `(org_id, supplier_id, product_id)` means you can only order an item that supplier sells you.
 
-Two accounts, two companies: **Alpha Distributors** (shared tier, Neon branch `step-07`, us-east-2) and **Indus Retail** (dedicated tier, its own Neon project, us-east-1). Each was seeded with the demo sales plus one marker customer of its own.
+### Per-company PO numbers
 
-| Check | Claude | ChatGPT | Screenshot |
-| --- | --- | --- | --- |
-| Which company am I connected to? | Alpha | Indus Retail (admin) | `chatgpt-indus-company.png` |
-| Best customer this year | Alpha Wholesale Karachi (Alpha's marker) | Indus Flagship Store (Indus's marker) | `claude.png`, `chatgpt.png` |
-| The other company's order (SO-6001 / SO-5001) | Not found | Not found | `claude.png`, `chatgpt.png` |
-| Admin invites a second user | Link created | | `claude-invite.png` |
-| The invited user picks a company at connect | | Picker lists both companies | `company-picker.png` |
-| A member tries to change settings | | Refused: admin permission required | `chatgpt-member-refused.png` |
+PO numbers count per company (`PO-1`, `PO-2`, ...), handed out by the `next_po_number` trigger from the owner-only `po_counters` table. A shared sequence would tell one company how many orders the others place, and would make a guessed number meaningful. `PO-1` exists in every company, and each one sees only its own.
 
-The live test found one real bug the automated suite could not: the company picker looped on the deployed server (a race between Better Auth's automatic redirect and the continue call, visible only at real latency). Fixed in `web/pages/SelectCompany.tsx`; see NOTES.md and bootcamp feedback #4. Both clients' models also noticed that each marker order is unusually large (one order worth PKR 29.4 million), which is how the marker was planted, not a data error.
+## 4. The platform and the product
 
-## 5. Step 08: search by meaning under the same rules
+The code is a modular monolith (SPEC.md section 8):
 
-- **Where vectors live:** in the company's own sales database (shared or Indus's dedicated one), in `policy_documents`, `policy_passages` and `products.description_embedding`. No separate vector store, so no second place that holds every company's text.
-- **Same row, same key:** each passage carries `org_id` on the same row as its vector, and the company is part of its primary and foreign keys, so a passage can't point at another company's document.
-- **Same guards:** forced row-level security (USING and WITH CHECK on `app.tenant_id`), searches only through `forTenant`, `WHERE org_id = $1` in every query, the company only from the token. The search tools take only text.
-- **Vector index:** HNSW filters by company after walking the graph, so each search sets `hnsw.iterative_scan = strict_order` for its transaction.
-- **Proof (cross-tenant suite):** the same discount question gives Alpha its 10% rule and Indus its 5% rule; a copy of Alpha's policies planted inside Indus's database never reaches Indus; with every `org_id = $1` stripped from the SQL, row-level security alone still keeps each company's search to its own passages. The data matrix found the two new tables on its own.
+- `src/platform/` is everything any product needs: auth, the tenant context, `forTenant`, scopes, confirmations, the audit log, the write limit, telemetry, plans and billing. **It never imports product code.**
+- `src/inventory/` is Stockroom Inventory: its tools, rules, queries, widgets and the import consumer.
+- `src/index.ts` is the composition root, the only file that imports both. It passes the product's `ADMIN_TOOLS` list to the platform's scope and audit guards.
 
-## Step 19: the dashboard
+`test/boundary.test.ts` enforces it: "no file under src/platform/ imports from outside src/platform/", and "the checker itself catches a platform file that imports product code". So every tenancy rule lives once, in the platform, and a product tool can't step around it.
 
-- `show_sales_dashboard` takes no company or user: its panels name data **sources** from a fixed list, and the server fills them inside one `forTenant` read transaction for the verified caller (row-level security on top; Indus's panels come from Indus's own database through the router).
-- `my_draft` reads the caller's own Durable Object (`org:<orgId>:user:<userId>`), `my_import` the caller's own imports, `latest_report` follows `get_report_status`'s viewer rules.
-- The drill-down (`get_dashboard_panel`, app-only) filters by an email or SKU the screen sends; the query still runs under the caller's company, so another company's email returns no rows. Tested in `test/dashboard.test.ts` (shared and dedicated tier, stranger company).
+## 5. Names that carry the company
 
-## Step 20: plans, usage and billing per company
+Anything named outside the database starts with the company, built only by the helpers in `src/platform/tenant.ts` from the verified context, each part URI-encoded so a part containing `:` can't fake a deeper key:
 
-| Touchpoint | How it stays per company |
-| --- | --- |
-| Plan (`billing_accounts`) | One row per company in the **shared** Neon database for every tier (control data, like the tenant registry), under the usual `one_company` policy |
-| Checkout sessions (`billing_checkouts`) | Created only for a company the signed-in person is an admin of (checked in D1 on the call); stored before the browser goes to Stripe |
-| Stripe webhook | Finds the company only from our stored session ID (plus the matching `client_reference_id`) or the Stripe customer we linked, through two SELECT-only policies keyed by `app.stripe_session` / `app.stripe_customer`; never from metadata; then writes as that company |
-| Usage meter | `CompanyUsage` Durable Object named `org:<orgId>` from the verified token; one company's units never count against another's (`test/billing-attacks.test.ts`) |
-| Background work | The import consumer and the report Workflow re-check the company's plan (within its allowance now?) before writing, next to the membership and role re-check |
+- `tenantKey(ctx, ...)` gives `org:<orgId>:...`;
+- `tenantObjectName(ctx)` gives `org:<orgId>:user:<userId>`. In v1 it is used as the key of the per-person write limit (`writeLimitKey`, `src/platform/rate-limit.ts`); there are no Durable Objects;
+- `logEvent` puts `orgId`, `userId` and `requestId` on every log line.
+
+## 6. Background work: the import queue
+
+CSV imports run on Cloudflare Queues (SPEC.md 7.1). `startImport` (`src/inventory/imports/start.ts`) puts the **tenant envelope** (`orgId`, `userId`, `requestId`, from `toEnvelope`) in every message. Nothing in the envelope is trusted later:
+
+- before each batch, the consumer (`consumeImportBatch`, `src/inventory/imports/consumer.ts`) re-reads the importer's membership and role in D1 with `currentTenant`. Removed, or no longer an admin? The batch's rows are recorded as refused with the reason, and nothing else is written;
+- the batch is written in one `forTenant` transaction for that company, so row-level security applies to the consumer exactly as to a tool;
+- the plan is re-checked with the billing row locked before a price-list batch creates products;
+- the dead-letter consumer only needs to know where the company lives (`tenantRoute`), so it can mark rows failed even if the importer is gone.
+
+There are no Workflows, Tasks, Events or scheduled jobs in v1 (SPEC.md section 10).
+
+## 7. The proof
+
+| What | Test |
+|---|---|
+| Every table with an `org_id` has forced RLS and exactly the one-company policy; the connector's grants, column grants and roles are pinned; with no company set every table is empty | `test/inventory/data-matrix.test.ts` |
+| B can't read A's rows even by A's exact IDs, can't write rows naming A, can't update or delete A's rows, and its keys can't point at A's | `test/inventory/cross-tenant.test.ts` |
+| Every tool, called from both sides; the other company's SKU and supplier are "not found" in the same words as ones nobody has; B's printable PO is a 404 for A's people; a token with a wrong, missing or non-string company claim is refused | `test/tenancy/cross-tenant.test.ts` |
+| The company comes only from the token; removal and demotion take effect on the next call; the registry fails closed | `test/tenancy/context.test.ts` |
+| Tenant-scoped names, the envelope's shape, the router refuses any tier but shared | `test/tenancy/helpers.test.ts` |
+| Settings, invitations and removals stay inside one company | `test/tenancy/company.test.ts` |
+| An import stops when its importer is removed or demoted | `test/inventory/imports.test.ts` |
+| The platform never imports the product | `test/boundary.test.ts` |
