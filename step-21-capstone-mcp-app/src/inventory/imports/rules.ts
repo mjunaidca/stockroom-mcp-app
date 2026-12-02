@@ -94,7 +94,7 @@ export type HeaderCheck = { ok: true; index: Record<string, number>; ignored: st
 export function checkHeader(kind: ImportKind, header: string[]): HeaderCheck {
   const needed = COLUMNS[kind];
   const repeated = header.filter((h, i) => h !== "" && header.indexOf(h) !== i);
-  if (repeated.length) return { ok: false, reason: `The column ${repeated[0]} appears twice in the header.` };
+  if (repeated.length) return { ok: false, reason: `The column ${JSON.stringify(repeated[0])} appears twice in the header.` };
   const missing = needed.filter((c) => !header.includes(c));
   if (missing.length) {
     return { ok: false, reason: `A ${kind.replace("_", " ")} file needs the columns ${needed.join(", ")}; missing: ${missing.join(", ")}. The first line must be the header.` };

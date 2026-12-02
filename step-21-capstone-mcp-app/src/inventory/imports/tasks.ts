@@ -46,7 +46,10 @@ export function taskFor(s: ImportStatus) {
     case "stopped":
       return s.stoppedReason?.startsWith("Cancelled")
         ? { ...base, status: "cancelled" as TaskStatus, statusMessage: s.stoppedReason }
-        : { ...base, status: "completed" as TaskStatus, statusMessage: s.stoppedReason ?? "Stopped.", result: { ...statusResult(s), isError: true } };
+        : // Stopped for another reason (the importer was removed or demoted,
+          // or a batch kept failing): the task FAILED, so a client that only
+          // reads the status doesn't take it for a success (Codex round 2).
+          { ...base, status: "failed" as TaskStatus, statusMessage: s.stoppedReason ?? "Stopped.", error: { code: ProtocolErrorCode.InternalError, message: `The import stopped: ${s.stoppedReason ?? "unknown reason"} Call check_import for the rows.` } };
     case "stalled":
       return { ...base, status: "failed" as TaskStatus, statusMessage: "Nothing was written for 15 minutes.", error: { code: ProtocolErrorCode.InternalError, message: "The import stalled: run the same file again (rows already imported are skipped)." } };
   }

@@ -7,7 +7,10 @@
 //
 // It does NOT prove a signed-in tool call works: the full suite (cross-tenant
 // included) runs on this same commit before any deploy, and the manual pass
-// (CROSS-CLIENT-TEST-PLAN.md) covers the live tools.
+// (evals/manual-pass.md) covers the live tools.
+//
+// With EXPECT_BUILD set (CI sets the commit), it also checks /version: the
+// server answering is the commit that was just deployed, not an older one.
 const base = process.argv[2]?.replace(/\/$/, "");
 if (!base) throw new Error("usage: node scripts/smoke.ts <https://server>");
 
@@ -30,6 +33,14 @@ const checks: [string, () => Promise<boolean>][] = [
     "a web page from another site is refused (403, Origin check)",
     async () => (await fetch(`${base}/mcp`, { method: "POST", headers: { origin: "https://evil.example", "content-type": "application/json" }, body: "{}" })).status === 403,
   ],
+  ...(process.env.EXPECT_BUILD
+    ? [
+        [
+          `the live version is the commit just deployed (${process.env.EXPECT_BUILD})`,
+          async () => ((await (await fetch(`${base}/version`)).json()) as { build?: string }).build === process.env.EXPECT_BUILD,
+        ] as [string, () => Promise<boolean>],
+      ]
+    : []),
   [
     "the sign-in page loads",
     async () => {

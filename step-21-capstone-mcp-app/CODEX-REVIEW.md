@@ -124,3 +124,62 @@ Codex found no cross-tenant SQL or row-level-security leak.
 No concrete cross-tenant SQL/RLS leak was found in the reviewed registered inventory paths; the dominant risks are inconsistent writes, non-atomic authorization/limit decisions, and unregistered capstone features.
 
 Files read: 92 unique, 0 referenced from memory. No files were modified.
+
+---
+
+# Round 2 (after the extensions)
+
+Codex CLI (`gpt-5.6-sol`, read-only), 2026-12-02, over commit `80ff57c`, asked to focus on what was added since round 1 and not to repeat round 1. Seven findings, **no cross-tenant leak**. Every one held up; all seven are fixed, each with a test unless noted.
+
+| # | Finding | Severity | What changed | Proof |
+| --- | --- | --- | --- | --- |
+| 1 | `tasks/get`, `tasks/cancel`, `tasks/update` needed only read/write scope, while the import tools need admin | High | All three need `stockroom:admin` (`src/platform/scopes.ts`) | `test/scopes.test.ts`: "the Tasks methods need stockroom:admin" (a read+write token gets 403 on each) |
+| 2 | A confirmed adjustment ran even if the shelf moved between the question and the yes | High | The confirmation is bound to the on-hand the question showed (`books`), so a moved shelf makes the code not match; inside the write, a shelf that moved since this call read it is refused too (`src/inventory/stock/tools.ts`) | `extensions.test.ts`: "an admin's confirmed count is refused when the shelf moved" |
+| 3 | An import stopped by a demotion, removal or dead batch was a "completed" task | Medium | Now `failed`, with the reason (`src/inventory/imports/tasks.ts`) | "an import stopped because its importer was demoted is a FAILED task" |
+| 4 | Stall detection counted from the start and missed an import whose later batches vanished | Medium | Counted from the last row written; any unfinished import idle 15 minutes is stalled (`status.ts`) | "an import whose later batches vanished is reported stalled" |
+| 5 | The import's first reply put CSV problem text and header names in plain text | Medium | Fenced; a repeated header name is quoted too (`imports/tools.ts`, `imports/rules.ts`) | "the import's first reply fences the refused rows and ignored columns" |
+| 6 | `stock_history` printed slip numbers and till references as prose | Medium | Quoted as data (`stock/history.ts`) | "stock_history quotes the delivery slip" |
+| 7 | If Neon failed to commit after the D1 invitation was written, the tool said "nothing changed" but the invitation lived | Medium | The invitation is cancelled again in the error path (compensation, `tools/company.ts`) | Not unit-tested: a failed Neon commit can't be forced from the test runtime; the change is 3 lines in the `catch` |
+
+Also fixed while here (my own find, a known limit in SECURITY.md): **an expired invitation no longer holds a seat**. Test: "an expired invitation no longer holds a seat".
+
+## Codex's round 2 report
+
+## Findings
+
+1. **High — Tasks bypass the import tools’ admin OAuth scope**  
+   `src/platform/scopes.ts:43-47`  
+   `import_inventory_file` and `check_import` require `stockroom:admin`, but `tasks/get` requires only `stockroom:read`, while `tasks/cancel` and `tasks/update` require only `stockroom:write`. An admin using a client that was never granted the admin scope can inspect or cancel imports through task methods.  
+   **Fix:** Require `stockroom:admin` for all import task methods. Update the scope tests to prove read/write-only tokens are rejected.
+
+2. **High — confirmed stock adjustments can execute with materially different facts**  
+   `src/inventory/stock/tools.ts:152-175`  
+   `confirmedByAdmin` records only that the initial decision required confirmation. After confirmation, stock, cost, or limits may change substantially; the transaction allows the operation whenever it still requires admin authority. Example: an admin confirms a count changing 100 to 90, but concurrent sales reduce stock to 20; the code then records a +70 adjustment without asking again. The returned before/change values are also stale.  
+   **Fix:** Bind the initially confirmed stock version/on-hand, cost, limits, and calculated change into confirmation state. After locking, refuse and reconfirm if any security-relevant fact changed. Return values calculated from the locked facts.
+
+3. **Medium — stopped imports are reported as successfully completed tasks**  
+   `src/inventory/imports/tasks.ts:46-51`  
+   Demotion, removal, or a dead-letter batch sets `stopped_reason`, but `taskFor` maps every non-cancellation stop to `status: "completed"` with an embedded `isError`. Task clients can treat the task as successful without inspecting the nested result.  
+   **Fix:** Map non-cancellation stops to `failed`, with an appropriate protocol error and status message.
+
+4. **Medium — stalled detection misses partially completed imports**  
+   `src/inventory/imports/status.ts:25-46`  
+   Stalling is based on time since `started_at`, not time since the last row was recorded, and requires `done === counts.failed`. If one batch succeeds and subsequent queue messages disappear, the import remains `in_progress` forever.  
+   **Fix:** Calculate inactivity from `max(import_rows.recorded_at, imports.started_at)` and classify any unfinished import with no progress for the threshold as stalled.
+
+5. **Medium — the round-one CSV fencing fix is incomplete**  
+   `src/inventory/imports/tools.ts:43-47`  
+   `startedText` emits `firstProblems` and ignored CSV column names directly into model-visible text. A rejected formula cell or crafted header can still place CSV-controlled instructions in the immediate import response, even though later `check_import` results are fenced.  
+   **Fix:** Put all CSV-derived problem excerpts and header names inside `fence`/`quoteValue`; keep the ordinary summary fixed.
+
+6. **Medium — stock-history source references remain an injection path**  
+   `src/inventory/stock/history.ts:74-87`  
+   Delivery slip numbers and sales-import references are user/CSV-controlled and are interpolated directly into movement lines. Only adjustment reasons are fenced. A malicious reference therefore reaches the model as ordinary prose.  
+   **Fix:** Fence or quote `source`, `by`, and other externally supplied movement metadata as untrusted data.
+
+7. **Medium — invitation creation is not atomic despite the test’s claim**  
+   `src/inventory/tools/company.ts:153-161`, `test/inventory/extensions.test.ts:178-182`  
+   The Neon lock serializes concurrent calls, but it cannot roll back Better Auth’s D1 invitation write. If `inviteMember` succeeds and the Neon transaction subsequently fails to commit, the tool reports that nothing changed while a live invitation exists. The concurrency test covers only the successful serialization path.  
+   **Fix:** Use an authoritative Neon seat reservation with compensation/reconciliation for D1 failures, or serialize and own the operation in a company-scoped Durable Object. Add a test that injects failure after the D1 write.
+
+No concrete cross-tenant leak was found. The tenant-bound skill source, task lookup, RLS queries, and private/no-cache skill listing prevent company A’s data from being retrieved by company B in the reviewed paths.

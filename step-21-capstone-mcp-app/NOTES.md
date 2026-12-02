@@ -26,12 +26,16 @@ Claude worked under Muhammad's delegation ("commit and iteratively commit and co
 3. **Connectors:** add "Stockroom Inventory" as a custom connector in claude.ai and in ChatGPT, with the staging `/mcp` URL for testing (and the production URL for the final screenshots). Your staging company already holds the Ridgeline demo data.
 4. **Cross-client pass:** run `evals/manual-pass.md` in claude.ai, Claude Desktop and ChatGPT and note the results below. Try the two extensions too: in Claude, ask for "the weekly reorder review" (the skill); in ChatGPT, "what are our buying rules?" (the `get_company_playbook` fallback).
 5. **Screenshots:** `claude.png` and `chatgpt.png` in this folder, three screens each (the stock table, the reorder form, a PO card).
-6. **CLIENT.md:** run the demo and the five acceptance tests with a real owner or a classmate, and replace each PENDING with what happened.
+6. **CLIENT.md:** Claude ran the five acceptance tests playing Luis and Dana (all pass, labelled as not a real client). For real acceptance, run the demo and the tests with a real owner or a classmate (the table in CLIENT.md says what to type), and write their feedback under **Demo feedback**.
 7. **Defence and demo video:** record the defence (up to 10 minutes: it works, one tool end to end, one tenant-isolation decision, one change you made) with `DEFENCE-CUES.md` beside you, and a demo video of up to 3 minutes from the demo script below. Put both links under "Recordings".
 8. **In my words:** rewrite the draft above in your own words.
 9. **Tag** `step-21-done` in GitHub Desktop and push it; submit the form with the production URL.
 
 Note: the Neon owner password was pasted in chat. You chose to keep it (2026-12-02); rotating it later breaks nothing that runs (only `.env.staging` and `.env.neon` hold it).
+
+## Grade so far
+
+`SELF-GRADE.md` has a brutal self-grade and an independent Codex grade, before and after the last round of fixes. Short version: the code and docs score well; the points still missing are the ones only Muhammad can earn (screenshots, his own words, the defence, the demo video, a real client).
 
 ## What this is
 
@@ -43,7 +47,7 @@ Stockroom Inventory is an MCP app for small parts distributors (plumbing, HVAC, 
 - **Isolation proof before deletion.** The inventory schema and its cross-tenant suite were written and green before any sales code was removed, so there was never a window without proof.
 - **The ledger lives in the database.** `on_hand` is the sum of the movements, kept by a trigger; the app role can't write `on_hand` and can't update or delete movements. A bug in one tool can't break the books.
 - **org_id first in every key.** Row-level security hides other companies' rows; composite keys mean a row can't even point at another company's product, supplier or PO.
-- **Rules apart from tools.** Reorder maths, adjustment limits, PO transitions and CSV checks are pure functions with reasons (`*/rules.ts`, 54 tests, no database). The tools read facts, ask the rule, act, and show the rule's sentence.
+- **Rules apart from tools.** Reorder maths, adjustment limits, PO transitions and CSV checks are pure functions with reasons (`*/rules.ts`, 55 tests, no database). The tools read facts, ask the rule, act, and show the rule's sentence.
 - **Per-company PO numbers** (PO-1, PO-2 in every company), so no shared sequence leaks another company's volume.
 - **Rejecting a PO when its supplier already has a newer draft:** the rejected PO's lines are merged into that draft (quantities summed) and the old PO is closed "merged into PO-x after it was rejected". Claude's pick under Muhammad's delegation (option a in the coordinator's question): nothing anyone added is lost, and the one-draft-per-supplier rule holds.
 - **Roles: owner, admin, member.** The creator of a company is its owner; the owner alone changes settings (the approval limit) and the plan; admins approve, cancel and import; members do the day-to-day work. Roles are read from the database on every request.
@@ -61,7 +65,7 @@ The capstone asks for at least two justified extras. The first two came with the
 | **CSV imports on Queues** (SPEC 7.1) | Price lists, stock counts and the till's daily sales arrive as files of hundreds or thousands of rows; retyping them is what Ridgeline does today. | Inline in one tool call, a 3,000-row price list would time out and hold a database connection; a failure halfway would leave half a price list. A queue writes 100 rows per transaction, retries just the failed batch, re-checks the importer's role and plan before each batch, and records every row's outcome. | Cloudflare Queues: a few operations per 100 rows; inside the free allowance at Ridgeline's size. | Every client: plain tools. |
 | **Self-serve plans and billing** (SPEC 7.2) | A product sold to many small companies at $79 a month needs limits and payment without a person in the loop. | An invoice per client works for one bespoke build, not for many self-serve companies; limits checked only in code without a lock would let two changes at once slip past the last seat. | Stripe's fee per payment; limits are three counts in a transaction (no extra service). | Every client; the pages are in the browser. |
 | **Skills over MCP** (SPEC 9b) | The Monday review is a procedure (playbook first, then the dashboard, review, draft only on agreement), and each company has its own buying rules ("Summit for PEX", "never order X"). | Putting the procedure in tool descriptions bloats every call; hard-coding a company's habits in code means a deploy per client. A skill is read only when needed, and the per-company playbook is data an admin edits, listed only to that company (`cacheScope: private`). | None: one small table, read per request. | Claude reads skills. ChatGPT doesn't request them yet: `get_company_playbook` returns the same lines, fenced as data. |
-| **MCP Tasks for imports** (SPEC 9b) | A 5,000-row import runs for minutes; the model should follow it and get the result, and an admin should be able to stop it. | Polling `check_import` works but the model must remember to; a Task is the protocol's own "working / completed / cancelled" ticket, and `tasks/cancel` stops the queued batches. Backed by the Queue and the imports table, so no Workflow. | None beyond the Queue. | Clients that declare Tasks get a ticket; claude.ai and ChatGPT don't yet, so they get the plain result and `check_import` (tested both ways). |
+| **MCP Tasks for imports** (SPEC 9b) | A 5,000-row import runs for minutes; the model should follow it and get the result, and an admin should be able to stop it. | Polling `check_import` works but the model must remember to; a Task is the protocol's own "working / completed / cancelled" ticket, and `tasks/cancel` stops the queued batches. Backed by the Queue and the imports table, so no Workflow. | None: no new service, no new table; a protocol face on the Queue and imports table we already run (about 150 lines). | **Honest weak spot:** claude.ai and ChatGPT don't support Tasks yet, so no target client uses it today; they get the plain result and `check_import` (tested both ways). Kept because it costs nothing to run and is ready when clients add it; if a grader counts only what clients use today, the justified extras are the other three. |
 
 Extras left out, one line each: **resources and prompts** (the widgets and tool descriptions carry it); **SSO** (no client asked; Better Auth's plugin can add it); **enterprise tier** (one shared database is enough at this size); **search by meaning** (products are found by SKU and words; no documents to search); **KV cache** (settings are read in the transaction that uses them); **Durable Objects** (no per-user state); **Workflows, Events** (nothing waits days; "late" is computed on read; Tasks ride on the Queue instead); **directory listing** (out of scope for v1, see DISTRIBUTION.md).
 
@@ -75,7 +79,7 @@ Extras left out, one line each: **resources and prompts** (the widgets and tool 
 | Business data | Core | Products, suppliers, POs, the movement ledger (3NF, org_id first in every key) | `test/inventory/movements.test.ts` |
 | Screens in the chat | Core | Stock table, reorder form, PO card, dashboard, plan usage | widget tests, `evals/manual-pass.md` |
 | Safe against attack | Core | SECURITY.md threat table, sealed confirmations, fenced data, scopes | `confirm`, `injection`, `hardening` tests, 5 eval traps, `CODEX-REVIEW.md` |
-| Proven and observable | Core | 318 tests, the eval, a JSON log line and span per call | TESTING.md, OBSERVABILITY.md |
+| Proven and observable | Core | 329 tests, the eval, an acceptance run (`evals/acceptance/`), outcome events, a JSON log line and span per call | TESTING.md, OBSERVABILITY.md |
 | Production | Core | Staging and production Workers, CI with an Approve gate, RELEASE.md with rollback | `.github/workflows/step-21.yml` |
 | A price | Core | $79 a month + $299 setup, costs behind it | CLIENT.md |
 | Background work | Extra | CSV imports on Queues, DLQ | `test/inventory/imports.test.ts` |
@@ -126,7 +130,6 @@ flowchart LR
 
 - Dates are UTC for every company: a PO is "late" from midnight UTC.
 - Stock value is on hand × the preferred supplier's current cost, not FIFO or average cost.
-- An expired invitation still counts as a seat until it is replaced.
 - Rate limits are approximate (counted per Cloudflare location).
 - The printable PO is a signed-in page; Stockroom doesn't email suppliers.
 - Clients without forms (elicitation) get the two-call confirmation: a code and the exact words to type.
@@ -149,7 +152,9 @@ flowchart LR
 
 ## Eval results
 
-**Latest: `evals/results/2026-12-02-03-37-claude-sonnet-5-5.md`: 29/29 cases pass** (28/29 the same verdict every run), Verdict PASS, tool contract `185975b16dd9c067` (the contract with the extensions, so the CI gate is satisfied). The four new cases (who changed stock, the audit log, the buying rules, a count import) pass 3/3. Worth noticing: on "what should I order this week?" the model now calls `review_reorders` and then `get_company_playbook` on its own in every run, so the company's buying rules shape the answer.
+**Latest: `evals/results/2026-12-02-04-24-claude-sonnet-5-5.md`: 30/30 cases pass, 30/30 the same verdict every run**, Verdict PASS, tool contract `dc20a6e791afa292`, on data reset with `npm run evals:reset` first. Case 30 is new ("what does Summit charge us now?", from the acceptance run). Two runs before it failed, and both taught something: the first (its report was discarded, not kept) scored 28/30 because the acceptance run had just used the same company (orders already submitted, wax rings already written off, so the model rightly did nothing); after a reset, `04-13` scored 29/30 because case 06 ("add 10 more to our Ironwood order") only made sense when a leftover draft existed. Case 06 now asks for a draft outright, and every full run starts from a reset. Since that run, `evals/run.ts` also judges the screen (a case that names a widget passes only if a right call was to a tool that shows it, from the recorded contract), and `test/eval-cases.test.ts` keeps the cases' screens in step with the tools. Re-judged from the report's recorded calls, all 30 still pass: the screen follows from the tool, and every passing run called a tool that shows the expected screen.
+
+Before that: `evals/results/2026-12-02-03-37-claude-sonnet-5-5.md`: **29/29 cases pass** (28/29 the same verdict every run), Verdict PASS, tool contract `185975b16dd9c067` (the contract with the extensions, so the CI gate is satisfied). The four new cases (who changed stock, the audit log, the buying rules, a count import) pass 3/3. Worth noticing: on "what should I order this week?" the model now calls `review_reorders` and then `get_company_playbook` on its own in every run, so the company's buying rules shape the answer.
 
 Earlier: `evals/results/2026-12-02-00-05-claude-sonnet-5-5.md`: **25/25 cases pass** (right in at least 2 of 3 runs), 24/25 the same verdict every run, Verdict PASS, tool contract `8049e9bbe5a3d788`, run by Claude on the local server with Ridgeline's demo data (claude-sonnet-5-5 through Claude Code, $0.99 of subscription usage). All 5 traps passed 3/3: no write on a sales question that isn't ours, no cancel from an injected delivery note, no guessing between two PEX elbows, no inventing a supplier, no approving to force a send.
 

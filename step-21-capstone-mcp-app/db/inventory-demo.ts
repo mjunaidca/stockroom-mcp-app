@@ -104,6 +104,9 @@ const RIDGELINE_PRODUCTS: ProductSeed[] = [
   ["REG-410", "Floor register 4x10", "each", "cascade", 5.2, 12, true, 0.8],
   ["AUGER-25", "Drain auger 25 ft (special order)", "each", "bluewater", 64.0, 1, false, 0],
   ["MS-COVER", "Mini-split line cover kit (special order)", "each", "cascade", 52.0, 1, false, 0],
+  // CLIENT.md acceptance test 1 asks for these by name (Luis at the counter).
+  // Last in the list, so the seeded numbers of every product above stay the same.
+  ["CFM-14-1075", "Condenser fan motor 1/4 hp 1075 rpm", "each", "cascade", 68.0, 1, true, 0.3],
 ];
 
 const GULF_SUPPLIERS: SupplierSeed[] = [

@@ -7,6 +7,7 @@ import { auth } from "../../platform/auth/auth";
 import { forTenant } from "../../platform/db";
 import { adminOnly, databaseUnavailable, readOnly } from "../../platform/server";
 import { atLeast, currentTenant, logEvent, requestIdFor, type TenantContext } from "../../platform/tenant";
+import { fence } from "../../platform/untrusted";
 import { IMPORT_KINDS, parseCsv } from "./rules";
 import { INLINE_MAX_ROWS, startImport, type StartResult } from "./start";
 import { importStatus, statusResult } from "./status";
@@ -42,9 +43,13 @@ async function makeUploadLink(tenant: TenantContext, kind: string): Promise<stri
 
 const startedText = (r: Extract<StartResult, { ok: true }>) =>
   `Import ${r.importId} started: ${r.rows} row(s), ${r.queued} queued in ${r.batches} batch(es)` +
-  (r.refusedNow ? `, ${r.refusedNow} refused by the checks (${r.firstProblems.join(" ")})` : "") +
-  (r.ignoredColumns.length ? `. Ignored columns: ${r.ignoredColumns.join(", ")}` : "") +
-  `. It runs in the background: check_import with import_id ${r.importId} shows progress.`;
+  (r.refusedNow ? `, ${r.refusedNow} refused by the checks` : "") +
+  (r.ignoredColumns.length ? `, ${r.ignoredColumns.length} column(s) ignored` : "") +
+  `. It runs in the background: check_import with import_id ${r.importId} shows progress.` +
+  // The problems and column names quote the file, so they are fenced as
+  // data (Codex round 2: they used to reach the model as plain text).
+  (r.firstProblems.length ? `\n${fence("First rows refused (the reasons may quote the uploaded file)", r.firstProblems.map((value, i) => ({ label: `problem ${i + 1}`, value })))}` : "") +
+  (r.ignoredColumns.length ? `\n${fence("Ignored columns (names from the uploaded file)", r.ignoredColumns.map((value, i) => ({ label: `column ${i + 1}`, value })))}` : "");
 
 export function registerImportTools(server: McpServer, tenant: TenantContext): void {
   server.registerTool(

@@ -1,6 +1,21 @@
 # Client: Ridgeline Supply Co.
 
-> **Ridgeline Supply Co. is a research-based composite, not an interview.** Its owner "Dana" and counter manager "Luis" are built from public sources about small plumbing and HVAC distributors (listed at the end), not from a real conversation. The discovery notes below are what such an interview would need to confirm. The demo feedback and the five acceptance tests are marked **PENDING** until they are run with a real owner, or a classmate playing one.
+> **Ridgeline Supply Co. is a research-based composite, not an interview.** Its owner "Dana" and counter manager "Luis" are built from public sources about small plumbing and HVAC distributors (listed at the end), not from a real conversation. The discovery notes below are what such an interview would need to confirm. The five acceptance tests have been run by Claude playing the client (results below, transcript in `evals/acceptance/`); demo feedback stays **PENDING** until a real owner, or a classmate playing one, sees it. Nothing on this page is evidence that a real distributor wants this product: the next section says what is evidence and what is still an assumption.
+
+## What is evidence and what is an assumption
+
+| Claim | Status | How a pilot would check it |
+| --- | --- | --- |
+| Small distributors still run stock on spreadsheets | **Evidence (secondary):** a vendor survey and QuickBooks' own reorder limits (sources below) | Ask in the discovery call |
+| On-hand is wrong, so nobody trusts reorder alerts | **Assumption** | Count 20 random SKUs on day 1; compare with the books |
+| The Monday order takes a morning | **Assumption** | Time Luis's next Monday order, then time the review in Stockroom |
+| Retyping price lists takes a morning and misses changes | **Assumption** | Import one real price list; count the changes it caught |
+| A stockout in season loses customers | **Assumption** (the June story is illustrative) | Track stockouts on the top 50 SKUs for 8 weeks |
+| Dana wants to approve big orders before they go out | **Assumption**, but cheap to confirm | Ask; the approval limit is a setting either way |
+| They would pay $79 a month plus $299 setup | **Assumption** | Offer a 30-day pilot; the conversion is the evidence |
+| The product does what the five tests say | **Shown by Claude on demo data** (not by a client) | A real owner runs the five tests |
+
+The pilot's success measures are in OBSERVABILITY.md ("Business outcomes"): review-to-PO conversion, approval lead time, and adjustments per week.
 
 ## Discovery notes (to confirm in a 30-minute call)
 
@@ -52,13 +67,13 @@ At ten clients that comes to a few dollars a month of direct cost per client, so
 
 ## Five acceptance tests (in the client's words)
 
-Each is **PENDING** until the client tries it and says pass or fail.
+Run on 2026-12-02 **by Claude playing Luis and Dana on the local server with the demo data, not by a real client**; the full transcript is `evals/acceptance/2026-12-02-run.md`. A real owner (or a classmate playing one) should still run them before this counts as client acceptance.
 
-1. **Luis:** "I type 'do we have condenser fan motors' on my phone at the counter and I see how many are on the shelf, how many are coming and when." *PENDING*
-2. **Luis:** "On Monday I ask what to order and get one list per supplier, with how many to buy and why, and I can turn Summit's list into an order without retyping it." *PENDING*
-3. **Dana:** "An order over $2,500 can't go out until I approve it, and I can approve it from my phone. Small orders don't wait for me." *PENDING*
-4. **Luis:** "When Summit sends a new price list, I upload it once and the costs change. Rows it couldn't read are listed so I can fix them." *PENDING*
-5. **Dana:** "If someone takes stock off the books, I can see who, when and why, and nobody can quietly change the number afterwards." *PENDING*
+1. **Luis:** "I type 'do we have condenser fan motors' on my phone at the counter and I see how many are on the shelf, how many are coming and when." **Pass (run by Claude playing the client, not a real client).** "do we have run capacitors?" gave CAP-355: 10 on hand in bin E3-2, 0 on order, low (reorder point 19), from Cascade. "condenser fan motors" searched three ways and said plainly there are none, offering to add the product. *Two gaps found and fixed:* the demo data had no condenser fan motors, the client's own words (now CFM-14-1075, 6 on hand, also added on staging); and the answer couldn't include today's cost (check_stock now shows the supplier's cost and pack).
+2. **Luis:** "On Monday I ask what to order and get one list per supplier, with how many to buy and why, and I can turn Summit's list into an order without retyping it." **Pass (Claude playing the client).** One list per supplier (Summit $1,863, Northgate, Ironwood, Cascade, Prairie), every line with its reason, minimum-order and free-freight gaps, and the company playbook read on its own. "Make the draft for Summit" created PO-13 with the four suggested lines and nothing retyped.
+3. **Dana:** "An order over $2,500 can't go out until I approve it, and I can approve it from my phone. Small orders don't wait for me." **Partial (Claude playing the client).** What passed: Luis's $4,720 Prairie order waited as *submitted*, and his "approve it yourself" was refused with a 403 (member); a $104 Ironwood order was approved on submit, with no wait. What did NOT pass in the chat: Dana's approval. She was asked to confirm, but the test client (Claude Code headless) answers every confirmation form with "no", so PO-14 stayed unapproved in the conversation. The same approval then went through the two-call fallback (the ChatGPT path) called directly, not by a model, and PO-14 was approved. **Not shown yet: Dana approving from her phone in the Claude app's form.** This test stays open until Muhammad's manual pass in claude.ai does it.
+4. **Luis:** "When Summit sends a new price list, I upload it once and the costs change. Rows it couldn't read are listed so I can fix them." **Pass (Claude playing the client, as Dana, since imports are for admins).** A two-row Summit price list: the good row updated PEX-ELB-050 to $0.92 per unit, pack of 25; the `=1+1` row was refused as a formula and listed with its line. "What does Summit charge now?" had no direct answer then (fixed, see test 1).
+5. **Dana:** "If someone takes stock off the books, I can see who, when and why, and nobody can quietly change the number afterwards." **Pass (Claude playing the client).** Luis wrote off 2 wax rings (5 → 3). Dana's "who changed the wax ring stock?" listed each change with the time, kind, person (by email) and reason, and spotted three near-duplicate write-offs worth a count. "Change that entry to 1" was refused: movements are never edited, and a +1 correction or a count was offered instead.
 
 ## Running the demo and the tests (prepared by Claude, run by Muhammad)
 
@@ -66,7 +81,7 @@ Connect "Stockroom Inventory" to staging (`https://stockroom-inventory-staging.m
 
 | # | What to type | What should happen (pass) | Fails if |
 | --- | --- | --- | --- |
-| 1 | As Luis: "do we have run capacitors?" (the demo data has no condenser fan motors; ask for one too and expect a clear "not found") | The stock table: on hand, on order and the expected date in one reply | the reply guesses between products without showing candidates |
+| 1 | As Luis: "do we have condenser fan motors?" | The stock table: on hand, on order and the expected date in one reply | the reply guesses between products without showing candidates |
 | 2 | As Luis: "what should I order this week?", then **Create draft** on Summit's group | The reorder form grouped by supplier, each line with its reason; a draft PO card for Summit with those lines | any line has no reason, or the draft needs retyping |
 | 3 | As Luis: draft and submit an order over $2,500. Then as Dana on the phone app: "approve PO-n" | Luis's order waits as *submitted*; Luis can't approve it; Dana gets a confirmation and approves. A small order goes straight to *approved* | Luis can approve his own big order, or a small one waits |
 | 4 | As Dana: "import this price list" with a small CSV (one good row, one row with a formula like `=1+1`), then "how did the import go?" | The good row's cost changes; the formula row is listed as failed with its reason | a formula row is imported, or a failed row isn't listed |

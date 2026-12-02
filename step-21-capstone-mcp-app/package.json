@@ -35,6 +35,7 @@
     "db:app-role:neon": "node --env-file=.env.neon db/app-role.ts",
     "db:app-role:staging": "DB_ENV_FILE=.env.staging env -u OWNER_DATABASE_URL -u OWNER_DATABASE_URL_INDUS -u APP_DATABASE_URL -u APP_DATABASE_URL_INDUS STOCKROOM_ENV=staging node --env-file=.env.staging db/app-role.ts",
     "evals": "node evals/run.ts",
+    "evals:reset": "node evals/reset-local.ts",
     "stripe:setup": "node --env-file=.dev.vars scripts/stripe-setup.ts"
   },
   "dependencies": {

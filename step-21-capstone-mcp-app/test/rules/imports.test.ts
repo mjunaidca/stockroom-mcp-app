@@ -95,3 +95,13 @@ describe("sales rows are summed per (reference, sku)", () => {
     expect(saleSourceRef("x".repeat(100))).toHaveLength(80);
   });
 });
+
+describe("till references stay whole in the ledger (Codex grade review, rejected with this proof)", () => {
+  it("a reference is at most 60 characters, so till:<reference> never reaches the 80-character cut", () => {
+    const longest = "R".repeat(60);
+    expect(saleSourceRef(longest)).toBe(`till:${longest}`);
+    expect(saleSourceRef(longest).length).toBeLessThanOrEqual(80);
+    const file = checkFile("sales", `date,sku,qty,reference\n2026-12-01,PEX-ELB-050,1,${"R".repeat(61)}`, 200);
+    expect(file.bad[0]?.reason).toMatch(/longer than 60 characters/);
+  });
+});

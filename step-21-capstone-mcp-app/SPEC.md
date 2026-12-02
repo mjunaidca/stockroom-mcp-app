@@ -73,7 +73,7 @@ Every tool: Zod 4 input, no company or user id, structured output plus a one-lin
 
 | Tool | Input | Kind |
 | --- | --- | --- |
-| `check_stock` | query 1–80, only_low, limit 1–25 | read |
+| `check_stock` | query 1–80, only_low, limit 1–25 (each row also has the preferred supplier's cost and pack, added after the acceptance run) | read |
 | `show_inventory_dashboard` | parts `kpis | low_stock | late_orders | slow_stock | value_by_supplier`, period | read |
 | `review_reorders` | supplier? | read |
 | `draft_purchase_order` | supplier, lines [sku, qty] 1–100 (qty is the line total, 0 removes) | write, idempotent |

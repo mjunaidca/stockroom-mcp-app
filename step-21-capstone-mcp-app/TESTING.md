@@ -56,18 +56,18 @@ Each test signs a person up, mints a real token and calls tools through `/mcp` (
 
 ## How many
 
-318 tests in 30 files (run on 2026-12-02; a few loop over tools or companies, so the run reports a little more):
+329 tests in 31 files (run on 2026-12-02; a few loop over tools or companies, so the run reports a little more):
 
 | Folder | Files | Cases |
 |---|---|---|
-| `test/rules/` | 3 | 54 |
-| `test/inventory/` | 8 | 87 |
+| `test/rules/` | 3 | 55 |
+| `test/inventory/` | 9 | 111 |
 | `test/tenancy/` | 4 | 41 |
-| `test/` (platform, contract, boundary) | 14 | 118 |
+| `test/` (platform, contract, boundary, eval cases) | 15 | 121 |
 
 ## When the tool contract changes
 
-`test/contract.test.ts` checks every tool (each has a description, all four annotations, a declared output shape, a limit on every input, no company or person ID, and destructive tools that ask first) and compares the full contract (name, title, description, annotations, input schema, widget) with `test/__snapshots__/tools.json`, which holds the 21 tools.
+`test/contract.test.ts` checks every tool (each has a description, all four annotations, a declared output shape, a limit on every input, no company or person ID, and destructive tools that ask first) and compares the full contract (name, title, description, annotations, input schema, widget) with `test/__snapshots__/tools.json`, which holds the 25 tools.
 
 A changed description or schema fails "matches the recorded wording (a change here means: run the eval)" on purpose. Then:
 

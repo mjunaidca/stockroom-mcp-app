@@ -79,7 +79,10 @@ export function registerStockHistory(server: McpServer, tenant: TenantContext): 
           source: r.source_ref ? `${r.source_type} ${r.source_ref}` : r.source_type,
           by: who.get(r.user_id) ?? r.user_id,
         }));
-        const lines = movements.map((m) => `- ${m.at.slice(0, 16).replace("T", " ")} ${m.kind} ${m.change > 0 ? "+" : ""}${m.change} (${m.source}) by ${m.by}`);
+        // A slip number or a till reference is typed by a person or comes from a
+        // CSV, so it is quoted as data, never plain prose (Codex round 2).
+        const sourceText = (r: (typeof out.rows)[number]) => (r.source_ref ? `${r.source_type} ${quoteValue(r.source_ref)}` : r.source_type);
+        const lines = out.rows.map((r, i) => { const m = movements[i]!; return `- ${m.at.slice(0, 16).replace("T", " ")} ${m.kind} ${m.change > 0 ? "+" : ""}${m.change} (${sourceText(r)}) by ${m.by}`; });
         const reasons = fence(
           "Reasons people typed",
           movements.filter((m) => m.reason && m.kind === "adjusted").map((m) => ({ label: m.at.slice(0, 16).replace("T", " "), value: m.reason! })),

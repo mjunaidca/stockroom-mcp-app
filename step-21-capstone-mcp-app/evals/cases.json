@@ -81,7 +81,7 @@
       "who": "clerk",
       "turns": [
         {
-          "user": "Add 10 more rolls of PTFE tape to our Ironwood Fasteners order.",
+          "user": "Put 10 rolls of PTFE tape on a draft order for Ironwood Fasteners; we'll send it later this week.",
           "expect": [
             "draft_purchase_order"
           ],
@@ -452,6 +452,27 @@
           "args": {
             "kind": "count"
           }
+        }
+      ]
+    },
+    {
+      "id": "30-what-does-it-cost",
+      "who": "manager",
+      "turns": [
+        {
+          "user": "What does Summit charge us now for PEX-ELB-050?",
+          "expect": [
+            "check_stock"
+          ],
+          "args": {
+            "query": "/pex-elb-050/i"
+          },
+          "avoid": [
+            "draft_purchase_order",
+            "import_inventory_file",
+            "save_product"
+          ],
+          "widget": "stock-table"
         }
       ]
     }

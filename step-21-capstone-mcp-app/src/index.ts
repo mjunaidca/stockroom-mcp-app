@@ -152,6 +152,9 @@ export default {
       return auth.handler(withDefaultScopes(request));
     }
     if (pathname === "/mcp") return originValidationResponse(request, allowedOrigins()) ?? protectedMcp(request);
+    // Which commit is live (no secret, no data): the smoke test compares it
+    // with the commit CI just deployed, so a stale version can't pass.
+    if (pathname === "/version" && request.method === "GET") return Response.json({ build: env.BUILD_SHA }, { headers: { "cache-control": "no-store" } });
     // Step 21: the import upload behind the one-time link (signed-in, same origin).
     if (pathname === "/api/imports/upload" && request.method === "POST") return importUploadRoute(request);
     // Step 21: the printable purchase order, a signed-in page (send_purchase_order links to it).

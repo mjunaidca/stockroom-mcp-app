@@ -88,14 +88,16 @@ describe("a token without the tool's scope", () => {
 
 describe("methods that are not tools", () => {
   it("the non-tool methods with a scope: resources/read and the Tasks methods", () => {
-    expect(METHOD_SCOPES).toEqual({ "resources/read": SCOPES.read, "tasks/get": SCOPES.read, "tasks/update": SCOPES.write, "tasks/cancel": SCOPES.write });
+    expect(METHOD_SCOPES).toEqual({ "resources/read": SCOPES.read, "tasks/get": SCOPES.admin, "tasks/update": SCOPES.admin, "tasks/cancel": SCOPES.admin });
   });
 
-  it("tasks/cancel needs stockroom:write", async () => {
-    const reader = await withScopes(admin, "openid stockroom:read");
-    const res = await call(reader, "tasks/cancel", { taskId: "imp-1" });
-    expect(res.status).toBe(403);
-    expect(res.headers.get("www-authenticate")).toMatch(/scope="stockroom:write"/);
+  it("the Tasks methods need stockroom:admin, like the import tools (Codex round 2)", async () => {
+    const readWrite = await withScopes(admin, "openid stockroom:read stockroom:write");
+    for (const method of ["tasks/get", "tasks/cancel", "tasks/update"]) {
+      const res = await call(readWrite, method, { taskId: "imp-1" });
+      expect(res.status, method).toBe(403);
+      expect(res.headers.get("www-authenticate"), method).toMatch(/scope="stockroom:admin"/);
+    }
   });
 
   it("reading a widget needs stockroom:read; listing them needs nothing", async () => {

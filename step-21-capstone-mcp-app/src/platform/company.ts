@@ -169,9 +169,11 @@ export async function countOtherAdmins(orgId: string, userId: string): Promise<n
 export async function countPeople(orgId: string): Promise<number> {
   const row = await env.DB.prepare(
     `SELECT (SELECT count(*) FROM "member" WHERE "organizationId" = ?1)
-          + (SELECT count(*) FROM "invitation" WHERE "organizationId" = ?1 AND "status" = 'pending') AS n`,
+          + (SELECT count(*) FROM "invitation" WHERE "organizationId" = ?1 AND "status" = 'pending' AND "expiresAt" > ?2) AS n`,
   )
-    .bind(orgId)
+    // An expired invitation no longer holds a seat (it was a known limit):
+    // expiresAt is ISO 8601 text, so it compares correctly as a string.
+    .bind(orgId, new Date().toISOString())
     .first<{ n: number }>();
   return row?.n ?? 0;
 }

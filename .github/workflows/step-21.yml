@@ -66,7 +66,20 @@ jobs:
       - name: Typecheck
         run: cp .dev.vars.example .dev.vars && npm run typecheck
       - name: Tests (rules, tools, the cross-tenant suite, the data matrix and the tool contract)
-        run: npm test
+        run: npm test 2>&1 | tee test-output.txt
+      # A record of what this commit proved, on the run's summary page: the
+      # commit, the test counts and the tool-contract fingerprint the eval gate uses.
+      - name: Verification summary
+        if: always()
+        run: |
+          {
+            echo "### step-21 verification for ${GITHUB_SHA::7}"
+            echo '```'
+            grep -E "Test Files|Tests " test-output.txt || echo "no test summary"
+            echo "tool contract: $(sha256sum test/__snapshots__/tools.json | cut -c1-16)"
+            echo "migrations: $(ls db/migrations | tr '\n' ' ')"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
   # Staging always runs the latest green main. No approval: staging holds
   # only demo companies, and its own D1, Neon project, queues and secrets.
@@ -95,9 +108,9 @@ jobs:
       # (a deploy never deletes them). The message names the commit, so the
       # Cloudflare dashboard's version list says what each version is.
       - name: Deploy staging
-        run: CLOUDFLARE_ENV=staging npm run build && npx wrangler deploy --message "ci ${GITHUB_SHA::7}"
+        run: CLOUDFLARE_ENV=staging npm run build && npx wrangler deploy --message "ci ${GITHUB_SHA::7}" --var BUILD_SHA:${GITHUB_SHA::7}
       - name: Live check (staging)
-        run: node scripts/smoke.ts https://stockroom-inventory-staging.mjunaidca.workers.dev
+        run: EXPECT_BUILD=${GITHUB_SHA::7} node scripts/smoke.ts https://stockroom-inventory-staging.mjunaidca.workers.dev
 
   # The behavioural eval, only when the tool wording changed (the contract
   # fingerprint, evals/needs-eval.ts). It runs against a throwaway LOCAL
@@ -176,7 +189,7 @@ jobs:
           npm run db:seed -- "$ORG" ridgeline
           # The eval measures tool choice, not plan limits.
           npm run db:plan -- "$ORG" enterprise
-      - name: Behavioural eval (25 cases, 3 runs each, must all pass)
+      - name: Behavioural eval (30 cases, 3 runs each, must all pass)
         if: steps.run.outputs.eval == 'true'
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -217,6 +230,6 @@ jobs:
           cache-dependency-path: step-21-capstone-mcp-app/package-lock.json
       - run: npm ci
       - name: Deploy production
-        run: npm run build && npx wrangler deploy --message "ci ${GITHUB_SHA::7}"
+        run: npm run build && npx wrangler deploy --message "ci ${GITHUB_SHA::7}" --var BUILD_SHA:${GITHUB_SHA::7}
       - name: Live check (production)
-        run: node scripts/smoke.ts https://stockroom-inventory.mjunaidca.workers.dev
+        run: EXPECT_BUILD=${GITHUB_SHA::7} node scripts/smoke.ts https://stockroom-inventory.mjunaidca.workers.dev

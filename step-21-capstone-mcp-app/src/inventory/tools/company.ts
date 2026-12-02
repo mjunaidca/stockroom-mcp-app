@@ -146,18 +146,24 @@ export function registerCompanyTools(server: McpServer, tenant: TenantContext, c
     },
     async ({ email, role }) => {
       if (!atLeast(tenant.role, "admin")) return adminOnly("invite people", tenant.role);
+      // The invitation lives in D1, the seat lock in Neon: if Neon fails to
+      // commit after the invitation was written, the invitation is cancelled
+      // again, so "nothing was changed" stays true (Codex round 2).
+      let createdId: string | null = null;
       try {
         // The plan's people limit (SPEC.md 7.2), counted with the company's
         // billing row locked, so two invitations at once can't both take the
         // last seat. Re-inviting someone already invited takes no new seat.
         const result = await forTenant(tenant, "write", async (tx) => {
           const plan = await lockPlan(tx);
-          const already = await env.DB.prepare(`SELECT 1 FROM "invitation" WHERE "organizationId" = ? AND lower("email") = ? AND "status" = 'pending'`)
-            .bind(tenant.orgId, email.trim().toLowerCase())
+          const already = await env.DB.prepare(`SELECT 1 FROM "invitation" WHERE "organizationId" = ? AND lower("email") = ? AND "status" = 'pending' AND "expiresAt" > ?`)
+            .bind(tenant.orgId, email.trim().toLowerCase(), new Date().toISOString())
             .first();
           const fits = withinLimit(plan, "users", await countPeople(tenant.orgId), already ? 0 : 1, tenant.orgId);
           if (!fits.ok) return { ok: false as const, message: fits.reason };
-          return inviteMember(tenant, email, role);
+          const made = await inviteMember(tenant, email, role);
+          if (made.ok) createdId = new URL(made.acceptUrl).searchParams.get("id");
+          return made;
         });
         if (!result.ok) return { content: [{ type: "text", text: result.message }], isError: true };
         logEvent(tenant, "member_invited", { role });
@@ -172,6 +178,7 @@ export function registerCompanyTools(server: McpServer, tenant: TenantContext, c
           structuredContent: invite,
         };
       } catch (error) {
+        if (createdId) await env.DB.prepare(`UPDATE "invitation" SET "status" = 'canceled' WHERE "id" = ? AND "organizationId" = ?`).bind(createdId, tenant.orgId).run().catch(() => undefined);
         logEvent(tenant, "company_directory_failed", { tool: "invite_member", kind: (error as Error)?.name });
         return { content: [{ type: "text", text: "The invitation could not be created just now. Nothing was changed. Try again in a moment." }], isError: true };
       }

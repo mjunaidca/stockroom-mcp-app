@@ -22,8 +22,8 @@ export interface ImportStatus {
 
 export async function importStatus(tenant: TenantContext, importId: number): Promise<ImportStatus | null> {
   const out = await forTenant(tenant, "read", async (tx) => {
-    const [run] = await tx.query<{ kind: string; row_count: number; finished: boolean; stopped_reason: string | null; minutes: number; started_at: string; updated_at: string }>(
-      `SELECT kind, row_count, finished_at IS NOT NULL AS finished, stopped_reason, extract(epoch FROM now() - started_at)::int / 60 AS minutes,
+    const [run] = await tx.query<{ kind: string; row_count: number; finished: boolean; stopped_reason: string | null; idle_minutes: number; started_at: string; updated_at: string }>(
+      `SELECT kind, row_count, finished_at IS NOT NULL AS finished, stopped_reason, extract(epoch FROM now() - coalesce((SELECT max(recorded_at) FROM import_rows r WHERE r.org_id = i.org_id AND r.import_id = i.import_id), started_at))::int / 60 AS idle_minutes,
               to_char(started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS started_at,
               to_char(coalesce(finished_at, (SELECT max(recorded_at) FROM import_rows r WHERE r.org_id = i.org_id AND r.import_id = i.import_id), started_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS updated_at
          FROM imports i WHERE org_id = $1 AND import_id = $2`,
@@ -41,9 +41,11 @@ export async function importStatus(tenant: TenantContext, importId: number): Pro
   const by = Object.fromEntries(out.counts.map((c) => [c.outcome, c.n])) as Record<string, number>;
   const done = (by.imported ?? 0) + (by.already_imported ?? 0) + (by.failed ?? 0) + (by.refused ?? 0);
   const counts = { imported: by.imported ?? 0, already_imported: by.already_imported ?? 0, failed: by.failed ?? 0, refused: by.refused ?? 0, waiting: Math.max(0, out.run.row_count - done) };
-  // Nothing written for 15 minutes and not finished: the batches never
-  // reached the queue (or are stuck). Say so, and what to do.
-  const state: ImportState = out.run.stopped_reason ? "stopped" : out.run.finished ? "finished" : out.run.minutes >= 15 && done === counts.failed ? "stalled" : "in_progress";
+  // Not finished and nothing written for 15 minutes, counted from the LAST
+  // row recorded (Codex round 2: counting from the start missed an import
+  // whose later batches vanished after the first succeeded). A batch's
+  // retries take under 8 minutes, so 15 idle minutes means it is stuck.
+  const state: ImportState = out.run.stopped_reason ? "stopped" : out.run.finished ? "finished" : out.run.idle_minutes >= 15 ? "stalled" : "in_progress";
   const text =
     `Import ${importId} (${out.run.kind}): ${state.replace("_", " ")}. ${counts.imported} imported, ${counts.already_imported} already imported before, ${counts.failed} failed, ${counts.refused} refused, ${counts.waiting} waiting.` +
     (out.run.stopped_reason ? ` Stopped because: ${out.run.stopped_reason}` : "") +

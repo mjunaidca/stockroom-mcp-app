@@ -42,6 +42,10 @@ const stockItem = z.object({
   low: z.boolean().describe("Needs reorder: available is at or under the reorder point."),
   count_needed: z.boolean().describe("Someone should count this shelf (it went below zero, or a manager asked)."),
   preferred_supplier: z.string().nullable(),
+  // The acceptance run (CLIENT.md test 4) found "what does Summit charge
+  // now?" had no answer: the cost lived only in the reorder review.
+  unit_cost: z.number().nullable().describe("The preferred supplier's current cost per unit, from its price list; null if none."),
+  pack_size: z.number().describe("The preferred supplier's pack size (orders round up to it)."),
 });
 type StockItem = z.infer<typeof stockItem>;
 
@@ -59,11 +63,14 @@ const toItem = (r: StockRow): StockItem => ({
   low: needsReorder(r),
   count_needed: r.countNeeded,
   preferred_supplier: r.supplier?.name ?? null,
+  unit_cost: r.unitCost,
+  pack_size: r.packSize,
 });
 
 const line = (i: StockItem) =>
   `- ${i.sku} ${quoteValue(i.name)}: ${i.on_hand} on hand, ${i.on_order} on order` +
   (i.next_expected ? ` (due ${i.next_expected})` : "") +
+  (i.unit_cost !== null && i.preferred_supplier ? `, ${i.unit_cost.toFixed(2)} each from ${quoteValue(i.preferred_supplier)}${i.pack_size > 1 ? ` (pack of ${i.pack_size})` : ""}` : "") +
   (i.in_draft ? `, ${i.in_draft} on a draft` : "") +
   (i.low ? `, LOW (reorder point ${i.reorder_point})` : "") +
   (i.count_needed ? ", count needed" : "");
@@ -74,7 +81,7 @@ export function registerStockTools(server: McpServer, tenant: TenantContext, con
     {
       title: "Check stock",
       description:
-        "Check stock, how many, is it in, when is it coming: shows on hand, on order, the next expected delivery date and whether it is low, for products named by SKU or by words " +
+        "Check stock, how many, is it in, when is it coming, what does it cost: shows on hand, on order, the next expected delivery date, whether it is low, and the preferred supplier's current cost and pack size, for products named by SKU or by words " +
         '(such as "PEX-ELB-050" or "half inch pex elbow"). With only_low and no query, lists the products that need reordering. ' +
         `Several matches come back as a list; ask the user which one if they meant a single item. At most ${MAX_ROWS} rows.`,
       inputSchema: z.object({
@@ -151,11 +158,14 @@ export function registerStockTools(server: McpServer, tenant: TenantContext, con
         }
         const limit = staffMayAdjust({ qty: change, unitCost: row.unitCost, onHand: row.onHand, limits: settings });
         const confirmedByAdmin = !limit.ok;
+        // The confirmation is bound to the shelf as the question showed it
+        // (`books`): if stock moved before the yes, the code no longer
+        // matches and nothing is written (Codex round 2).
         if (!limit.ok) {
           if (!atLeast(tenant.role, "admin")) {
             return fail(`${limit.reason} Ask an admin of your company to make this change.`);
           }
-          const decision = await confirmFirst(ctx, tenant, confirmations, "adjust_stock", { sku, kind, qty, reason, note }, { confirmation_code, confirm_text }, {
+          const decision = await confirmFirst(ctx, tenant, confirmations, "adjust_stock", { sku, kind, qty, reason, note, books: row.onHand }, { confirmation_code, confirm_text }, {
             summary:
               kind === "counted"
                 ? `Record a count of ${qty} for ${row.sku} ${quoteValue(row.name)}: the books say ${row.onHand}, so this changes stock by ${change > 0 ? "+" : ""}${change}. ${limit.reason}`
@@ -173,6 +183,11 @@ export function registerStockTools(server: McpServer, tenant: TenantContext, con
           const nowChange = kind === "counted" ? qty - now!.onHand : qty;
           const nowLimit = staffMayAdjust({ qty: nowChange, unitCost: now!.unitCost, onHand: now!.onHand, limits: await readSettings(tx) });
           if (!nowLimit.ok && !confirmedByAdmin) throw new Refused(`The stock or the company's limits changed while you were asking: ${nowLimit.reason} Ask again.`);
+          // And if the shelf moved between reading it in this call and
+          // locking it, the confirmed numbers are out of date too.
+          if (confirmedByAdmin && now!.onHand !== row.onHand) {
+            throw new Refused(`The stock of ${row.sku} changed from ${row.onHand} to ${now!.onHand} since you confirmed, so the change you confirmed is out of date. Nothing was recorded; ask again.`);
+          }
           if (kind === "adjusted") {
             const floor = checkNotBelowZero(now!.onHand, qty);
             if (!floor.ok) throw new Refused(floor.reason);

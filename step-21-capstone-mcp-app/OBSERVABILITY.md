@@ -25,8 +25,8 @@ The `outcome` values are `ok`, `error`, `forbidden`, `rate_limited`, `confirmati
 |---|---|
 | Access | `tenant_refused` (valid token, but not a member, or the company is missing from the registry), `rate_limited` (with `scope: "mcp_calls"` or `"writes"`), `write_limit_failed`, `client_metadata_fetch_failed`, `client_metadata_fetch_threw`, `client_metadata_redirect_refused` |
 | Confirmations | `confirmation_requested`, `confirmation_declined`, `confirmation_refused` |
-| Inventory | `stock_adjusted`, `product_saved`, `supplier_saved`, `po_drafted`, `po_submitted`, `po_sent`, `po_cancelled`, `delivery_received` |
-| Imports | `import_link_made`, `import_started`, `import_batch_done`, `import_batch_refused`, `import_batch_retry`, `import_batch_dead` |
+| Inventory | `reorder_review_shown`, `stock_adjusted`, `product_saved`, `supplier_saved`, `po_drafted`, `po_submitted`, `po_approved`, `po_rejected`, `po_sent`, `po_cancelled`, `delivery_received` |
+| Imports | `import_link_made`, `import_started`, `import_queue_failed`, `import_batch_done`, `import_batch_refused`, `import_batch_retry`, `import_batch_dead` |
 | People and settings | `member_invited`, `member_removed`, `company_settings_updated`, `company_directory_failed` |
 | Billing | `stripe_webhook`, `stripe_webhook_refused`, `billing_refused`, `stripe_double_payment`, `upgrade_link_offered`, `upgrade_link_answered` |
 | Failures | `database_call_failed` (a tool could not reach Neon; with the Postgres code), `audit_write_failed` |
@@ -35,7 +35,7 @@ The `outcome` values are `ok`, `error`, `forbidden`, `rate_limited`, `confirmati
 
 Every write tool and every admin tool (even read-only ones, such as `list_company_members` and `check_import`) adds a row to `audit_log` in Neon (`src/platform/audit.ts`): who, which client, which tool, the outcome, the argument names and the `requestId`. It is per company under row-level security and append-only for the Worker. A refused call (forbidden, rate limited, confirmation refused) is recorded too.
 
-v1 has no tool that lists it. To answer "who did this?", query the table as the Neon owner (Neon's SQL editor on the right branch), filtered by `org_id`, and join it to the logs by `request_id`.
+An owner or admin asks for it in the chat (`list_audit_log`, by tool, with who by email). For anything older or wider, query the table as the Neon owner (Neon's SQL editor on the right branch), filtered by `org_id`, and join it to the logs by `request_id`.
 
 ## The key that joins everything: requestId
 
@@ -47,7 +47,7 @@ Every `/mcp` request gets a `requestId` (Cloudflare's `cf-ray`). It is on the to
 1. Ask the model to run `check_import` with the import ID (an admin tool). It says `in_progress`, `finished`, `stopped` (with the reason, such as the importer no longer being an admin) or `stalled` (nothing written for 15 minutes), with counts per outcome and the first 20 failed or refused rows and why.
 2. In Logs, find `event = import_started` for that `importId`: it gives the `requestId`, the number of rows and batches.
 3. Search that `requestId`: `queue_batch` lines show the consumer ran; `import_batch_done` per batch; `import_batch_refused` (with `reason: not_a_member` or `not_admin`) means the importer lost their right; `import_batch_retry` means a batch threw and will be retried; `import_batch_dead` means it failed 5 times and the DLQ (`stockroom-inventory-imports-dlq`) marked its rows failed.
-4. Stalled with no `queue_batch` lines at all: the batches never reached the queue. Running the same file again is safe: rows already imported are skipped.
+4. `import_queue_failed`: the queue refused the batches; the import was stopped at once, the person was told, and it didn't use a monthly import. Stalled with no `queue_batch` lines and no `import_queue_failed`: the batches were lost after queueing. Either way, running the same file again is safe: rows already imported are skipped.
 
 **"This PO won't send" (or submit, approve, cancel).** The reason is in the tool's reply, not in the logs: every PO move asks `decide()` in `src/inventory/purchasing/rules.ts`, and a refusal says what the PO's status is and what it can do from there (for example "PO-7 is submitted, so it can't be sent. From submitted it can only be: approve, reject, cancel."). The log shows only `event = tool_call`, `tool = send_purchase_order`, `outcome = error`. Ask the person what the reply said, or call `track_purchase_orders` with the `po_number` to see its status. `outcome = forbidden` instead means the role or scope refused it.
 
@@ -60,6 +60,20 @@ Every `/mcp` request gets a `requestId` (Cloudflare's `cf-ray`). It is on the to
 **"Someone can't connect."** `tenant_refused` (they were removed, or the company is missing from the registry) or a `client_metadata_*` event (the client's metadata document was refused or could not be fetched).
 
 **"A plan didn't change after paying."** `stripe_webhook` lines show each event's type and outcome; `stripe_webhook_refused` means a bad signature (`reason: bad_signature`) or a session whose `client_reference_id` doesn't match the one we stored (`reason: reference_mismatch`). A `409` answer to Stripe is normal: a subscription event that arrived before its checkout is retried by Stripe later.
+
+## Business outcomes (what a pilot measures)
+
+Screens prove the product works; these numbers prove it is worth paying for. Each is a log event with counts and no content (no product names, no notes), per company, so a pilot reads them from Workers Logs without touching business data:
+
+| Question for the client | Event and fields | How to read it |
+| --- | --- | --- |
+| Is the weekly review used? | `reorder_review_shown`: `suppliers`, `lines`, `value` | Reviews per week per company |
+| Does it turn into orders? | `po_drafted` (`lines`) after a `reorder_review_shown` from the same `userId` the same day | Drafts made from reviews ÷ reviews shown |
+| Is the owner a bottleneck? | `po_approved`: `waitedHours` (since it was submitted), `total` | Median approval lead time; before Stockroom, ask how long a big order waits |
+| Is the shelf right? | `stock_adjusted`: `kind`, `change` | Adjustments and count differences per week; they should fall as counts settle |
+| Are stockouts falling? | `show_inventory_dashboard` low-stock part, or `check_stock` with `only_low` | Products at 0 on hand among the top 50 sellers, weekly |
+
+The baseline comes from the discovery call (CLIENT.md, "What is evidence and what is an assumption"): how long the Monday order takes today and how often a big order waits.
 
 ## Known limits
 

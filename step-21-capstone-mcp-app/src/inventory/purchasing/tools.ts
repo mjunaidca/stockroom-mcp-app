@@ -164,6 +164,9 @@ export function registerPurchasingTools(server: McpServer, tenant: TenantContext
           : data.no_supplier_set.length
             ? `Only items with no supplier set need reordering: ${data.no_supplier_set.map((l) => l.sku).join(", ")}. An admin can set one with save_product.`
             : "Nothing needs reordering right now.";
+        // Business outcome (OBSERVABILITY.md): how much each review proposes,
+        // so a pilot can compare reviews shown with drafts made from them.
+        logEvent(tenant, "reorder_review_shown", { suppliers: data.suppliers.length, lines: data.suppliers.reduce((n, g) => n + g.lines.length, 0), value: Math.round(data.suppliers.reduce((n, g) => n + g.total, 0)) });
         return { content: [{ type: "text", text }], structuredContent: data };
       } catch (error) {
         if (error instanceof Refused) return fail(error.message);
@@ -305,10 +308,15 @@ export function registerPurchasingTools(server: McpServer, tenant: TenantContext
           if (!asked.go) return asked.reply;
         }
         // 2. Decide again, locked, and write.
+        let waitedHours: number | null = null;
         const { view, merged } = await forTenant(tenant, "write", async (tx) => {
           const { po, d, settings } = await decided(tx, po_number, decision, { reason });
           if (!d.ok) throw new Refused("unreachable");
           if (decision === "approve") {
+            // How long it waited for a manager (since it was last changed,
+            // i.e. submitted): the approval lead time a pilot measures.
+            const [w] = await tx.query<{ hours: number }>("SELECT round(extract(epoch FROM now() - updated_at) / 3600, 1)::float AS hours FROM purchase_orders WHERE org_id = $1 AND po_id = $2", [tx.orgId, po.poId]);
+            waitedHours = w?.hours ?? null;
             await tx.query("UPDATE purchase_orders SET status = 'approved', approved_by = $3, approved_at = now(), updated_at = now() WHERE org_id = $1 AND po_id = $2", [
               tx.orgId,
               po.poId,
@@ -344,7 +352,7 @@ export function registerPurchasingTools(server: McpServer, tenant: TenantContext
           ]);
           return { view: await viewIn(tx, into, settings.approvalLimit), merged: po.poNumber };
         });
-        logEvent(tenant, decision === "approve" ? "po_approved" : "po_rejected", { merged: merged !== null });
+        logEvent(tenant, decision === "approve" ? "po_approved" : "po_rejected", { merged: merged !== null, waitedHours, total: Math.round(view.total) });
         const lead = decision === "approve" ? "Approved:" : merged ? `Rejected ${merged}; its lines were added to the supplier's open draft:` : "Rejected, back to a draft:";
         return { content: [{ type: "text", text: describe(view, lead) }], structuredContent: { po: view } };
       } catch (error) {

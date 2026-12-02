@@ -9,7 +9,7 @@ Pick a real moment: Luis, a member at Ridgeline, submitted a $3,100 Prairie orde
 1. **The request arrives:** `/mcp`, the OAuth token. Where do the company and the person come from? (`src/platform/tenant.ts`: the token, never the tool input. Role re-read from D1 on this call.)
 2. **Who may even see the tool:** admin-only list in `src/inventory/register.ts` plus the scope `stockroom:admin` (`src/platform/scopes.ts`). Why both a scope and a role?
 3. **The input:** the Zod schema: `po_number`, `decision`, `reason`. What is NOT in it, and why that matters.
-4. **The rule:** `decide()` in `src/inventory/purchasing/rules.ts`. A pure function: state table, approval limit, "nobody approves their own big order". Why keep it apart from the tool? (54 rule tests, no database.)
+4. **The rule:** `decide()` in `src/inventory/purchasing/rules.ts`. A pure function: state table, approval limit, "nobody approves their own big order". Why keep it apart from the tool? (55 rule tests, no database.)
 5. **The confirmation:** `confirmFirst` (`src/platform/confirm.ts`). Over the limit, so ask first. The sealed `requestState`: bound to what? (company, person, tool, arguments, 5 minutes). ChatGPT: the two-call fallback, and its weakness (SECURITY.md known limits).
 6. **The write:** `forTenant` (`src/platform/db.ts`): one transaction, `set_config('app.tenant_id', …, true)`. Re-decide inside the transaction on fresh facts: why? (Codex #2 was this exact race on adjustments.)
 7. **What comes back:** a short sentence plus structured content plus the PO card widget. The supplier's name is quoted as data: why? (`quoteValue`, injection).

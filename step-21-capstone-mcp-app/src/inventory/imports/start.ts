@@ -15,7 +15,7 @@ import { env } from "cloudflare:workers";
 import { forTenant } from "../../platform/db";
 import { lockPlan, withinLimit } from "../../platform/billing/limits";
 import { logEvent, toEnvelope, type TenantContext, type TenantEnvelope } from "../../platform/tenant";
-import { countImportsThisMonth } from "../limits";
+import { countImportsThisMonth, QUEUE_FAILED } from "../limits";
 import { checkFile, sumSales, type CountRow, type ImportKind, type PriceListRow, type SalesRow } from "./rules";
 
 export const BATCH_ROWS = 100;
@@ -95,12 +95,24 @@ export async function startImport(tenant: TenantContext, kind: ImportKind, csv: 
   if ("refused" in started) return { ok: false, reason: started.refused! };
 
   // Queued only after the import row is committed, so the consumer always
-  // finds it. If sending fails, check_import reports the run as stalled.
+  // finds it. If the queue refuses (an outage), the import is STOPPED at once
+  // with the reason, instead of looking "in progress" until it counts as
+  // stalled (Codex grade review): batches already queued then refuse their
+  // rows, and the person runs the same file again (rows already imported are
+  // skipped). The stopped run doesn't count against the month's imports.
   const envelope = toEnvelope(tenant);
-  for (let i = 0; i < batches.length; i += 100) {
-    await env.IMPORTS.sendBatch(
-      batches.slice(i, i + 100).map((items, j) => ({ body: { tenant: envelope, importId: started.importId, kind, batch: i + j, items } satisfies ImportMessage })),
+  try {
+    for (let i = 0; i < batches.length; i += 100) {
+      await env.IMPORTS.sendBatch(
+        batches.slice(i, i + 100).map((items, j) => ({ body: { tenant: envelope, importId: started.importId, kind, batch: i + j, items } satisfies ImportMessage })),
+      );
+    }
+  } catch (error) {
+    logEvent(tenant, "import_queue_failed", { importId: started.importId, kind: error instanceof Error ? error.name : "unknown" });
+    await forTenant(tenant, "write", (tx) =>
+      tx.query("UPDATE imports SET stopped_reason = coalesce(stopped_reason, $3) WHERE org_id = $1 AND import_id = $2", [tx.orgId, started.importId, QUEUE_FAILED]),
     );
+    return { ok: false, reason: `Import ${started.importId} could not be started: the background queue is unavailable just now. Nothing was imported and it doesn't count against this month's imports. Run the same file again in a few minutes.` };
   }
   logEvent(tenant, "import_started", { importId: started.importId, kind, rows: total, batches: batches.length, refusedNow: file.bad.length });
   return {

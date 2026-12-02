@@ -1,12 +1,13 @@
 // StockTable: the screen check_stock shows (SPEC.md 6). One row per product:
-// on hand, on order, the next delivery date and whether it is low. "Add to
+// on hand, on order, the next delivery date, whether it is low, and the
+// preferred supplier's current cost. "Add to
 // draft" puts the item on the open draft PO for its preferred supplier
 // (draft_purchase_order, through the host, under the same signed-in caller).
 import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "../shared/widget.css";
 import { useStockroomWidget } from "../shared/useStockroomWidget";
-import { count, textOf } from "../shared/format";
+import { count, money, textOf } from "../shared/format";
 import { runTool } from "../shared/actions";
 
 type Item = {
@@ -23,6 +24,8 @@ type Item = {
   low: boolean;
   count_needed: boolean;
   preferred_supplier: string | null;
+  unit_cost?: number | null;
+  pack_size?: number;
 };
 
 function StockTable() {
@@ -55,6 +58,7 @@ function StockTable() {
             <th className="p-1 text-right">On hand</th>
             <th className="p-1 text-right">On order</th>
             <th className="p-1">Due</th>
+            <th className="p-1 text-right">Cost</th>
             <th className="p-1">Reorder</th>
           </tr>
         </thead>
@@ -73,6 +77,10 @@ function StockTable() {
                 {i.in_draft > 0 && <span className="text-muted-foreground"> (+{count.format(i.in_draft)} draft)</span>}
               </td>
               <td className="p-1">{i.next_expected ?? "–"}</td>
+              <td className="p-1 text-right tabular-nums">
+                {i.unit_cost != null ? money.format(i.unit_cost) : "–"}
+                {i.unit_cost != null && (i.pack_size ?? 1) > 1 && <span className="text-muted-foreground"> /{i.pack_size}pk</span>}
+              </td>
               <td className="p-1">
                 {i.preferred_supplier ? (
                   <span className="flex items-center gap-1">

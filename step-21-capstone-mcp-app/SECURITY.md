@@ -35,7 +35,7 @@ A5 and A7 are what make an MCP server different from a web app: the attacker nev
 
 | Entry point | Auth | Notes |
 |---|---|---|
-| `POST /mcp`: 21 tools, 5 widgets (`ui://`) | Bearer token checked by `requireMcpAuth` (`src/index.ts`): signature, issuer, expiry, audience = this server's `/mcp`. Then the Origin check, membership and role from D1, the per-person call ceiling, the OAuth scope, the per-person write limit | Admin tools are listed once, in `ADMIN_TOOLS` (`src/inventory/register.ts`) |
+| `POST /mcp`: 25 tools, 5 widgets (`ui://`), skills (`skills/list`) and import tasks (`tasks/get`, `tasks/cancel`, admin scope) | Bearer token checked by `requireMcpAuth` (`src/index.ts`): signature, issuer, expiry, audience = this server's `/mcp`. Then the Origin check, membership and role from D1, the per-person call ceiling, the OAuth scope, the per-person write limit | Admin tools are listed once, in `ADMIN_TOOLS` (`src/inventory/register.ts`) |
 | `/api/auth/*`, `/.well-known/*`, pages `/sign-in`, `/select-company`, `/consent` | Better Auth (cookies, OAuth 2.1 with PKCE, Client ID Metadata Documents allowlisted to claude.ai and chatgpt.com in `src/platform/auth/client-allowlist.ts`) | Sign-in limited to 5 attempts a minute per IP; pages can't be framed (`public/_headers`) |
 | `GET /po/<number>?company=<id>`: the printable purchase order | Better Auth session cookie, then membership from D1 (`src/inventory/purchasing/print.ts`) | Same 404 for "not your company", "no such PO" and "still a draft" |
 | `POST /api/imports/upload`: the big-file upload behind a one-time link | Same-origin check, session cookie, membership and admin role, then the one-time token (`importUploadRoute` in `src/inventory/imports/tools.ts`) | |
@@ -85,7 +85,6 @@ Rule: one secret, one job. Every Worker secret is set with `npx wrangler secret 
 ## 6. Known limits
 
 - **Dates are UTC.** "Today" for sending a PO, its expected date, "late", and the calendar month that imports are counted in are all UTC. A company in UTC+5 sees a PO turn late five hours after its own midnight.
-- **An expired invitation still counts as a seat** until it is replaced or the person is invited again (`countPeople`, `src/platform/company.ts`): Better Auth leaves the row `pending`.
 - **Rate limits are approximate.** Cloudflare's rate-limiting binding counts per Cloudflare location, so a flood spread across locations gets more than the limit. Right for stopping a runaway script, not for billing.
 - **No test pins "no token passthrough" any more.** The test that checked it lived with the step 20 webhooks, which were removed. By reading the code: the only outbound calls are Stripe's API with the server's own key, and Neon through Hyperdrive; neither receives the user's token.
 - **Product names in replies are quoted, not fenced.** Since this review, a price-list row's `supplier` and `name` follow the same `plainLine` rule as `save_product` (`src/inventory/imports/rules.ts`), and `check_stock`, `review_reorders` and the `adjust_stock` question print product names through `quoteValue`. They are quoted on one line, not under a fence heading, to keep stock lists short.

@@ -42,9 +42,12 @@ export function scopeForTool(name: string, annotations: { readOnlyHint?: boolean
 // product's own handlers check the role as well.
 export const METHOD_SCOPES: Readonly<Record<string, Scope>> = {
   "resources/read": SCOPES.read,
-  "tasks/get": SCOPES.read,
-  "tasks/update": SCOPES.write,
-  "tasks/cancel": SCOPES.write,
+  // Every task today is an import, and imports are admin tools, so the task
+  // methods need the admin scope too (Codex round 2: read/write were enough,
+  // so a client never granted admin could follow or cancel an import).
+  "tasks/get": SCOPES.admin,
+  "tasks/update": SCOPES.admin,
+  "tasks/cancel": SCOPES.admin,
 };
 
 const challenges = new Map(Object.values(SCOPES).map((scope) => [scope, requireScopes(scope)]));

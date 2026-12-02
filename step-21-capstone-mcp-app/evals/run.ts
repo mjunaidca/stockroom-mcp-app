@@ -26,7 +26,11 @@ import { join, resolve } from "node:path";
 
 // Step 21: `sources` are the dashboard parts a right show_inventory_dashboard
 // call must include (any order, more allowed); `widget` is the screen the user
-// should see, for the report (it follows from the tool, so it is not judged).
+// should see. It is judged (self-grade fix): a turn with a widget passes only
+// if a right call was to a tool that declares that screen in the recorded
+// contract (test/__snapshots__/tools.json, which pins each tool's ui:// link);
+// when the case accepts tools with different screens (03-whats-low), any of
+// their screens counts.
 // `args` are checked on the other tools' calls, `dashboardArgs` on the
 // dashboard's. An empty `expect` is a trap: it passes when no tool in
 // `avoid` was called (calling nothing, or only reading, is right).
@@ -60,6 +64,10 @@ const CONTRACT = createHash("sha256").update(readFileSync(join(HERE, "..", "test
 const NEEDED = Math.ceil((RUNS * 2) / 3);
 
 const { cases } = JSON.parse(readFileSync(join(HERE, "cases.json"), "utf8")) as { cases: Case[] };
+// Which screen each tool shows, from the recorded contract.
+const SCREENS = new Map(
+  (JSON.parse(readFileSync(join(HERE, "..", "test", "__snapshots__", "tools.json"), "utf8")) as { name: string; widget?: string | null }[]).map((t) => [t.name, /ui:\/\/stockroom\/(.+)\.html$/.exec(t.widget ?? "")?.[1] ?? null]),
+);
 const selected = cases.filter((c) => !ONLY || c.id === ONLY);
 if (!selected.length) throw new Error(`No case named ${ONLY}`);
 
@@ -156,6 +164,11 @@ function judge(turn: Turn, calls: Call[]): { pass: boolean; why: string } {
   const dashboards = right.filter((c) => c.tool === DASHBOARD);
   const otherOk = others.some((c) => !turn.args || has(c, turn.args));
   const dashOk = dashboards.some((c) => (!turn.dashboardArgs || has(c, turn.dashboardArgs)) && (!turn.sources || turn.sources.every((s) => panelSources(c).includes(s))));
+  if (turn.widget) {
+    const allowed = new Set(turn.expect.map((t) => SCREENS.get(t)).filter(Boolean));
+    const wanted = allowed.size > 1 ? allowed : new Set([turn.widget]);
+    if (!right.some((c) => wanted.has(SCREENS.get(c.tool) ?? null))) return { pass: false, why: `no ${[...wanted].join(" or ")} screen (the tools called show ${right.map((c) => SCREENS.get(c.tool) ?? "no screen").join(", ")})` };
+  }
   if (!otherOk && !dashOk) {
     if (dashboards.length && !others.length) {
       return { pass: false, why: `dashboard not as asked (wanted ${JSON.stringify({ ...turn.dashboardArgs, sources: turn.sources })}; it showed ${dashboards.map((c) => panelSources(c).join(", ")).join(" / ")})` };

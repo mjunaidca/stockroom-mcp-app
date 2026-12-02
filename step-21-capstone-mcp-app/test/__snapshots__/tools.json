@@ -2,7 +2,7 @@
   {
     "name": "check_stock",
     "title": "Check stock",
-    "description": "Check stock, how many, is it in, when is it coming: shows on hand, on order, the next expected delivery date and whether it is low, for products named by SKU or by words (such as \"PEX-ELB-050\" or \"half inch pex elbow\"). With only_low and no query, lists the products that need reordering. Several matches come back as a list; ask the user which one if they meant a single item. At most 50 rows.",
+    "description": "Check stock, how many, is it in, when is it coming, what does it cost: shows on hand, on order, the next expected delivery date, whether it is low, and the preferred supplier's current cost and pack size, for products named by SKU or by words (such as \"PEX-ELB-050\" or \"half inch pex elbow\"). With only_low and no query, lists the products that need reordering. Several matches come back as a list; ask the user which one if they meant a single item. At most 50 rows.",
     "annotations": {
       "readOnlyHint": true,
       "destructiveHint": false,
