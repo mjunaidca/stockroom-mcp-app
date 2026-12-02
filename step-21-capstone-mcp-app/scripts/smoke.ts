@@ -53,11 +53,15 @@ const checks: [string, () => Promise<boolean>][] = [
 let failed = 0;
 for (const [name, check] of checks) {
   // A brand-new hostname can take a moment to answer (step 18 saw one 404),
-  // so each check gets three tries, 10 seconds apart.
+  // so each check gets three tries, 10 seconds apart. The version check gets
+  // up to 2 minutes: a new version can take longer than 20 seconds to reach
+  // every Cloudflare location (CI run 46811216879 failed on exactly that,
+  // and staging answered with the new commit a minute later).
+  const tries = name.startsWith("the live version") ? 12 : 3;
   let ok = false;
-  for (let attempt = 1; attempt <= 3 && !ok; attempt++) {
+  for (let attempt = 1; attempt <= tries && !ok; attempt++) {
     ok = await check().catch(() => false);
-    if (!ok && attempt < 3) await new Promise((r) => setTimeout(r, 10_000));
+    if (!ok && attempt < tries) await new Promise((r) => setTimeout(r, 10_000));
   }
   console.log(`${ok ? "ok  " : "FAIL"} ${name}`);
   if (!ok) failed++;
