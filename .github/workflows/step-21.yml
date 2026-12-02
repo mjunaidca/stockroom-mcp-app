@@ -61,8 +61,10 @@ jobs:
       - run: npm ci
       - name: Create the test database
         run: psql postgres://postgres@localhost:5432/postgres -c "CREATE DATABASE stockroom_step21_test"
+      # `wrangler types` learns the secrets' NAMES from .dev.vars, which git
+      # ignores; the example file has the same names with placeholder values.
       - name: Typecheck
-        run: npm run typecheck
+        run: cp .dev.vars.example .dev.vars && npm run typecheck
       - name: Tests (rules, tools, the cross-tenant suite, the data matrix and the tool contract)
         run: npm test
 
