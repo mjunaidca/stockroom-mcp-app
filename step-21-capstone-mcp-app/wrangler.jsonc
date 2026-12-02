@@ -39,9 +39,9 @@
 		// Step 20: the Stripe test-mode price ID of the Inventory plan (not a secret; set it after
 		// creating the products). The keys are secrets: STRIPE_SECRET_KEY and
 		// STRIPE_WEBHOOK_SECRET.
-		"STRIPE_PRICE_INVENTORY": "price_REPLACE_AFTER_stripe_setup",
+		"STRIPE_PRICE_INVENTORY": "price_1Ui3pEAALaqwFaR1T7UkSIf0",
 		// Stripe's customer-portal settings made by npm run stripe:setup.
-		"STRIPE_PORTAL_CONFIG": "bpc_REPLACE_AFTER_stripe_setup",
+		"STRIPE_PORTAL_CONFIG": "bpc_1Ui3pFAALaqwFaR1SqG5borT",
 		// The listing profile: "off" keeps every plan check but never shows
 		// plans or upgrade links, for a deployment listed in a directory that
 		// forbids upsells (ChatGPT's).
@@ -154,8 +154,8 @@
 		"staging": {
 			"vars": {
 				"BETTER_AUTH_URL": "https://stockroom-inventory-staging.mjunaidca.workers.dev",
-				"STRIPE_PRICE_INVENTORY": "price_REPLACE_AFTER_stripe_setup",
-				"STRIPE_PORTAL_CONFIG": "bpc_REPLACE_AFTER_stripe_setup",
+				"STRIPE_PRICE_INVENTORY": "price_1Ui3pEAALaqwFaR1T7UkSIf0",
+				"STRIPE_PORTAL_CONFIG": "bpc_1Ui3pFAALaqwFaR1SqG5borT",
 				"BILLING_UPSELL": "on"
 			},
 			// Own namespace ids, so staging's traffic never counts against

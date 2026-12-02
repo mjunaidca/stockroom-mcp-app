@@ -160,6 +160,9 @@ export function Account() {
                   {view.plans.map((p) => (
                     <Button
                       key={p.id}
+                      // Step 21: the label is long (price and limits); let it
+                      // wrap inside the card instead of running past its edge.
+                      className="h-auto! min-h-9 w-full whitespace-normal! py-2"
                       variant={p.id === wanted && c.id === focus ? "default" : "outline"}
                       disabled={busy !== null}
                       onClick={() => go("checkout", c.id, p.id)}
@@ -170,7 +173,7 @@ export function Account() {
                 </div>
               )}
               {isOwner && c.account.hasStripeCustomer && (
-                <Button variant="outline" disabled={busy !== null} onClick={() => go("portal", c.id)}>
+                <Button className="h-auto! min-h-9 w-full whitespace-normal! py-2" variant="outline" disabled={busy !== null} onClick={() => go("portal", c.id)}>
                   {busy === `portal:${c.id}:` ? "Opening Stripe…" : "Manage billing (change plan, cancel, invoices)"}
                 </Button>
               )}
