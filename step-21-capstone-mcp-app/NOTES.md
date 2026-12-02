@@ -2,7 +2,7 @@
 
 Live `/mcp` URL: **PENDING** (production: `https://stockroom-inventory.mjunaidca.workers.dev/mcp` once deployed)
 
-Staging: **PENDING** (`https://stockroom-inventory-staging.mjunaidca.workers.dev/mcp`)
+Staging: **https://stockroom-inventory-staging.mjunaidca.workers.dev/mcp** (live 2026-12-02; smoke test passed)
 
 ## In my words
 
@@ -13,15 +13,21 @@ Staging: **PENDING** (`https://stockroom-inventory-staging.mjunaidca.workers.dev
 Claude worked under Muhammad's delegation of 2026-12-01 23:18 UTC ("commit and iteratively commit and complete the project"). Commits are local; pushing, production secrets and the production deploy are his.
 
 1. **Push** the step 21 commits from GitHub Desktop (Claude's pushes to main are blocked by the permission settings, rightly).
-2. **Staging resources that need your login** (Neon has no CLI or API key on this laptop): see "Staging setup" below for the exact steps, in order.
-3. **Production secrets** (generated on your machine, never pasted into chat; each command reads the clipboard):
+2. **Staging:** live. Your remaining staging items (rotating the Neon password, the Stripe product and secrets) are under "Staging setup" below.
+3. **Production secrets.** Run these AFTER the first production deploy (step 4): the Worker must exist first. Each value is generated on your machine or read from the clipboard, and never shown:
    ```bash
-   openssl rand -base64 32 | npx wrangler secret put BETTER_AUTH_SECRET
+   openssl rand -base64 32 | tr -d '\n' | npx wrangler secret put BETTER_AUTH_SECRET
    ```
    ```bash
-   openssl rand -base64 48 | npx wrangler secret put CONFIRM_KEY
+   openssl rand -base64 48 | tr -d '\n' | npx wrangler secret put CONFIRM_KEY
    ```
-   Then copy the Stripe TEST secret key in the Stripe dashboard and run `pbpaste | npx wrangler secret put STRIPE_SECRET_KEY`, and the same for `STRIPE_WEBHOOK_SECRET` with the signing secret `npm run stripe:setup -- --webhook https://stockroom-inventory.mjunaidca.workers.dev/api/stripe/webhook` prints.
+   ```bash
+   pbpaste | npx wrangler secret put STRIPE_SECRET_KEY
+   ```
+   ```bash
+   node --env-file=../step-20-billing-and-distribution/.dev.vars scripts/stripe-setup.ts --webhook https://stockroom-inventory.mjunaidca.workers.dev/api/stripe/webhook | npx wrangler secret put STRIPE_WEBHOOK_SECRET
+   ```
+   For the third one, copy the Stripe TEST secret key from the Stripe dashboard first.
 4. **Approve** the production deploy in GitHub Actions (workflow `step-21`, environment `production`), after staging is green and the eval report for the current tool wording is committed.
 5. **Connectors:** add "Stockroom Inventory" as a custom connector in claude.ai (Settings, Connectors) and in ChatGPT (Settings, Apps and connectors, developer mode), with the production `/mcp` URL. Sign in, pick the Ridgeline company, allow the three scopes.
 6. **Cross-client pass:** run `evals/manual-pass.md` in claude.ai, Claude Desktop and ChatGPT and note the results below.
@@ -133,26 +139,34 @@ PENDING (Muhammad): `evals/manual-pass.md` in claude.ai, Claude Desktop and Chat
 
 ## Staging setup
 
-Done by Claude (2026-12-02), new resources only, nothing of step 20's touched:
-- D1 `stockroom-inventory-staging-auth` (`9087086e-…`) and `stockroom-inventory-auth` (`ed4e29cc-…`), both migrated (0001 to 0003); ids in `wrangler.jsonc`.
-- Queues `stockroom-inventory-imports`, `-imports-dlq`, `stockroom-inventory-staging-imports`, `-staging-imports-dlq`.
+Done by Claude on 2026-12-02, with new resources only (nothing of step 20's touched):
+- **Neon** (Muhammad's project, one branch, two databases): `invvent-st` is staging and `inventory-main` is production. Both are migrated (0001 to 0003). The connector role `stockroom_app` (no BYPASSRLS) has ONE password shared by both databases, because a role belongs to the branch. **Never run `npm run db:app-role:neon`**: it would reset the password that staging's Hyperdrive uses. The direct (not `-pooler`) addresses are in `.env.staging` and `.env.neon`, both git-ignored.
+- **Hyperdrive** (caching off, as `stockroom_app`): `stockroom-inventory-staging` (`cd195b3e…`) and `stockroom-inventory` (`386e6949…`). Ids are in `wrangler.jsonc`.
+- **D1**: `stockroom-inventory-staging-auth` and `stockroom-inventory-auth`, both migrated. **Queues**: the four `stockroom-inventory` queues.
+- **Staging Worker** deployed. Its secrets BETTER_AUTH_SECRET and CONFIRM_KEY were generated with openssl and piped into Wrangler, never shown. Smoke test: all 4 checks ok.
+- **Demo companies on staging**: Ridgeline Supply (Inventory plan, owner `ridgeline.owner@example.com`) and Gulf Coast Pool Supply (Free, owner `gulf.owner@example.com`). Both are seeded. Their test password is `DEMO_PASSWORD` in `.env.staging` (git-ignored, staging only). Sign in as the Ridgeline owner when you connect Claude and ChatGPT to staging.
+- **Not run on staging: the eval.** `evals/ci-signin.ts` signs in only to a local server, by design, so the eval ran locally on the same code (25/25, above). The manual pass in the real clients is the staging check.
 
-Needs Muhammad (no Neon CLI or API key on this laptop, and Claude may not read step 20's Stripe key):
-1. **Neon:** in the Neon Console create the project `stockroom-inventory` (Postgres 17), then a branch `staging`. For each branch copy the DIRECT owner address (Connect, Connection pooling OFF, role `neondb_owner`), then, in `step-21-capstone-mcp-app/`:
+**Still Muhammad's** (Claude's permission settings refuse anything that reads step 20's Stripe key):
+1. **Rotate the Neon owner password.** It was pasted in chat. In the Neon Console, reset `neondb_owner`'s password, then put the new address in both env files:
    ```bash
-   printf 'OWNER_DATABASE_URL="%s"
-' "$(pbpaste)" > .env.staging
+   printf 'OWNER_DATABASE_URL="%s"\n' "$(pbpaste)"
+   ```
+   That prints the line; replace the `OWNER_DATABASE_URL` line in `.env.staging` and `.env.neon` with it (use the DIRECT address, without `-pooler`, and change the database name for each). The connector role and the Hyperdrives are not affected.
+2. **Stripe product** (step 20's test account, its own product):
+   ```bash
+   node --env-file=../step-20-billing-and-distribution/.dev.vars scripts/stripe-setup.ts
+   ```
+   Send Claude the `STRIPE_PRICE_INVENTORY` and `STRIPE_PORTAL_CONFIG` ids it prints (they are not secrets), or put them in `wrangler.jsonc` in place of the `REPLACE_AFTER_stripe_setup` values.
+3. **Stripe secrets for staging.** Copy the TEST secret key from the Stripe dashboard, then:
+   ```bash
+   pbpaste | npx wrangler secret put STRIPE_SECRET_KEY --env staging
    ```
    ```bash
-   npm run db:migrate:staging && npm run db:app-role:staging
+   node --env-file=../step-20-billing-and-distribution/.dev.vars scripts/stripe-setup.ts --webhook https://stockroom-inventory-staging.mjunaidca.workers.dev/api/stripe/webhook | npx wrangler secret put STRIPE_WEBHOOK_SECRET --env staging
    ```
-   ```bash
-   set -a; source .env.staging; set +a; npx wrangler hyperdrive create stockroom-inventory-staging --caching-disabled --connection-string="$APP_DATABASE_URL"
-   ```
-   Then the same for `main` with `.env.neon`, `npm run db:migrate:neon && npm run db:app-role:neon`, and `npx wrangler hyperdrive create stockroom-inventory ...`. Hyperdrive ids are not secrets: tell Claude both, or put them in `wrangler.jsonc` (`REPLACE_AFTER_hyperdrive_create_staging` and `REPLACE_AFTER_hyperdrive_create`).
-2. **Stripe** (the step 20 test account, its own product): `node --env-file=../step-20-billing-and-distribution/.dev.vars scripts/stripe-setup.ts` prints the `STRIPE_PRICE_INVENTORY` and `STRIPE_PORTAL_CONFIG` ids for `wrangler.jsonc`.
-3. Then ask Claude to finish staging: staging secrets (BETTER_AUTH_SECRET and CONFIRM_KEY generated with openssl and piped, never shown; the Stripe key with `pbpaste`), `npm run deploy:staging`, the webhook with `stripe-setup.ts --webhook`, the seed (`npm run db:seed:staging -- <company> ridgeline`), the smoke test and the manual pass.
 
 ## Log
 
+- 2026-12-02 03:00 UTC: Neon databases migrated, Hyperdrives created, staging deployed and seeded (Ridgeline, Gulf Coast), smoke test passed. Production resources are ready; the production deploy goes through CI (your Approve).
 - 2026-12-01/02: prompts A to H committed one by one (baseline copy, rename to stockroom-inventory, platform/product reorganisation, inventory schema and isolation tests, sales deleted, SPEC.md and rules, owner role and the inventory tools and widgets, plans and imports). Local Postgres 17; no cloud resources created before staging.

@@ -100,7 +100,7 @@
 	"hyperdrive": [
 		{
 			"binding": "HYPERDRIVE",
-			"id": "REPLACE_AFTER_hyperdrive_create",
+			"id": "386e6949136c4998a6e53ab40f5552e9",
 			"localConnectionString": "postgres://stockroom_app:unused-local-trust@localhost:5432/stockroom_step21_dev"
 		}
 	],
@@ -170,7 +170,7 @@
 			"hyperdrive": [
 				{
 					"binding": "HYPERDRIVE",
-					"id": "REPLACE_AFTER_hyperdrive_create_staging",
+					"id": "cd195b3e9f2c480fa726b8508c420cf8",
 					"localConnectionString": "postgres://stockroom_app:unused-local-trust@localhost:5432/stockroom_step21_dev"
 				}
 			],
