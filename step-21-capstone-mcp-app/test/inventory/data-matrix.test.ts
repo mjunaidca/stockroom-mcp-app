@@ -21,6 +21,7 @@ const GRANTS: Record<string, string[]> = {
   audit_log: ["INSERT", "SELECT"],
   billing_accounts: ["INSERT", "SELECT", "UPDATE"],
   billing_checkouts: ["INSERT", "SELECT", "UPDATE"],
+  company_playbook: ["INSERT", "SELECT", "UPDATE"],
   company_settings: ["INSERT", "SELECT", "UPDATE"],
   deliveries: ["INSERT", "SELECT"],
   import_rows: ["INSERT", "SELECT"],

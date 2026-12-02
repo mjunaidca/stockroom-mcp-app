@@ -49,7 +49,16 @@ export async function startImport(tenant: TenantContext, kind: ImportKind, csv: 
   if (kind === "sales") {
     items = sumSales(file.good as { line: number; row: SalesRow }[]).map((s) => ({ kind: "sales", rows: s.lines.map(rowNumber), reference: s.reference, sku: s.sku, qty: s.qty }));
   } else if (kind === "count") {
-    items = (file.good as { line: number; row: CountRow }[]).map((g) => ({ kind: "count", rows: [rowNumber(g.line)], sku: g.row.sku, counted: g.row.counted_qty }));
+    // One count per SKU per file: the LAST row for a SKU wins (a corrected
+    // count further down the sheet), and every row for it shares the outcome.
+    // Codex review: two rows for one SKU used to record only the first.
+    const bySku = new Map<string, Extract<ImportItem, { kind: "count" }>>();
+    for (const g of file.good as { line: number; row: CountRow }[]) {
+      const key = g.row.sku.toLowerCase();
+      const seen = bySku.get(key);
+      bySku.set(key, { kind: "count", rows: [...(seen?.rows ?? []), rowNumber(g.line)], sku: g.row.sku, counted: g.row.counted_qty });
+    }
+    items = [...bySku.values()];
   } else {
     items = (file.good as { line: number; row: PriceListRow }[]).map((g) => ({
       kind: "price_list",

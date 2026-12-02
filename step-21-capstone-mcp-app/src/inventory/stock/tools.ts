@@ -150,6 +150,7 @@ export function registerStockTools(server: McpServer, tenant: TenantContext, con
           if (!floor.ok) return fail(floor.reason);
         }
         const limit = staffMayAdjust({ qty: change, unitCost: row.unitCost, onHand: row.onHand, limits: settings });
+        const confirmedByAdmin = !limit.ok;
         if (!limit.ok) {
           if (!atLeast(tenant.role, "admin")) {
             return fail(`${limit.reason} Ask an admin of your company to make this change.`);
@@ -158,14 +159,25 @@ export function registerStockTools(server: McpServer, tenant: TenantContext, con
             summary:
               kind === "counted"
                 ? `Record a count of ${qty} for ${row.sku} ${quoteValue(row.name)}: the books say ${row.onHand}, so this changes stock by ${change > 0 ? "+" : ""}${change}. ${limit.reason}`
-                : `Change the stock of ${row.sku} ${quoteValue(row.name)} by ${qty > 0 ? "+" : ""}${qty} (${reason}${note ? `: ${note}` : ""}), from ${row.onHand} to ${row.onHand + qty}. ${limit.reason}`,
+                : `Change the stock of ${row.sku} ${quoteValue(row.name)} by ${qty > 0 ? "+" : ""}${qty} (${reason}${note ? `, note: ${quoteValue(note)}` : ""}), from ${row.onHand} to ${row.onHand + qty}. ${limit.reason}`,
           });
           if (!decision.go) return decision.reply;
         }
-        // 2. The change, in one transaction. A count re-reads the shelf under
-        // a lock, so a sale recorded meanwhile is included in the difference.
-        const result = await forTenant(tenant, "write", (tx) =>
-          kind === "counted"
+        // 2. The change, in one transaction, decided AGAIN on fresh facts:
+        // the shelf row is locked, and the settings and cost re-read, so a
+        // sale or a lowered limit between the question and the write can't
+        // let an oversized change through without an admin (Codex review).
+        const result = await forTenant(tenant, "write", async (tx) => {
+          await tx.query("SELECT 1 FROM stock_levels WHERE org_id = $1 AND product_id = $2 FOR UPDATE", [tx.orgId, row.productId]);
+          const [now] = await stockFacts(tx, { productIds: [row.productId] });
+          const nowChange = kind === "counted" ? qty - now!.onHand : qty;
+          const nowLimit = staffMayAdjust({ qty: nowChange, unitCost: now!.unitCost, onHand: now!.onHand, limits: await readSettings(tx) });
+          if (!nowLimit.ok && !confirmedByAdmin) throw new Refused(`The stock or the company's limits changed while you were asking: ${nowLimit.reason} Ask again.`);
+          if (kind === "adjusted") {
+            const floor = checkNotBelowZero(now!.onHand, qty);
+            if (!floor.ok) throw new Refused(floor.reason);
+          }
+          return kind === "counted"
             ? recordCount(tx, { productId: row.productId, counted: qty, sourceType: "count", userId: tenant.userId })
             : recordMovement(tx, {
                 productId: row.productId,
@@ -174,8 +186,8 @@ export function registerStockTools(server: McpServer, tenant: TenantContext, con
                 reason: note ? `${reason}: ${note}` : reason!,
                 sourceType: "manual",
                 userId: tenant.userId,
-              }),
-        );
+              });
+        });
         logEvent(tenant, "stock_adjusted", { kind, change });
         const text =
           kind === "counted"
@@ -185,6 +197,7 @@ export function registerStockTools(server: McpServer, tenant: TenantContext, con
             : `Recorded ${qty > 0 ? "+" : ""}${qty} ${row.sku} (${reason}). On hand: ${row.onHand} -> ${result.onHand}.`;
         return { content: [{ type: "text", text }], structuredContent: { sku: row.sku, on_hand_before: row.onHand, on_hand: result.onHand, change, recorded: result.recorded } };
       } catch (error) {
+        if (error instanceof Refused) return fail(error.message);
         return databaseUnavailable("adjust_stock", tenant, error);
       }
     },

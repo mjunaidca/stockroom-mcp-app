@@ -9,6 +9,8 @@ import { adminOnly, databaseUnavailable, readOnly } from "../../platform/server"
 import { atLeast, currentTenant, logEvent, requestIdFor, type TenantContext } from "../../platform/tenant";
 import { IMPORT_KINDS, parseCsv } from "./rules";
 import { INLINE_MAX_ROWS, startImport, type StartResult } from "./start";
+import { importStatus, statusResult } from "./status";
+import { clientSupportsTasks, taskFor } from "./tasks";
 
 export const UPLOAD_TTL_MINUTES = 15;
 export const UPLOAD_MAX_ROWS = 5000;
@@ -68,7 +70,7 @@ export function registerImportTools(server: McpServer, tenant: TenantContext): v
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
-    async ({ kind, csv }) => {
+    async ({ kind, csv }, ctx) => {
       if (!atLeast(tenant.role, "admin")) return adminOnly("import files", tenant.role);
       try {
         const parsed = csv ? parseCsv(csv) : null;
@@ -82,6 +84,20 @@ export function registerImportTools(server: McpServer, tenant: TenantContext): v
         }
         const r = await startImport(tenant, kind, csv, INLINE_MAX_ROWS);
         if (!r.ok) return { content: [{ type: "text", text: r.reason }], isError: true };
+        // Step 21: a client that supports MCP Tasks gets a task ticket to
+        // follow (tasks/get); every other client follows with check_import.
+        if (clientSupportsTasks(ctx.mcpReq.envelope)) {
+          const status = await importStatus(tenant, r.importId);
+          if (status) {
+            const { result: _result, error: _error, ...task } = taskFor(status) as ReturnType<typeof taskFor> & { result?: unknown; error?: unknown };
+            return {
+              resultType: "task" as const,
+              ...task,
+              content: [],
+              structuredContent: { import_id: r.importId, upload_url: null, rows: r.rows, queued: r.queued, refused_now: r.refusedNow },
+            };
+          }
+        }
         return { content: [{ type: "text", text: startedText(r) }], structuredContent: { import_id: r.importId, upload_url: null, rows: r.rows, queued: r.queued, refused_now: r.refusedNow } };
       } catch (error) {
         return databaseUnavailable("import_inventory_file", tenant, error);
@@ -109,36 +125,9 @@ export function registerImportTools(server: McpServer, tenant: TenantContext): v
     async ({ import_id }) => {
       if (!atLeast(tenant.role, "admin")) return adminOnly("check imports", tenant.role);
       try {
-        const out = await forTenant(tenant, "read", async (tx) => {
-          const [run] = await tx.query<{ kind: string; row_count: number; finished: boolean; stopped_reason: string | null; minutes: number }>(
-            `SELECT kind, row_count, finished_at IS NOT NULL AS finished, stopped_reason, extract(epoch FROM now() - started_at)::int / 60 AS minutes
-               FROM imports WHERE org_id = $1 AND import_id = $2`,
-            [tx.orgId, import_id],
-          );
-          if (!run) return null;
-          const counts = await tx.query<{ outcome: string; n: number }>("SELECT outcome, count(*)::int AS n FROM import_rows WHERE org_id = $1 AND import_id = $2 GROUP BY outcome", [tx.orgId, import_id]);
-          const problems = await tx.query<{ row: number; outcome: string; reason: string | null }>(
-            `SELECT row_number AS row, outcome, reason FROM import_rows WHERE org_id = $1 AND import_id = $2 AND outcome IN ('failed', 'refused') ORDER BY row_number LIMIT 20`,
-            [tx.orgId, import_id],
-          );
-          return { run, counts, problems };
-        });
-        if (!out) return { content: [{ type: "text", text: `There is no import ${import_id} in this company.` }], isError: true };
-        const by = Object.fromEntries(out.counts.map((c) => [c.outcome, c.n])) as Record<string, number>;
-        const done = (by.imported ?? 0) + (by.already_imported ?? 0) + (by.failed ?? 0) + (by.refused ?? 0);
-        const counts = { imported: by.imported ?? 0, already_imported: by.already_imported ?? 0, failed: by.failed ?? 0, refused: by.refused ?? 0, waiting: Math.max(0, out.run.row_count - done) };
-        // Nothing written for 15 minutes and not finished: the batches never
-        // reached the queue (or are stuck). Say so, and what to do.
-        const state = out.run.stopped_reason ? "stopped" : out.run.finished ? "finished" : out.run.minutes >= 15 && done === counts.failed ? "stalled" : "in_progress";
-        const text =
-          `Import ${import_id} (${out.run.kind}): ${state.replace("_", " ")}. ${counts.imported} imported, ${counts.already_imported} already imported before, ${counts.failed} failed, ${counts.refused} refused, ${counts.waiting} waiting.` +
-          (out.run.stopped_reason ? ` Stopped because: ${out.run.stopped_reason}` : "") +
-          (state === "stalled" ? " Nothing has been written for 15 minutes: run the same file again (rows already imported are skipped)." : "") +
-          (out.problems.length ? `\n${out.problems.map((p) => `- row ${p.row}: ${p.outcome}${p.reason ? `: ${p.reason}` : ""}`).join("\n")}` : "");
-        return {
-          content: [{ type: "text", text }],
-          structuredContent: { import_id, kind: out.run.kind, state, rows: out.run.row_count, counts, problems: out.problems, stopped_reason: out.run.stopped_reason },
-        };
+        const status = await importStatus(tenant, import_id);
+        if (!status) return { content: [{ type: "text", text: `There is no import ${import_id} in this company.` }], isError: true };
+        return statusResult(status);
       } catch (error) {
         return databaseUnavailable("check_import", tenant, error);
       }

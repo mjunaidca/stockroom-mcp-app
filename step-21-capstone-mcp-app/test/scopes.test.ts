@@ -87,8 +87,15 @@ describe("a token without the tool's scope", () => {
 });
 
 describe("methods that are not tools", () => {
-  it("the only non-tool method with a scope is resources/read", () => {
-    expect(METHOD_SCOPES).toEqual({ "resources/read": SCOPES.read });
+  it("the non-tool methods with a scope: resources/read and the Tasks methods", () => {
+    expect(METHOD_SCOPES).toEqual({ "resources/read": SCOPES.read, "tasks/get": SCOPES.read, "tasks/update": SCOPES.write, "tasks/cancel": SCOPES.write });
+  });
+
+  it("tasks/cancel needs stockroom:write", async () => {
+    const reader = await withScopes(admin, "openid stockroom:read");
+    const res = await call(reader, "tasks/cancel", { taskId: "imp-1" });
+    expect(res.status).toBe(403);
+    expect(res.headers.get("www-authenticate")).toMatch(/scope="stockroom:write"/);
   });
 
   it("reading a widget needs stockroom:read; listing them needs nothing", async () => {

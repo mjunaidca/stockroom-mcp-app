@@ -103,15 +103,27 @@ export async function consumeImportBatch(msg: ImportMessage): Promise<void> {
     return;
   }
   await forTenant(who.ctx, "write", async (tx) => {
+    // A run that was stopped (cancelled through tasks/cancel, or a batch gave
+    // up) writes nothing more: the rest of its rows are refused with why.
+    const [run] = await tx.query<{ stopped_reason: string | null }>("SELECT stopped_reason FROM imports WHERE org_id = $1 AND import_id = $2", [tx.orgId, msg.importId]);
+    if (run?.stopped_reason) {
+      await recordOutcomes(tx, msg.importId, msg.items.map((i) => ({ rows: i.rows, outcome: "refused", reason: run.stopped_reason })));
+      await finishIfDone(tx, msg.importId);
+      return;
+    }
     const seen = new Set(
       (await tx.query<{ row_number: number }>("SELECT row_number FROM import_rows WHERE org_id = $1 AND import_id = $2 AND row_number = ANY($3::int[])", [tx.orgId, msg.importId, msg.items.flatMap((i) => i.rows)])).map(
         (r) => r.row_number,
       ),
     );
     const todo = msg.items.filter((i) => !i.rows.every((r) => seen.has(r)));
-    // The plan is read (and the billing row locked) once per batch, only
-    // when the batch could create products.
-    const plan = msg.kind === "price_list" && todo.length ? await lockPlan(tx) : null;
+    // The plan, read fresh before every batch with the billing row locked
+    // (SPEC.md 7.1), so this batch is decided on the plan as it is NOW.
+    // What an import can break mid-run is the stocked-product limit (a
+    // price list creating products), checked per row in applyItem; the
+    // imports-a-month slot was taken when the import started, so a company
+    // that drops to Free still finishes the import it already started.
+    const plan = await lockPlan(tx);
     const outcomes: Outcome[] = [];
     for (const item of todo) outcomes.push(await applyItem(tx, msg, item, userId, plan));
     await recordOutcomes(tx, msg.importId, outcomes);

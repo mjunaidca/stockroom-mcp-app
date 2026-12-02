@@ -17,6 +17,10 @@ import { registerSupplierTools } from "./suppliers/tools";
 import { registerPurchasingTools } from "./purchasing/tools";
 import { registerDashboardTools } from "./dashboard/tools";
 import { registerImportTools } from "./imports/tools";
+import { registerImportTasks } from "./imports/tasks";
+import { registerPlaybookTools } from "./skills/tools";
+import { skillsExtension } from "./skills/skills";
+import { registerStockHistory } from "./stock/history";
 import { widgets } from "./widgets";
 
 // Tools that act for the whole company: they need the stockroom:admin scope
@@ -29,6 +33,8 @@ export const ADMIN_TOOLS: ReadonlySet<string> = new Set([
   "cancel_purchase_order",
   "import_inventory_file",
   "check_import",
+  "update_company_playbook",
+  "list_audit_log",
   "list_company_members",
   "invite_member",
   "remove_member",
@@ -36,6 +42,12 @@ export const ADMIN_TOOLS: ReadonlySet<string> = new Set([
 ]);
 
 export function registerInventoryTools(server: McpServer, tenant: TenantContext, confirmations: RequestStateCodec<Sealed>): void {
+  // Step 21 extensions. Skills over MCP: the shared weekly-reorder-review
+  // skill and the company's own playbook (attached before any request is
+  // handled, as the SDK requires). MCP Tasks: CSV imports as tasks.
+  skillsExtension(tenant).attach(server);
+  registerImportTasks(server, tenant);
+
   // The chat widgets (MCP Apps). Each one is a ui:// resource the host reads
   // and draws in a sandboxed frame; a tool names the widget it wants in
   // _meta.ui.resourceUri. The page holds no data: that arrives from the
@@ -51,6 +63,8 @@ export function registerInventoryTools(server: McpServer, tenant: TenantContext,
   registerPurchasingTools(server, tenant, confirmations);
   registerDashboardTools(server, tenant);
   registerImportTools(server, tenant);
+  registerStockHistory(server, tenant);
+  registerPlaybookTools(server, tenant, confirmations);
   registerCompanyTools(server, tenant, confirmations);
   registerBillingTools(server, tenant);
 }

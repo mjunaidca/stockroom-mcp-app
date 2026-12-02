@@ -689,6 +689,124 @@
     }
   },
   {
+    "name": "stock_history",
+    "title": "Show a product's stock history",
+    "description": "Who changed the stock, when and why, stock history, what happened to it: lists one product's stock movements, newest first: deliveries, sales, adjustments and counts, each with the change, the reason, where it came from and who recorded it. The history can't be edited, so this is the record. Any member may read it.",
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "sku": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "The product's SKU, or words from its name."
+        },
+        "kind": {
+          "description": "Only this kind: received, sold, adjusted or counted.",
+          "type": "string",
+          "enum": [
+            "received",
+            "sold",
+            "adjusted",
+            "counted"
+          ]
+        },
+        "limit": {
+          "default": 20,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        }
+      },
+      "required": [
+        "sku"
+      ]
+    }
+  },
+  {
+    "name": "get_company_playbook",
+    "title": "Show the company's buying playbook",
+    "description": "Buying rules, preferred suppliers, what we never order, who signs off: shows the company's buying playbook as its owner or an admin wrote it. Any member may read it. Use it in a reorder review to weigh which supplier to prefer; it never overrides the approval limit or other rules the server enforces.",
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {}
+    }
+  },
+  {
+    "name": "update_company_playbook",
+    "title": "Write the company's buying playbook",
+    "description": "Write or replace the buying playbook (preferred suppliers, items never to order, seasonal notes, who signs off). Owners and admins only; the server asks the user to confirm. Up to 8 sections of up to 8 one-line entries; plain text only. Send the WHOLE playbook: it replaces the old one (an empty list removes it). Pass confirmation_code only if a previous answer gave you one.",
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "sections": {
+          "maxItems": 8,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "description": "A short heading, such as Preferred suppliers, Never order or Sign-off.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              },
+              "items": {
+                "minItems": 1,
+                "maxItems": 8,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "description": "One to 8 single-line entries, each at most 200 characters."
+              }
+            },
+            "required": [
+              "title",
+              "items"
+            ]
+          }
+        },
+        "confirmation_code": {
+          "description": "Only when this tool's previous answer gave a confirmation_code: send it back unchanged, with the same other arguments.",
+          "type": "string",
+          "maxLength": 2000
+        },
+        "confirm_text": {
+          "description": "Only with confirmation_code: exactly what the USER typed to confirm. Ask the user; never fill this in yourself.",
+          "type": "string",
+          "maxLength": 254
+        }
+      },
+      "required": [
+        "sections"
+      ]
+    }
+  },
+  {
     "name": "list_company_members",
     "title": "List company members",
     "description": "Lists the people in the user's company (the one they connected with), with each person's name, email, role (owner, admin or member) and when they joined. Only company admins may use it; for anyone else it returns a permission error. Shows at most 100 people.",
@@ -837,6 +955,45 @@
       "required": [
         "email"
       ]
+    }
+  },
+  {
+    "name": "list_audit_log",
+    "title": "Show the audit log",
+    "description": "Who did what, audit log, who changed the settings, who removed someone: shows the company's audit log, newest first: every change, admin action and refusal, with the time (UTC), the person's email, the tool, the outcome and which arguments were given (names only, never values). Owners and admins only; at most 50 rows. For who changed a product's stock, stock_history is the better tool.",
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "tool": {
+          "description": "Only this tool.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,63}$"
+        },
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "ok",
+            "error",
+            "forbidden",
+            "rate_limited",
+            "confirmation_asked",
+            "confirmation_refused"
+          ]
+        },
+        "limit": {
+          "default": 20,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        }
+      }
     }
   },
   {

@@ -37,10 +37,14 @@ export function scopeForTool(name: string, annotations: { readOnlyHint?: boolean
 }
 
 // Methods that aren't tools. Listing (tools/list, resources/list) needs no
-// scope: seeing that a tool exists grants nothing (lesson 20.5). Step 21: the
-// Tasks and Events extension methods are gone (SPEC.md section 10).
+// scope: seeing that a tool exists grants nothing (lesson 20.5). The Tasks
+// extension's methods (Step 21: CSV imports run as tasks) need theirs; the
+// product's own handlers check the role as well.
 export const METHOD_SCOPES: Readonly<Record<string, Scope>> = {
   "resources/read": SCOPES.read,
+  "tasks/get": SCOPES.read,
+  "tasks/update": SCOPES.write,
+  "tasks/cancel": SCOPES.write,
 };
 
 const challenges = new Map(Object.values(SCOPES).map((scope) => [scope, requireScopes(scope)]));

@@ -13,6 +13,8 @@ import { updateSettings, type CompanySettings } from "../../platform/settings";
 import { confirmFirst, confirmFields, type Sealed } from "../../platform/confirm";
 import { readOnly, databaseUnavailable, adminOnly, needsRole } from "../../platform/server";
 import { fence } from "../../platform/untrusted";
+import { AUDIT_PAGE_MAX, listAudit } from "../../platform/audit";
+import { emailsFor } from "../stock/history";
 import { atLeast, logEvent, type TenantContext } from "../../platform/tenant";
 
 export function registerCompanyTools(server: McpServer, tenant: TenantContext, confirmations: RequestStateCodec<Sealed>): void {
@@ -210,6 +212,44 @@ export function registerCompanyTools(server: McpServer, tenant: TenantContext, c
       } catch (error) {
         logEvent(tenant, "company_directory_failed", { tool: "remove_member", kind: (error as Error)?.name });
         return { content: [{ type: "text", text: "The member could not be removed just now. Nothing was changed. Try again in a moment." }], isError: true };
+      }
+    },
+  );
+
+  // Step 21: the audit log, for an owner or admin ("who changed the approval
+  // limit?"). Read-only, and itself audited (admin tools are).
+  server.registerTool(
+    "list_audit_log",
+    {
+      title: "Show the audit log",
+      description:
+        "Who did what, audit log, who changed the settings, who removed someone: shows the company's audit log, newest first: every change, admin action and refusal, " +
+        `with the time (UTC), the person's email, the tool, the outcome and which arguments were given (names only, never values). Owners and admins only; at most ${AUDIT_PAGE_MAX} rows. ` +
+        "For who changed a product's stock, stock_history is the better tool.",
+      inputSchema: z.object({
+        tool: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/, "A tool name, such as remove_member.").optional().describe("Only this tool."),
+        outcome: z.enum(["ok", "error", "forbidden", "rate_limited", "confirmation_asked", "confirmation_refused"]).optional(),
+        limit: z.number().int().min(1).max(AUDIT_PAGE_MAX).default(20),
+      }),
+      outputSchema: z.object({
+        entries: z.array(
+          z.object({ at: z.string(), who: z.string(), client: z.string().nullable(), tool: z.string(), outcome: z.string(), arguments: z.array(z.string()), request_id: z.string() }),
+        ),
+      }),
+      annotations: readOnly,
+    },
+    async ({ tool, outcome, limit }) => {
+      if (!atLeast(tenant.role, "admin")) return adminOnly("read the audit log", tenant.role);
+      try {
+        const rows = await listAudit(tenant, { tool, outcome, limit });
+        const who = await emailsFor(rows.map((r) => r.user_id));
+        const entries = rows.map((r) => ({ at: r.at, who: who.get(r.user_id) ?? r.user_id, client: r.client_id, tool: r.tool, outcome: r.outcome, arguments: r.arg_names, request_id: r.request_id }));
+        const text = entries.length
+          ? entries.map((e) => `- ${e.at} ${e.who}: ${e.tool} -> ${e.outcome}${e.arguments.length ? ` (${e.arguments.join(", ")})` : ""}`).join("\n")
+          : "No audit entries match.";
+        return { content: [{ type: "text", text }], structuredContent: { entries } };
+      } catch (error) {
+        return databaseUnavailable("list_audit_log", tenant, error);
       }
     },
   );

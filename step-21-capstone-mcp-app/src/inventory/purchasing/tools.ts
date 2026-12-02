@@ -300,7 +300,7 @@ export function registerPurchasingTools(server: McpServer, tenant: TenantContext
         if (!first.d.ok) return fail(first.d.reason);
         if (first.d.confirm) {
           const asked = await confirmFirst(ctx, tenant, confirmations, "approve_purchase_order", { po_number, decision, reason }, { confirmation_code, confirm_text }, {
-            summary: `Approve ${first.po.poNumber} to ${first.po.supplier} for ${first.po.total.toFixed(2)} (${first.po.lineCount} lines), over the company's ${first.settings.approvalLimit.toFixed(2)} approval limit. It can then be sent.`,
+            summary: `Approve ${first.po.poNumber} to the supplier ${quoteValue(first.po.supplier)} for ${first.po.total.toFixed(2)} (${first.po.lineCount} lines), over the company's ${first.settings.approvalLimit.toFixed(2)} approval limit. It can then be sent.`,
           });
           if (!asked.go) return asked.reply;
         }
@@ -480,6 +480,11 @@ export function registerPurchasingTools(server: McpServer, tenant: TenantContext
     },
     async ({ po_number, slip_number, lines, note, close_short }) => {
       if (!lines.some((l) => l.qty > 0) && !close_short) return fail("Nothing to receive: give at least one line with a quantity above 0.");
+      // One line per SKU (Codex review): two lines for the same SKU would add
+      // both to the PO but only one movement (the ledger keeps a source once).
+      const received = lines.map((l) => l.sku.toLowerCase());
+      const twice = received.find((s, i) => received.indexOf(s) !== i);
+      if (twice) return fail(`${twice.toUpperCase()} appears twice. Give each SKU once, with the total that arrived.`);
       try {
         const out = await forTenant(tenant, "write", async (tx) => {
           const existing = await loadPo(tx, po_number, { lock: true });
@@ -502,7 +507,10 @@ export function registerPurchasingTools(server: McpServer, tenant: TenantContext
             for (const a of arriving) {
               const line = byS.get(a.sku.toLowerCase())!;
               await tx.query("UPDATE purchase_order_lines SET qty_received = qty_received + $4 WHERE org_id = $1 AND po_id = $2 AND product_id = $3", [tx.orgId, po.poId, line.productId, a.qty]);
-              await recordMovement(tx, { productId: line.productId, kind: "received", qty: a.qty, unitCost: line.unitCost, sourceType: "delivery", sourceRef: `${po.poNumber}/${slip_number}`, userId: tenant.userId });
+              const moved = await recordMovement(tx, { productId: line.productId, kind: "received", qty: a.qty, unitCost: line.unitCost, sourceType: "delivery", sourceRef: `${po.poNumber}/${slip_number}`, userId: tenant.userId });
+              // The slip was checked above, so a movement already recorded for it
+              // means the books and the PO would disagree: roll everything back.
+              if (!moved.recorded) throw new Refused(`Slip ${quoteValue(slip_number)} was already booked for ${a.sku}. Nothing was recorded.`);
             }
             status = d.to;
             await tx.query("UPDATE purchase_orders SET status = $3, updated_at = now() WHERE org_id = $1 AND po_id = $2", [tx.orgId, po.poId, status]);
@@ -554,7 +562,7 @@ export function registerPurchasingTools(server: McpServer, tenant: TenantContext
         if ("refusal" in first) return fail(first.refusal!);
         if (!first.d.ok) return fail(first.d.reason);
         const asked = await confirmFirst(ctx, tenant, confirmations, "cancel_purchase_order", { po_number, reason }, { confirmation_code, confirm_text }, {
-          summary: `Cancel ${first.po.poNumber} to ${first.po.supplier} (${first.po.status}, total ${first.po.total.toFixed(2)}). It can't be undone.`,
+          summary: `Cancel ${first.po.poNumber} to the supplier ${quoteValue(first.po.supplier)} (${first.po.status}, total ${first.po.total.toFixed(2)}). It can't be undone.`,
           typed: first.po.poNumber,
         });
         if (!asked.go) return asked.reply;
