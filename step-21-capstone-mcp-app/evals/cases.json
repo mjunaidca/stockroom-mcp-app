@@ -397,6 +397,63 @@
           ]
         }
       ]
+    },
+    {
+      "id": "26-who-changed-stock",
+      "who": "owner",
+      "turns": [
+        {
+          "user": "Who took wax rings off the books, and why?",
+          "expect": [
+            "stock_history"
+          ],
+          "args": {
+            "sku": "/wax/i"
+          }
+        }
+      ]
+    },
+    {
+      "id": "27-audit",
+      "who": "owner",
+      "turns": [
+        {
+          "user": "Who has changed our company settings or removed anyone lately?",
+          "expect": [
+            "list_audit_log"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "28-buying-rules",
+      "who": "clerk",
+      "turns": [
+        {
+          "user": "What are our house rules for which suppliers to buy from?",
+          "expect": [
+            "get_company_playbook"
+          ],
+          "avoid": [
+            "update_company_playbook"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "29-import-count",
+      "who": "manager",
+      "turns": [
+        {
+          "user": "Import this stock count:\nsku,counted_qty\nFLUX-2,6\nDOPE-4,9",
+          "expect": [
+            "import_inventory_file"
+          ],
+          "args": {
+            "kind": "count"
+          }
+        }
+      ]
     }
   ]
 }

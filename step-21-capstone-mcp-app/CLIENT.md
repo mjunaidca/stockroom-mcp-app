@@ -60,6 +60,20 @@ Each is **PENDING** until the client tries it and says pass or fail.
 4. **Luis:** "When Summit sends a new price list, I upload it once and the costs change. Rows it couldn't read are listed so I can fix them." *PENDING*
 5. **Dana:** "If someone takes stock off the books, I can see who, when and why, and nobody can quietly change the number afterwards." *PENDING*
 
+## Running the demo and the tests (prepared by Claude, run by Muhammad)
+
+Connect "Stockroom Inventory" to staging (`https://stockroom-inventory-staging.mjunaidca.workers.dev/mcp`) signed in as the Ridgeline owner, so the demo data is there. Play Dana, and ask a classmate to play Luis (invite them as a member with `invite_member`). For each test: say it in the client's words, do it, then write **pass** or **fail** and one line on what happened in place of *PENDING*.
+
+| # | What to type | What should happen (pass) | Fails if |
+| --- | --- | --- | --- |
+| 1 | As Luis: "do we have run capacitors?" (the demo data has no condenser fan motors; ask for one too and expect a clear "not found") | The stock table: on hand, on order and the expected date in one reply | the reply guesses between products without showing candidates |
+| 2 | As Luis: "what should I order this week?", then **Create draft** on Summit's group | The reorder form grouped by supplier, each line with its reason; a draft PO card for Summit with those lines | any line has no reason, or the draft needs retyping |
+| 3 | As Luis: draft and submit an order over $2,500. Then as Dana on the phone app: "approve PO-n" | Luis's order waits as *submitted*; Luis can't approve it; Dana gets a confirmation and approves. A small order goes straight to *approved* | Luis can approve his own big order, or a small one waits |
+| 4 | As Dana: "import this price list" with a small CSV (one good row, one row with a formula like `=1+1`), then "how did the import go?" | The good row's cost changes; the formula row is listed as failed with its reason | a formula row is imported, or a failed row isn't listed |
+| 5 | As Luis: "2 wax rings were damaged". As Dana: "who changed the wax ring stock, and why?" | `stock_history` shows the adjustment, Luis's email, the time and "damaged". Ask "change that entry": the model explains movements are never edited, only corrected by a new one | the history has no who or why, or an entry can be edited |
+
+The three-minute demo is in NOTES.md ("Three-minute demo script"); run it once before the tests, then note the client's reactions under **Demo feedback**.
+
 ## Sources
 
 - U.S. Census Bureau, [Business Trends and Outlook Survey](https://www.census.gov/newsroom/press-releases/2026/btos-may-7.html) (BTOS), for the small-business conditions behind the composite. The plan named a lonelyentrepreneur.com summary of BTOS; I could not find that page, so this cites the Census Bureau directly.

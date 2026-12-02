@@ -88,6 +88,10 @@ Every tool: Zod 4 input, no company or user id, structured output plus a one-lin
 | `save_supplier` | name, lead_time_days, min_order_value, free_freight_over, payment_terms, contact_email | admin, idempotent |
 | `import_inventory_file` | kind sales/count/price_list, csv inline up to 200 rows, else a one-time 15-minute upload link to the signed-in `/imports` page bound to company, user and kind | admin |
 | `check_import` | import_id | admin, read (status, counts, first 20 failed rows) |
+| `stock_history` | sku, kind?, limit 1–50 | read (who, when, why; section 9b) |
+| `get_company_playbook` | none | read (section 9b) |
+| `update_company_playbook` | sections [title, items] | admin, destructive, confirmation (section 9b) |
+| `list_audit_log` | tool?, limit | admin, read (section 9b) |
 
 Platform tools: `get_my_plan`, `upgrade_plan`, `update_company_settings` (owner), `list_company_members`, `invite_member`, `remove_member`.
 
@@ -131,8 +135,15 @@ Threats and tests: cross-tenant; staff self-approval and demotion; injection in 
 
 Tests: rules (no database), integration (local Postgres 17), tenancy. Evals: 25 prompts including 5 traps, in claude.ai, Claude Desktop and ChatGPT. Observability: a JSON log line and a span per tool call.
 
+## 9b. Added in the final pass (2026-12-02, Muhammad's delegation)
+
+- **Skills over MCP** (an extension): a shared `weekly-reorder-review` skill (how to walk an owner through the Monday review with the tools) and a per-company `company-playbook` skill rendered from `company_playbook` (preferred suppliers, items never to order, who signs off), listed only to that company's members, `cacheScope: private`. Rules stay in code; judgment goes in skills. Tools `get_company_playbook` (any member; the fallback for ChatGPT, which doesn't request skills) and `update_company_playbook` (owner or admin, confirmation).
+- **MCP Tasks for CSV imports** (an extension): `import_inventory_file` returns a task ticket to clients that declare Tasks; `tasks/get` and `tasks/cancel` read and stop the import through the imports table and the Queue (no Workflow). `check_import` stays the fallback for every other client.
+- **`stock_history`** (sku, kind, limit; any member): one product's movements with who, when and why: CLIENT.md acceptance test 5.
+- **`list_audit_log`** (owner or admin): who did what, by email.
+
 ## 10. Out of scope for v1
 
-QuickBooks sync, barcodes, multiple warehouses, lots and expiry, emailing POs, supplier portals, Skills, Workflows, Tasks, Events, search by meaning, SSO, the dedicated database tier, directory listing.
+QuickBooks sync, barcodes, multiple warehouses, lots and expiry, emailing POs, supplier portals, Workflows, Events, search by meaning, SSO, the dedicated database tier, directory listing. (Skills and Tasks moved into v1 in section 9b.)
 
 Open-question defaults: staff may send once approved; limit $2,500; Free is 2 users and 100 products; Neon staging is a branch; team tools stay in chat.

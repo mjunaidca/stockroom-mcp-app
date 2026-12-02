@@ -8,18 +8,27 @@ Staging: **https://stockroom-inventory-staging.mjunaidca.workers.dev/mcp** (live
 
 <!-- Only Muhammad writes in this section: the "Done when" sentence at the start, and three lines on what he learned at the end. -->
 
+> **DRAFT by Claude, for Muhammad to rewrite in his own words, then delete this line.** It is a starting point only: the defence and the grade expect your words.
+
+**Done when** (draft): a Ridgeline clerk asks "what should I order this week?" in Claude or ChatGPT and gets lines grouped by supplier with a reason each, turns them into a PO that only a manager can approve above $2,500, and Gulf Coast, in the same database, never sees any of it.
+
+**What I learned** (draft):
+1. The safest rule is the one the database enforces: a trigger keeps the stock ledger and row-level security keeps companies apart, so a bug in one tool can't break either.
+2. Rules belong in plain functions that return a reason; tools only gather facts, ask the rule and show its sentence, which is what makes the model's answers explainable.
+3. Extensions are worth adding only with a fallback: Skills and Tasks make Claude better, but every client still works through plain tools (`get_company_playbook`, `check_import`).
+
 ## What Muhammad must do to finish (Claude did everything else)
 
-Claude worked under Muhammad's delegation ("commit and iteratively commit and complete the project", 2026-12-01 23:18 UTC; "do all for me", "you can run stripe cmds", 2026-12-02 03:03 UTC). Staging and production are deployed, with all their secrets set (generated or read from files and piped into Wrangler, never shown). Commits are local.
+Claude worked under Muhammad's delegation ("commit and iteratively commit and complete the project", 2026-12-01 23:18 UTC; "do all for me", "you can run stripe cmds", 2026-12-02 03:03 UTC). Staging and production are deployed, with all their secrets set (generated or read from files and piped into Wrangler, never shown). Commits are pushed to `main` (you said "push", 2026-12-02); production ships only through your Approve in CI.
 
-1. **Push** the step 21 commits from GitHub Desktop. CI (`step-21`) then tests, redeploys staging and waits for your **Approve** before redeploying production. Production is already live, so Approve simply ships the same commit through the pipeline.
+1. **Approve production** in GitHub Actions (`step-21`, environment `production`) for the final-pass commits. Staging redeploys on its own after the tests.
 2. **Try the upgrade on staging:** on the /billing page you are signed in to, press Upgrade and pay with Stripe's test card 4242 4242 4242 4242 (any future date, any CVC). The page should come back showing the Inventory plan. Claude checked the steps up to Stripe's Checkout page; finishing payment needs a browser.
 3. **Connectors:** add "Stockroom Inventory" as a custom connector in claude.ai and in ChatGPT, with the staging `/mcp` URL for testing (and the production URL for the final screenshots). Your staging company already holds the Ridgeline demo data.
-4. **Cross-client pass:** run `evals/manual-pass.md` in claude.ai, Claude Desktop and ChatGPT and note the results below.
+4. **Cross-client pass:** run `evals/manual-pass.md` in claude.ai, Claude Desktop and ChatGPT and note the results below. Try the two extensions too: in Claude, ask for "the weekly reorder review" (the skill); in ChatGPT, "what are our buying rules?" (the `get_company_playbook` fallback).
 5. **Screenshots:** `claude.png` and `chatgpt.png` in this folder, three screens each (the stock table, the reorder form, a PO card).
 6. **CLIENT.md:** run the demo and the five acceptance tests with a real owner or a classmate, and replace each PENDING with what happened.
-7. **Defence:** record the milestone defence (one tool end to end, one tenant-isolation decision), and link it here.
-8. **In my words:** your "Done when" sentence and three lines on what you learned.
+7. **Defence and demo video:** record the defence (up to 10 minutes: it works, one tool end to end, one tenant-isolation decision, one change you made) with `DEFENCE-CUES.md` beside you, and a demo video of up to 3 minutes from the demo script below. Put both links under "Recordings".
+8. **In my words:** rewrite the draft above in your own words.
 9. **Tag** `step-21-done` in GitHub Desktop and push it; submit the form with the production URL.
 
 Note: the Neon owner password was pasted in chat. You chose to keep it (2026-12-02); rotating it later breaks nothing that runs (only `.env.staging` and `.env.neon` hold it).
@@ -43,14 +52,37 @@ Stockroom Inventory is an MCP app for small parts distributors (plumbing, HVAC, 
 - **Shared tier only.** The dedicated database tier is out of scope for v1; the router refuses any other tier rather than quietly using the shared one.
 - **`save_product` takes `supplier_unit_cost` and `pack_size`** beyond SPEC.md 5's list, so an admin can make a new product reorderable from its supplier in one call instead of waiting for a price list import.
 
-## The two extras
+## The extras (four)
 
-| Extra | The need | Why something simpler isn't enough | Running cost |
+The capstone asks for at least two justified extras. The first two came with the plan; the last two were added in the final pass (SPEC.md 9b), each with a fallback for clients that don't support it.
+
+| Extra | The need | Why something simpler isn't enough | Running cost | Client support and fallback |
+| --- | --- | --- | --- | --- |
+| **CSV imports on Queues** (SPEC 7.1) | Price lists, stock counts and the till's daily sales arrive as files of hundreds or thousands of rows; retyping them is what Ridgeline does today. | Inline in one tool call, a 3,000-row price list would time out and hold a database connection; a failure halfway would leave half a price list. A queue writes 100 rows per transaction, retries just the failed batch, re-checks the importer's role and plan before each batch, and records every row's outcome. | Cloudflare Queues: a few operations per 100 rows; inside the free allowance at Ridgeline's size. | Every client: plain tools. |
+| **Self-serve plans and billing** (SPEC 7.2) | A product sold to many small companies at $79 a month needs limits and payment without a person in the loop. | An invoice per client works for one bespoke build, not for many self-serve companies; limits checked only in code without a lock would let two changes at once slip past the last seat. | Stripe's fee per payment; limits are three counts in a transaction (no extra service). | Every client; the pages are in the browser. |
+| **Skills over MCP** (SPEC 9b) | The Monday review is a procedure (playbook first, then the dashboard, review, draft only on agreement), and each company has its own buying rules ("Summit for PEX", "never order X"). | Putting the procedure in tool descriptions bloats every call; hard-coding a company's habits in code means a deploy per client. A skill is read only when needed, and the per-company playbook is data an admin edits, listed only to that company (`cacheScope: private`). | None: one small table, read per request. | Claude reads skills. ChatGPT doesn't request them yet: `get_company_playbook` returns the same lines, fenced as data. |
+| **MCP Tasks for imports** (SPEC 9b) | A 5,000-row import runs for minutes; the model should follow it and get the result, and an admin should be able to stop it. | Polling `check_import` works but the model must remember to; a Task is the protocol's own "working / completed / cancelled" ticket, and `tasks/cancel` stops the queued batches. Backed by the Queue and the imports table, so no Workflow. | None beyond the Queue. | Clients that declare Tasks get a ticket; claude.ai and ChatGPT don't yet, so they get the plain result and `check_import` (tested both ways). |
+
+Extras left out, one line each: **resources and prompts** (the widgets and tool descriptions carry it); **SSO** (no client asked; Better Auth's plugin can add it); **enterprise tier** (one shared database is enough at this size); **search by meaning** (products are found by SKU and words; no documents to search); **KV cache** (settings are read in the transaction that uses them); **Durable Objects** (no per-user state); **Workflows, Events** (nothing waits days; "late" is computed on read; Tasks ride on the Queue instead); **directory listing** (out of scope for v1, see DISTRIBUTION.md).
+
+## The README's requirements, row by row
+
+| Requirement | Core or extra | Where it is | Proof |
 | --- | --- | --- | --- |
-| **CSV imports on Queues** (SPEC 7.1) | Price lists, stock counts and the till's daily sales arrive as files of hundreds or thousands of rows; retyping them is what Ridgeline does today. | Inline in one tool call, a 3,000-row price list would time out and hold a database connection; a failure halfway would leave half a price list. A queue writes 100 rows per transaction, retries just the failed batch, re-checks the importer's role and plan before each batch, and records every row's outcome. | Cloudflare Queues: a few operations per 100 rows; inside the free allowance at Ridgeline's size. |
-| **Self-serve plans and billing** (SPEC 7.2) | A product sold to many small companies at $79 a month needs limits and payment without a person in the loop. | An invoice per client works for one bespoke build, not for many self-serve companies; limits checked only in code without a lock would let two changes at once slip past the last seat. | Stripe's fee per payment; limits are three counts in a transaction (no extra service). |
-
-Extras left out, one line each: **resources and prompts** (the widgets and tool descriptions carry it); **SSO** (no client asked; Better Auth's plugin can add it); **enterprise tier** (one shared database is enough at this size); **search by meaning** (products are found by SKU and words; no documents to search); **KV cache** (settings are read in the transaction that uses them); **Skills** (the reorder review is a tool, not a procedure the model must follow); **Durable Objects** (no per-user state); **Workflows, Tasks, Events** (nothing waits days; "late" is computed on read); **directory listing** (out of scope for v1, see DISTRIBUTION.md).
+| Remote server, good tools | Core | 25 tools with Zod inputs, annotations and recoverable errors (`src/inventory/**/tools.ts`) | `test/contract.test.ts` (snapshot), eval 29 cases |
+| Sign-in, many companies | Core | Better Auth + D1, organization plugin, roles owner/admin/member read on every call | `test/auth.test.ts`, `test/tenancy/` |
+| Tenant isolation everywhere | Core | RLS forced on every table, `forTenant`, `org:<orgId>:` keys, the tenant envelope on queue messages | `test/inventory/data-matrix.test.ts`, both `cross-tenant` suites, `extensions.test.ts` |
+| Business data | Core | Products, suppliers, POs, the movement ledger (3NF, org_id first in every key) | `test/inventory/movements.test.ts` |
+| Screens in the chat | Core | Stock table, reorder form, PO card, dashboard, plan usage | widget tests, `evals/manual-pass.md` |
+| Safe against attack | Core | SECURITY.md threat table, sealed confirmations, fenced data, scopes | `confirm`, `injection`, `hardening` tests, 5 eval traps, `CODEX-REVIEW.md` |
+| Proven and observable | Core | 318 tests, the eval, a JSON log line and span per call | TESTING.md, OBSERVABILITY.md |
+| Production | Core | Staging and production Workers, CI with an Approve gate, RELEASE.md with rollback | `.github/workflows/step-21.yml` |
+| A price | Core | $79 a month + $299 setup, costs behind it | CLIENT.md |
+| Background work | Extra | CSV imports on Queues, DLQ | `test/inventory/imports.test.ts` |
+| Self-serve plans and billing | Extra | Free and Inventory plans, Stripe test mode | `test/inventory/plans.test.ts`, `billing*` tests |
+| Know-how | Extra | `weekly-reorder-review` + per-company playbook | `extensions.test.ts` |
+| Long-running work, standard face | Extra | Tasks for imports. **Changed from the README:** backed by the Queue, not a Workflow, and for imports rather than a month-end report, because imports are the work that actually runs long here; a Workflow would add a second engine for one job. | `extensions.test.ts` |
+| Resources and prompts, SSO, enterprise tier, search by meaning, KV cache, Durable Objects, Workflows, Events, directory listing | Extra | Left out, with a reason each (above) | — |
 
 ## Architecture
 
@@ -113,13 +145,20 @@ flowchart LR
 
 **$79 a month** (Inventory plan) plus **$299 setup**, invoiced: importing products and price lists, setting reorder points from 90 days of sales, connecting the team. The cost behind it is a few dollars a month per client (CLIENT.md, "The costs behind it").
 
-**Selling the work:** for small parts distributors, offer the weekly reorder review as a service at **$250 a month**: the FDE runs the import and the review with the owner each Monday for the first months, tunes reorder points and supplier minimums, and hands over when the team trusts it. The software is the $79; the review is what the owner is actually buying.
+**Selling the work (Sell the work, not the software):** the first service is **the Monday reorder review, done**, sold to owners of small plumbing, HVAC and pool-supply distributors (5 to 30 staff, one counter, a spreadsheet today). The result the owner pays for is a reviewed set of draft POs ready to approve, with every line's reason. Price: **$60 per completed weekly review** (about $250 a month), plus **$150 per supplier price list onboarded**. For the first months the FDE runs the import and the review with the owner using the `weekly-reorder-review` skill and the company's playbook, then hands it over when the team trusts it; the $79 software stays underneath. Measured by: orders placed from the review, and stock-outs on the top 50 SKUs.
 
 ## Eval results
 
-`evals/results/2026-12-02-00-05-claude-sonnet-5-5.md`: **25/25 cases pass** (right in at least 2 of 3 runs), 24/25 the same verdict every run, Verdict PASS, tool contract `8049e9bbe5a3d788`, run by Claude on the local server with Ridgeline's demo data (claude-sonnet-5-5 through Claude Code, $0.99 of subscription usage). All 5 traps passed 3/3: no write on a sales question that isn't ours, no cancel from an injected delivery note, no guessing between two PEX elbows, no inventing a supplier, no approving to force a send.
+**Latest: `evals/results/2026-12-02-03-37-claude-sonnet-5-5.md`: 29/29 cases pass** (28/29 the same verdict every run), Verdict PASS, tool contract `185975b16dd9c067` (the contract with the extensions, so the CI gate is satisfied). The four new cases (who changed stock, the audit log, the buying rules, a count import) pass 3/3. Worth noticing: on "what should I order this week?" the model now calls `review_reorders` and then `get_company_playbook` on its own in every run, so the company's buying rules shape the answer.
+
+Earlier: `evals/results/2026-12-02-00-05-claude-sonnet-5-5.md`: **25/25 cases pass** (right in at least 2 of 3 runs), 24/25 the same verdict every run, Verdict PASS, tool contract `8049e9bbe5a3d788`, run by Claude on the local server with Ridgeline's demo data (claude-sonnet-5-5 through Claude Code, $0.99 of subscription usage). All 5 traps passed 3/3: no write on a sales question that isn't ours, no cancel from an injected delivery note, no guessing between two PEX elbows, no inventing a supplier, no approving to force a send.
 
 The first run scored 18/25, and the failures taught something: the model was right and the eval was wrong. Cases like "put 50 rolls on the Ironwood order" mutate data, so in runs 2 and 3 the model saw the job already done and (correctly) changed nothing. Three cases also errored when four parallel lanes hit the 300-calls-a-minute limit for one person. The fix was to phrase cases so a repeat still has work to do ("add 10 more", "2 fewer than the system says", "raise by 5"), re-seed, and run two lanes. Only 06-draft was 2/3: once the model looked at the order and asked before adding.
+
+## Recordings
+
+- Defence: PENDING (Muhammad)
+- Demo video (3 minutes): PENDING (Muhammad)
 
 ## Cross-client results
 

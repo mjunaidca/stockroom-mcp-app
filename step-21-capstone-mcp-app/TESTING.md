@@ -46,7 +46,7 @@ The rules are plain functions in `src/inventory/*/rules.ts`, so they are tested 
 
 ### Integration
 
-Each test signs a person up, mints a real token and calls tools through `/mcp` (helpers in `test/helpers.ts`, `test/users.ts`; demo inventory from `seedDemo` in `test/inventory/db.ts`). The inventory tests are in `test/inventory/`: `stock-tools`, `purchasing-tools` (including the printable PO), `movements` (the ledger), `imports` (the queue consumer, called directly with messages), `dashboard` and `plans`. The platform tests are at the top of `test/`: `auth`, `scopes`, `confirm`, `injection`, `audit`, `rate-limit`, `telemetry`, `billing`, `billing-attacks`, `hardening`, `company-choice` and `review-fixes`.
+Each test signs a person up, mints a real token and calls tools through `/mcp` (helpers in `test/helpers.ts`, `test/users.ts`; demo inventory from `seedDemo` in `test/inventory/db.ts`). The inventory tests are in `test/inventory/`: `stock-tools`, `purchasing-tools` (including the printable PO), `movements` (the ledger), `imports` (the queue consumer, called directly with messages), `dashboard`, `plans` and `extensions` (Skills over MCP, Tasks for imports, `stock_history`, `list_audit_log`, and the Codex review fixes). The platform tests are at the top of `test/`: `auth`, `scopes`, `confirm`, `injection`, `audit`, `rate-limit`, `telemetry`, `billing`, `billing-attacks`, `hardening`, `company-choice` and `review-fixes`.
 
 ### Tenancy
 
@@ -56,7 +56,7 @@ Each test signs a person up, mints a real token and calls tools through `/mcp` (
 
 ## How many
 
-About 300 `it(...)` cases in 29 files (counted 2026-12-02; a few loop over tools or companies, so the run reports a little more):
+318 tests in 30 files (run on 2026-12-02; a few loop over tools or companies, so the run reports a little more):
 
 | Folder | Files | Cases |
 |---|---|---|

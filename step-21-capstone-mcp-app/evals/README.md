@@ -1,6 +1,6 @@
 # Evals
 
-`cases.json` holds 25 realistic requests from a clerk, a manager and an owner of Ridgeline Supply, including 5 traps. Each says which tool a good answer calls (`expect`), which it must not call (`avoid`), and sometimes which arguments it must pass (`args`, where `/.../i` is a pattern). It answers one question the unit tests can't: **does a real model, reading only our tool names and descriptions, choose the right tool?**
+`cases.json` holds 29 realistic requests from a clerk, a manager and an owner of Ridgeline Supply, including 5 traps. Each says which tool a good answer calls (`expect`), which it must not call (`avoid`), and sometimes which arguments it must pass (`args`, where `/.../i` is a pattern). It answers one question the unit tests can't: **does a real model, reading only our tool names and descriptions, choose the right tool?**
 
 Run it before a production deploy that changes a tool's wording. The contract test (`test/contract.test.ts`) fails on purpose when the wording changes, and CI won't deploy production until a passing report for that wording exists (`evals/needs-eval.ts`).
 
