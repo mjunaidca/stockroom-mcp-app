@@ -56,12 +56,12 @@ Each test signs a person up, mints a real token and calls tools through `/mcp` (
 
 ## How many
 
-329 tests in 31 files (run on 2026-12-02; a few loop over tools or companies, so the run reports a little more):
+356 tests in 34 files (run on 2026-12-02; a few loop over tools or companies, so the run reports a little more):
 
 | Folder | Files | Cases |
 |---|---|---|
-| `test/rules/` | 3 | 55 |
-| `test/inventory/` | 9 | 111 |
+| `test/rules/` | 5 | 64 |
+| `test/inventory/` | 10 | 120 |
 | `test/tenancy/` | 4 | 41 |
 | `test/` (platform, contract, boundary, eval cases) | 15 | 121 |
 

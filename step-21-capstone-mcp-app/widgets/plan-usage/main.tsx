@@ -11,6 +11,7 @@ import { createRoot } from "react-dom/client";
 import "../shared/widget.css";
 import { useStockroomWidget } from "../shared/useStockroomWidget";
 import { textOf } from "../shared/format";
+import { displayText } from "../shared/confirm";
 
 interface Plan {
   plan: string;
@@ -39,7 +40,7 @@ function PlanUsage() {
   if (error) return <p className="p-3 text-danger">Could not connect: {error.message}</p>;
   if (!result) return <p className="p-3 text-muted-foreground">Loading…</p>;
   const plan = result.structuredContent as Plan | undefined;
-  if (!plan || result.isError) return <p className="p-3">{textOf(result)}</p>;
+  if (!plan || result.isError) return <p className="p-3">{displayText(textOf(result))}</p>;
 
   async function openBilling() {
     if (!app || !plan?.billing_url) return;

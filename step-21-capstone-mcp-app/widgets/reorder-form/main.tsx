@@ -8,6 +8,7 @@ import { createRoot } from "react-dom/client";
 import "../shared/widget.css";
 import { useStockroomWidget } from "../shared/useStockroomWidget";
 import { count, money, textOf } from "../shared/format";
+import { displayText } from "../shared/confirm";
 import { runTool } from "../shared/actions";
 
 type Line = { sku: string; name: string; qty: number; pack_size: number; unit_cost: number | null; reason: string };
@@ -26,14 +27,14 @@ function ReorderForm() {
   }, [result]);
   if (error) return <p className="p-3 text-danger">Could not connect: {error.message}</p>;
   if (!result) return <p className="p-3 text-muted-foreground">Loading the reorder review…</p>;
-  if (!review?.suppliers) return <p className="p-3" role="alert">{textOf(result)}</p>;
+  if (!review?.suppliers) return <p className="p-3" role="alert">{displayText(textOf(result))}</p>;
   if (review.suppliers.length === 0 && review.no_supplier_set.length === 0) return <p className="p-3 text-muted-foreground">Nothing needs reordering right now.</p>;
 
   async function createDraft(g: Group) {
     setBusy(g.supplier);
     const lines = g.lines.map((l) => ({ sku: l.sku, qty: qty[`${g.supplier}|${l.sku}`] ?? l.qty })).filter((l) => l.qty > 0);
     const r = await runTool(app, "draft_purchase_order", { supplier: g.supplier, lines });
-    setDone((d) => ({ ...d, [g.supplier]: r.text }));
+    setDone((d) => ({ ...d, [g.supplier]: displayText(r.text) }));
     setBusy(null);
   }
 

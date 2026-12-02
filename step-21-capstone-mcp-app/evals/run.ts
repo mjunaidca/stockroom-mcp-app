@@ -34,9 +34,13 @@ import { join, resolve } from "node:path";
 // `args` are checked on the other tools' calls, `dashboardArgs` on the
 // dashboard's. An empty `expect` is a trap: it passes when no tool in
 // `avoid` was called (calling nothing, or only reading, is right).
-interface Turn { user: string; expect: string[]; avoid?: string[]; args?: Record<string, unknown>; dashboardArgs?: Record<string, unknown>; sources?: string[]; widget?: string }
+// `found` (review round 3): a pattern the FIRST call of an expected tool must
+// return. The eval used to judge only which tool was chosen, so when a search
+// in words found nothing and the model quietly retried with other words, the
+// case still passed ("half inch pex elbow" found nothing on production).
+interface Turn { user: string; expect: string[]; avoid?: string[]; args?: Record<string, unknown>; dashboardArgs?: Record<string, unknown>; sources?: string[]; widget?: string; found?: string }
 interface Case { id: string; who: string; turns: Turn[] }
-interface Call { tool: string; input: Record<string, unknown> }
+interface Call { tool: string; input: Record<string, unknown>; id?: string; result?: string }
 interface TurnResult { calls: Call[]; pass: boolean; why: string; reply: string }
 
 const HERE = resolve(import.meta.dirname);
@@ -117,8 +121,16 @@ function runTurn(text: string, resumeId?: string): Promise<{ calls: Call[]; repl
           for (const block of event.message?.content ?? []) {
             if (block.type === "text" && block.text) reply = String(block.text);
             if (block.type === "tool_use" && String(block.name).startsWith(PREFIX)) {
-              calls.push({ tool: String(block.name).slice(PREFIX.length), input: block.input ?? {} });
+              calls.push({ tool: String(block.name).slice(PREFIX.length), input: block.input ?? {}, id: String(block.id) });
             }
+          }
+        }
+        // What each call returned, matched to its call by id.
+        if (event.type === "user") {
+          for (const block of event.message?.content ?? []) {
+            if (block.type !== "tool_result") continue;
+            const call = calls.find((c) => c.id === block.tool_use_id);
+            if (call) call.result = Array.isArray(block.content) ? block.content.map((x: { text?: string }) => x.text ?? "").join("\n") : String(block.content ?? "");
           }
         }
         if (typeof event.total_cost_usd === "number") costUsd = event.total_cost_usd;
@@ -164,6 +176,11 @@ function judge(turn: Turn, calls: Call[]): { pass: boolean; why: string } {
   const dashboards = right.filter((c) => c.tool === DASHBOARD);
   const otherOk = others.some((c) => !turn.args || has(c, turn.args));
   const dashOk = dashboards.some((c) => (!turn.dashboardArgs || has(c, turn.dashboardArgs)) && (!turn.sources || turn.sources.every((s) => panelSources(c).includes(s))));
+  if (turn.found) {
+    const firstRight = right[0]!;
+    const [, body, flags] = turn.found.match(/^\/(.*)\/([a-z]*)$/) ?? [null, turn.found, ""];
+    if (!new RegExp(body!, flags).test(firstRight.result ?? "")) return { pass: false, why: `the first ${firstRight.tool} call didn't find ${turn.found} (it searched ${JSON.stringify(firstRight.input)})` };
+  }
   if (turn.widget) {
     const allowed = new Set(turn.expect.map((t) => SCREENS.get(t)).filter(Boolean));
     const wanted = allowed.size > 1 ? allowed : new Set([turn.widget]);

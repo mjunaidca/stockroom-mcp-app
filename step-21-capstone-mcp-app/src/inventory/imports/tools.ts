@@ -44,6 +44,7 @@ async function makeUploadLink(tenant: TenantContext, kind: string): Promise<stri
 const startedText = (r: Extract<StartResult, { ok: true }>) =>
   `Import ${r.importId} started: ${r.rows} row(s), ${r.queued} queued in ${r.batches} batch(es)` +
   (r.refusedNow ? `, ${r.refusedNow} refused by the checks` : "") +
+  (r.repeated ? `, ${r.repeated} repeated till line(s) counted once` : "") +
   (r.ignoredColumns.length ? `, ${r.ignoredColumns.length} column(s) ignored` : "") +
   `. It runs in the background: check_import with import_id ${r.importId} shows progress.` +
   // The problems and column names quote the file, so they are fenced as

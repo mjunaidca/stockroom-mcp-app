@@ -27,6 +27,7 @@ const GRANTS: Record<string, string[]> = {
   import_rows: ["INSERT", "SELECT"],
   import_uploads: ["INSERT", "SELECT", "UPDATE"],
   imports: ["INSERT", "SELECT", "UPDATE"],
+  po_contributors: ["INSERT", "SELECT"],
   po_counters: [],
   products: ["INSERT", "SELECT", "UPDATE"],
   purchase_order_lines: ["DELETE", "INSERT", "SELECT", "UPDATE"],

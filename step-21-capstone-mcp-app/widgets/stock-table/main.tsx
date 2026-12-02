@@ -8,6 +8,7 @@ import { createRoot } from "react-dom/client";
 import "../shared/widget.css";
 import { useStockroomWidget } from "../shared/useStockroomWidget";
 import { count, money, textOf } from "../shared/format";
+import { displayText } from "../shared/confirm";
 import { runTool } from "../shared/actions";
 
 type Item = {
@@ -36,14 +37,14 @@ function StockTable() {
   if (error) return <p className="p-3 text-danger">Could not connect: {error.message}</p>;
   if (!result) return <p className="p-3 text-muted-foreground">Loading stock…</p>;
   const items = (result.structuredContent?.items as Item[] | undefined) ?? null;
-  if (!items || result.isError) return <p className="p-3" role="alert">{textOf(result)}</p>;
-  if (items.length === 0) return <p className="p-3 text-muted-foreground">{textOf(result)}</p>;
+  if (!items || result.isError) return <p className="p-3" role="alert">{displayText(textOf(result))}</p>;
+  if (items.length === 0) return <p className="p-3 text-muted-foreground">{displayText(textOf(result))}</p>;
 
   async function addToDraft(item: Item) {
     const n = qty[item.sku] ?? Math.max(1, item.reorder_point - item.available + 1);
     setBusy(item.sku);
     const r = await runTool(app, "draft_purchase_order", { supplier: item.preferred_supplier, lines: [{ sku: item.sku, qty: n }] });
-    setMessages((m) => ({ ...m, [item.sku]: r.text }));
+    setMessages((m) => ({ ...m, [item.sku]: displayText(r.text) }));
     setBusy(null);
   }
 

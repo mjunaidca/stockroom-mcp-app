@@ -58,7 +58,7 @@ describe("Skills over MCP", () => {
   it("a member can't write the playbook; the owner can, after confirming, and the company's skill appears for its members only", async () => {
     const sections = [
       { title: "Preferred suppliers", items: ["Summit for PEX and copper", "Prairie only for heating parts"] },
-      { title: "Sign-off", items: ["Dana approves anything over $2,500"] },
+      { title: "Sign-off", items: ["The owner or an admin approves orders over the approval limit", "Nobody approves an order they built or added to"] },
     ];
     expect(text(await callTool("update_company_playbook", { sections }, aClerk))).toMatch(/^Permission denied \(403\)/);
     const saved = await callConfirmed("update_company_playbook", { sections }, a);

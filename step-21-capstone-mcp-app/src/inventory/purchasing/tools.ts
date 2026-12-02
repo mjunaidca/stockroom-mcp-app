@@ -20,7 +20,7 @@ import { findSupplier, notFound, pickOne } from "../catalog";
 import { recordMovement, stockFacts } from "../stock/queries";
 import { reviewReorders } from "../stock/rules";
 import { widget } from "../widgets";
-import { companyFacts, loadPo, openDraftId, poNumberOf, poView, setDraftLine, today, type Po, type PoView } from "./queries";
+import { companyFacts, loadPo, openDraftId, poNumberOf, poView, setDraftLine, today, touchPo, type Po, type PoView } from "./queries";
 import { decide, expectedOn, isLate, planReceipt, type PoAction } from "./rules";
 
 const PO_NUMBER = z
@@ -87,7 +87,7 @@ export function registerPurchasingTools(server: McpServer, tenant: TenantContext
     const settings = await readSettings(tx);
     const po = await loadPo(tx, poNumber, { lock: true });
     if (!po) throw new Refused(notFoundPo(poNumber));
-    const company = await companyFacts(tenant.orgId, settings.approvalLimit, actor);
+    const company = await companyFacts(tenant.orgId, settings.approvalLimit, actor, { tx, supplierId: po.supplierId, poId: po.poId });
     const d = decide(action, po, actor, company, extra);
     if (!d.ok) throw new Refused(d.reason);
     return { po, d, settings };
@@ -224,6 +224,7 @@ export function registerPurchasingTools(server: McpServer, tenant: TenantContext
           );
           const poId = (await openDraftId(tx, supplierId))!;
           for (const l of lines) await setDraftLine(tx, poId, supplierId, bySku.get(l.sku.toLowerCase())!.product_id, l.qty);
+          await touchPo(tx, poId, tenant.userId);
           return viewIn(tx, await poNumberOf(tx, poId));
         });
         logEvent(tenant, "po_drafted", { lines: lines.length });
@@ -253,12 +254,13 @@ export function registerPurchasingTools(server: McpServer, tenant: TenantContext
           const { po, d, settings } = await decided(tx, po_number, "submit");
           if (!d.ok) throw new Refused("unreachable");
           await tx.query(
-            `UPDATE purchase_orders SET status = $3, reject_reason = NULL, updated_at = now(),
+            `UPDATE purchase_orders SET status = $3, reject_reason = NULL, updated_at = now(), submitted_by = $4,
                     approved_by = CASE WHEN $3 = 'approved' THEN 'auto:within-limit' END,
                     approved_at = CASE WHEN $3 = 'approved' THEN now() END
               WHERE org_id = $1 AND po_id = $2`,
-            [tx.orgId, po.poId, d.to],
+            [tx.orgId, po.poId, d.to, tenant.userId],
           );
+          await touchPo(tx, po.poId, tenant.userId);
           return { view: await viewIn(tx, po.poNumber, settings.approvalLimit), reason: d.reason };
         });
         logEvent(tenant, "po_submitted", { to: view.status });
@@ -296,14 +298,17 @@ export function registerPurchasingTools(server: McpServer, tenant: TenantContext
           const settings = await readSettings(tx);
           const po = await loadPo(tx, po_number);
           if (!po) return { refusal: notFoundPo(po_number) };
-          const d = decide(decision, po, actor, await companyFacts(tenant.orgId, settings.approvalLimit, actor), { reason });
+          const d = decide(decision, po, actor, await companyFacts(tenant.orgId, settings.approvalLimit, actor, { tx, supplierId: po.supplierId, poId: po.poId }), { reason });
           return { po, d, settings };
         });
         if ("refusal" in first) return fail(first.refusal!);
         if (!first.d.ok) return fail(first.d.reason);
         if (first.d.confirm) {
-          const asked = await confirmFirst(ctx, tenant, confirmations, "approve_purchase_order", { po_number, decision, reason }, { confirmation_code, confirm_text }, {
-            summary: `Approve ${first.po.poNumber} to the supplier ${quoteValue(first.po.supplier)} for ${first.po.total.toFixed(2)} (${first.po.lineCount} lines), over the company's ${first.settings.approvalLimit.toFixed(2)} approval limit. It can then be sent.`,
+          // Sealed to the version and total the question shows (review round
+          // 3): a PO rejected, raised and resubmitted inside the 5 minutes
+          // is a different version, so the old "yes" no longer matches.
+          const asked = await confirmFirst(ctx, tenant, confirmations, "approve_purchase_order", { po_number, decision, reason, version: first.po.version, total: first.po.total }, { confirmation_code, confirm_text }, {
+            summary: `Approve ${first.po.poNumber} to the supplier ${quoteValue(first.po.supplier)} for ${first.po.total.toFixed(2)} (${first.po.lineCount} lines): ${first.d.reason}. It can then be sent.`,
           });
           if (!asked.go) return asked.reply;
         }
@@ -312,6 +317,7 @@ export function registerPurchasingTools(server: McpServer, tenant: TenantContext
         const { view, merged } = await forTenant(tenant, "write", async (tx) => {
           const { po, d, settings } = await decided(tx, po_number, decision, { reason });
           if (!d.ok) throw new Refused("unreachable");
+          if (po.version !== first.po.version) throw new Refused(`${po.poNumber} changed since it was shown (its lines or status moved on). Nothing was approved or rejected: look at it again with track_purchase_orders, then decide.`);
           if (decision === "approve") {
             // How long it waited for a manager (since it was last changed,
             // i.e. submitted): the approval lead time a pilot measures.
@@ -330,7 +336,7 @@ export function registerPurchasingTools(server: McpServer, tenant: TenantContext
           // PO-x" (Claude's pick, NOTES.md), so nothing anyone added is lost.
           const other = await openDraftId(tx, po.supplierId);
           if (other === null) {
-            await tx.query("UPDATE purchase_orders SET status = 'draft', reject_reason = $3, approved_by = NULL, approved_at = NULL, updated_at = now() WHERE org_id = $1 AND po_id = $2", [
+            await tx.query("UPDATE purchase_orders SET status = 'draft', reject_reason = $3, approved_by = NULL, approved_at = NULL, version = version + 1, updated_at = now() WHERE org_id = $1 AND po_id = $2", [
               tx.orgId,
               po.poId,
               reason,
@@ -344,6 +350,12 @@ export function registerPurchasingTools(server: McpServer, tenant: TenantContext
              ON CONFLICT (org_id, po_id, product_id) DO UPDATE SET qty_ordered = purchase_order_lines.qty_ordered + EXCLUDED.qty_ordered`,
             [tx.orgId, po.poId, other],
           );
+          // The people who made the rejected PO made these lines too.
+          await tx.query(
+            "INSERT INTO po_contributors (org_id, po_id, user_id) SELECT org_id, $3, user_id FROM po_contributors WHERE org_id = $1 AND po_id = $2 ON CONFLICT DO NOTHING",
+            [tx.orgId, po.poId, other],
+          );
+          await tx.query("UPDATE purchase_orders SET version = version + 1 WHERE org_id = $1 AND po_id = $2", [tx.orgId, other]);
           await tx.query("UPDATE purchase_orders SET status = 'cancelled', reject_reason = $3, closed_reason = $4, updated_at = now() WHERE org_id = $1 AND po_id = $2", [
             tx.orgId,
             po.poId,
@@ -443,8 +455,13 @@ export function registerPurchasingTools(server: McpServer, tenant: TenantContext
                LEFT JOIN purchase_order_lines l ON l.org_id = o.org_id AND l.po_id = o.po_id
               WHERE o.org_id = $1 AND ($2::int IS NULL OR o.supplier_id = $2)
                 AND ($3::text = 'all' OR o.status IN ('draft', 'submitted', 'approved', 'sent', 'partly_received'))
-              GROUP BY o.org_id, o.po_id, s.name ORDER BY o.po_id DESC LIMIT 200`,
-            [tx.orgId, supplierId, status],
+                -- Late is filtered HERE, before the limit, oldest due first
+                -- (review round 3: filtering the 200 newest lost the oldest
+                -- late orders). The same rule as isLate() in rules.ts.
+                AND ($3::text <> 'late' OR (o.status IN ('sent', 'partly_received') AND o.expected_on < $4::date))
+              GROUP BY o.org_id, o.po_id, s.name
+              ORDER BY CASE WHEN $3::text = 'late' THEN o.expected_on END ASC NULLS LAST, o.po_id DESC LIMIT 200`,
+            [tx.orgId, supplierId, status, today()],
           );
           const on = today();
           const orders = rows

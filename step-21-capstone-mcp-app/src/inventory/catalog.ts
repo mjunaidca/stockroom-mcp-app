@@ -8,6 +8,7 @@
 // security limits them to the caller's company, and each also says
 // org_id = $1 (two guards).
 import type { TenantTx } from "../platform/db";
+import { searchTerms } from "./search";
 
 export interface ProductRef {
   productId: number;
@@ -42,18 +43,21 @@ export const wordsOf = (query: string) =>
 
 const PRODUCT_COLUMNS = `product_id AS "productId", sku, name, unit, stocked`;
 
-// An exact SKU (any letter case) wins; otherwise every word must appear in
-// the name or the SKU.
+// An exact SKU (any letter case) wins; otherwise every term from the
+// person's words (./search.ts: sizes, plurals and filler handled) must match
+// the name or the SKU, each term by any one of its spellings.
 export async function findProducts(tx: TenantTx, query: string, limit = CANDIDATES): Promise<ProductRef[]> {
   const exact = await tx.query<ProductRef>(`SELECT ${PRODUCT_COLUMNS} FROM products WHERE org_id = $1 AND lower(sku) = lower($2)`, [tx.orgId, query.trim()]);
   if (exact.length) return exact;
-  const words = wordsOf(query);
-  if (!words.length) return [];
-  const patterns = words.map((w) => `%${likeEscape(w)}%`);
+  const terms = searchTerms(query);
+  if (!terms.length) return [];
+  // One text per term: its LIKE patterns joined by chr(1), split in SQL.
+  const patterns = terms.map((spellings) => spellings.map((w) => `%${likeEscape(w)}%`).join("\u0001"));
   return tx.query<ProductRef>(
     `SELECT ${PRODUCT_COLUMNS} FROM products
       WHERE org_id = $1
-        AND (SELECT bool_and(lower(name) LIKE p OR lower(sku) LIKE p) FROM unnest($2::text[]) AS p)
+        AND (SELECT bool_and((SELECT bool_or(lower(name) LIKE p OR lower(sku) LIKE p) FROM unnest(string_to_array(t, chr(1))) AS p))
+               FROM unnest($2::text[]) AS t)
       ORDER BY sku
       LIMIT $3`,
     [tx.orgId, patterns, limit],

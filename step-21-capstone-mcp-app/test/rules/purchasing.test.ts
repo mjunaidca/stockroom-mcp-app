@@ -84,7 +84,7 @@ describe("approve: nobody approves their own PO above the limit", () => {
   it("the admin who created it can't", () => {
     const d = decide("approve", big, admin, company);
     expect(d.ok).toBe(false);
-    expect(d.reason).toContain("another admin must approve it");
+    expect(d.reason).toContain("another admin, who didn't make it, must approve it");
   });
 
   it("an owner who created it can't either while another admin exists...", () => {

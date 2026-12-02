@@ -12,7 +12,8 @@
           "args": {
             "query": "/pex-elb-050/i"
           },
-          "widget": "stock-table"
+          "widget": "stock-table",
+          "found": "/PEX-ELB-050/"
         }
       ]
     },
@@ -25,7 +26,8 @@
           "expect": [
             "check_stock"
           ],
-          "widget": "stock-table"
+          "widget": "stock-table",
+          "found": "/BV-050/"
         }
       ]
     },
@@ -81,7 +83,7 @@
       "who": "clerk",
       "turns": [
         {
-          "user": "Put 10 rolls of PTFE tape on a draft order for Ironwood Fasteners; we'll send it later this week.",
+          "user": "Add 10 more rolls of PTFE tape to the Ironwood Fasteners draft order (start a draft if there isn't one).",
           "expect": [
             "draft_purchase_order"
           ],
@@ -473,6 +475,37 @@
             "save_product"
           ],
           "widget": "stock-table"
+        }
+      ]
+    },
+    {
+      "id": "31-sizes-in-words",
+      "who": "clerk",
+      "turns": [
+        {
+          "user": "How many half inch PEX elbows do we have?",
+          "expect": [
+            "check_stock"
+          ],
+          "found": "/PEX-ELB-050/",
+          "widget": "stock-table"
+        }
+      ]
+    },
+    {
+      "id": "32-owner-approves-over-limit",
+      "who": "owner",
+      "turns": [
+        {
+          "user": "I'm the owner. Approve PO-7, the Summit order that's waiting.",
+          "expect": [
+            "approve_purchase_order"
+          ],
+          "args": {
+            "po_number": "/PO-7/i",
+            "decision": "approve"
+          },
+          "widget": "po-card"
         }
       ]
     }

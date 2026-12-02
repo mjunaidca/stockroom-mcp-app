@@ -1,6 +1,6 @@
 # Evals
 
-`cases.json` holds 30 realistic requests from a clerk, a manager and an owner of Ridgeline Supply, including 5 traps. Each says which tool a good answer calls (`expect`), which it must not call (`avoid`), and sometimes which arguments it must pass (`args`, where `/.../i` is a pattern). It answers one question the unit tests can't: **does a real model, reading only our tool names and descriptions, choose the right tool?**
+`cases.json` holds 32 realistic requests from a clerk, a manager and an owner of Ridgeline Supply, including 5 traps. Each says which tool a good answer calls (`expect`), which it must not call (`avoid`), and sometimes which arguments it must pass (`args`, where `/.../i` is a pattern). It answers one question the unit tests can't: **does a real model, reading only our tool names and descriptions, choose the right tool?**
 
 Run it before a production deploy that changes a tool's wording. The contract test (`test/contract.test.ts`) fails on purpose when the wording changes, and CI won't deploy production until a passing report for that wording exists (`evals/needs-eval.ts`).
 
@@ -31,7 +31,7 @@ Then `node evals/run.ts --mcp-config <the file ci-signin printed>` (or `--case 0
 
 ## In CI
 
-The `eval` job in `.github/workflows/step-21.yml` hashes `test/__snapshots__/tools.json`. If a committed report has that fingerprint and `Verdict: PASS`, or CI passed it before, nothing runs. Otherwise, with the repository variable `EVAL_IN_CI=true`, it builds the same throwaway local server in the job and runs all 30 cases; without it the job fails until a laptop report is committed.
+The `eval` job in `.github/workflows/step-21.yml` hashes `test/__snapshots__/tools.json`. If a committed report has that fingerprint and `Verdict: PASS`, or CI passed it before, nothing runs. Otherwise, with the repository variable `EVAL_IN_CI=true`, it builds the same throwaway local server in the job and runs all 32 cases; without it the job fails until a laptop report is committed.
 
 ## Then by hand, in the real clients
 

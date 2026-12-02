@@ -17,7 +17,7 @@ import { atLeast, logEvent, type TenantContext } from "../../platform/tenant";
 import { fence, plainLine, quoteValue } from "../../platform/untrusted";
 import { findProduct, findProducts, findSupplier, notFound, pickOne } from "../catalog";
 import { widget } from "../widgets";
-import { recordCount, recordMovement, stockFacts, type StockRow } from "./queries";
+import { recentManualChanges, recordCount, recordMovement, stockFacts, type StockRow } from "./queries";
 import { ADJUST_REASONS, available, checkAdjustReason, checkNotBelowZero, needsReorder, staffMayAdjust } from "./rules";
 
 const SKU = z.string().trim().regex(/^[A-Za-z0-9][A-Za-z0-9._/-]{0,39}$/, "A SKU: letters, digits and . _ / -, up to 40.");
@@ -142,10 +142,10 @@ export function registerStockTools(server: McpServer, tenant: TenantContext, con
           const found = await findProduct(tx, sku);
           if (found.kind !== "one" || found.item.sku.toLowerCase() !== sku.toLowerCase()) return null;
           const [row] = await stockFacts(tx, { productIds: [found.item.productId] });
-          return { row: row!, settings: await readSettings(tx) };
+          return { row: row!, settings: await readSettings(tx), recent: await recentManualChanges(tx, found.item.productId, tenant.userId) };
         });
         if (!facts) return fail(notFound("product", sku));
-        const { row, settings } = facts;
+        const { row, settings, recent } = facts;
         const change = kind === "counted" ? qty - row.onHand : qty;
         if (change === 0) {
           if (kind === "adjusted") return fail("An adjustment of 0 changes nothing.");
@@ -156,7 +156,7 @@ export function registerStockTools(server: McpServer, tenant: TenantContext, con
           const floor = checkNotBelowZero(row.onHand, qty);
           if (!floor.ok) return fail(floor.reason);
         }
-        const limit = staffMayAdjust({ qty: change, unitCost: row.unitCost, onHand: row.onHand, limits: settings });
+        const limit = staffMayAdjust({ qty: change, unitCost: row.unitCost, onHand: row.onHand, limits: settings, recent });
         const confirmedByAdmin = !limit.ok;
         // The confirmation is bound to the shelf as the question showed it
         // (`books`): if stock moved before the yes, the code no longer
@@ -181,7 +181,7 @@ export function registerStockTools(server: McpServer, tenant: TenantContext, con
           await tx.query("SELECT 1 FROM stock_levels WHERE org_id = $1 AND product_id = $2 FOR UPDATE", [tx.orgId, row.productId]);
           const [now] = await stockFacts(tx, { productIds: [row.productId] });
           const nowChange = kind === "counted" ? qty - now!.onHand : qty;
-          const nowLimit = staffMayAdjust({ qty: nowChange, unitCost: now!.unitCost, onHand: now!.onHand, limits: await readSettings(tx) });
+          const nowLimit = staffMayAdjust({ qty: nowChange, unitCost: now!.unitCost, onHand: now!.onHand, limits: await readSettings(tx), recent: await recentManualChanges(tx, row.productId, tenant.userId) });
           if (!nowLimit.ok && !confirmedByAdmin) throw new Refused(`The stock or the company's limits changed while you were asking: ${nowLimit.reason} Ask again.`);
           // And if the shelf moved between reading it in this call and
           // locking it, the confirmed numbers are out of date too.

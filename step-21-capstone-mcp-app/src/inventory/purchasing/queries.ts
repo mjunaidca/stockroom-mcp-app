@@ -5,7 +5,7 @@ import { env } from "cloudflare:workers";
 import { countOtherAdmins } from "../../platform/company";
 import type { TenantTx } from "../../platform/db";
 import { atLeast, type Role } from "../../platform/tenant";
-import { decide, isLate, type CompanyFacts, type PoAction, type PoFacts, type PoStatus } from "./rules";
+import { AUTO_APPROVAL_WINDOW_DAYS, decide, isLate, type CompanyFacts, type PoAction, type PoFacts, type PoStatus } from "./rules";
 
 export interface PoLine {
   productId: number;
@@ -21,6 +21,8 @@ export interface Po extends PoFacts {
   supplierId: number;
   supplier: string;
   leadTimeDays: number;
+  // Goes up on every change to its lines or status (review round 3).
+  version: number;
   createdAt: string;
   sentAt: string | null;
   expectedOn: string | null;
@@ -43,13 +45,15 @@ export async function loadPo(tx: TenantTx, poNumber: string, opts: { lock?: bool
     lead_time_days: number;
     status: PoStatus;
     created_by: string;
+    submitted_by: string | null;
+    version: number;
     created_at: string;
     sent_at: string | null;
     expected_on: string | null;
     closed_reason: string | null;
     reject_reason: string | null;
   }>(
-    `SELECT o.po_id, o.po_number, o.supplier_id, s.name AS supplier, s.lead_time_days, o.status, o.created_by,
+    `SELECT o.po_id, o.po_number, o.supplier_id, s.name AS supplier, s.lead_time_days, o.status, o.created_by, o.submitted_by, o.version,
             to_char(o.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS created_at,
             to_char(o.sent_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS sent_at,
             to_char(o.expected_on, 'YYYY-MM-DD') AS expected_on, o.closed_reason, o.reject_reason
@@ -65,6 +69,7 @@ export async function loadPo(tx: TenantTx, poNumber: string, opts: { lock?: bool
       WHERE l.org_id = $1 AND l.po_id = $2 ORDER BY p.sku`,
     [tx.orgId, head.po_id],
   );
+  const contributors = (await tx.query<{ user_id: string }>("SELECT user_id FROM po_contributors WHERE org_id = $1 AND po_id = $2", [tx.orgId, head.po_id])).map((r) => r.user_id);
   const mapped = lines.map((l) => ({ productId: l.product_id, sku: l.sku, name: l.name, qtyOrdered: l.qty_ordered, qtyReceived: l.qty_received, unitCost: l.unit_cost }));
   return {
     poId: head.po_id,
@@ -74,6 +79,9 @@ export async function loadPo(tx: TenantTx, poNumber: string, opts: { lock?: bool
     leadTimeDays: head.lead_time_days,
     status: head.status,
     createdBy: head.created_by,
+    submittedBy: head.submitted_by,
+    contributors,
+    version: head.version,
     createdAt: head.created_at,
     sentAt: head.sent_at,
     expectedOn: head.expected_on,
@@ -118,8 +126,33 @@ export async function setDraftLine(tx: TenantTx, poId: number, supplierId: numbe
 // What the rules need to know about the company: its approval limit (read
 // in the caller's transaction) and whether anyone besides the actor could
 // approve (D1, fresh).
-export async function companyFacts(orgId: string, approvalLimit: number, actor: { userId: string }): Promise<CompanyFacts> {
-  return { approvalLimit, otherAdmins: await countOtherAdmins(orgId, actor.userId) };
+export async function companyFacts(orgId: string, approvalLimit: number, actor: { userId: string }, week?: { tx: TenantTx; supplierId: number; poId: number }): Promise<CompanyFacts> {
+  const facts: CompanyFacts = { approvalLimit, otherAdmins: await countOtherAdmins(orgId, actor.userId) };
+  if (week) facts.recentAutoApproved = await recentAutoApproved(week.tx, week.supplierId, week.poId);
+  return facts;
+}
+
+// The supplier's orders approved WITHOUT a manager in the last 7 days (not
+// this one, and not cancelled): splitting a big order into small ones adds
+// up here (review round 3).
+export async function recentAutoApproved(tx: TenantTx, supplierId: number, exceptPoId: number): Promise<{ total: number; poNumbers: string[] }> {
+  const rows = await tx.query<{ po_number: string; total: number }>(
+    `SELECT o.po_number, coalesce(sum(l.qty_ordered * l.unit_cost), 0)::float8 AS total
+       FROM purchase_orders o JOIN purchase_order_lines l ON l.org_id = o.org_id AND l.po_id = o.po_id
+      WHERE o.org_id = $1 AND o.supplier_id = $2 AND o.po_id <> $3 AND o.approved_by = 'auto:within-limit'
+        AND o.status <> 'cancelled' AND o.approved_at > now() - make_interval(days => $4)
+      GROUP BY o.org_id, o.po_id, o.po_number ORDER BY o.po_id`,
+    [tx.orgId, supplierId, exceptPoId, AUTO_APPROVAL_WINDOW_DAYS],
+  );
+  return { total: Math.round(rows.reduce((n, r) => n + r.total, 0) * 100) / 100, poNumbers: rows.map((r) => r.po_number) };
+}
+
+// Who touched a PO (review round 3): drafting lines or submitting it adds
+// the person; the version goes up on every change, so a confirmation sealed
+// to an older version no longer matches.
+export async function touchPo(tx: TenantTx, poId: number, userId: string): Promise<void> {
+  await tx.query("INSERT INTO po_contributors (org_id, po_id, user_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING", [tx.orgId, poId, userId]);
+  await tx.query("UPDATE purchase_orders SET version = version + 1 WHERE org_id = $1 AND po_id = $2", [tx.orgId, poId]);
 }
 
 // ---------------------------------------------------------- what tools return

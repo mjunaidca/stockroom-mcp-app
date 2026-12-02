@@ -233,18 +233,29 @@ export function checkNotBelowZero(onHand: number, qty: number): Decision {
 // value and size: |value| <= adjust_limit_value AND |qty| <= the larger of
 // adjust_limit_pct% of on hand and adjust_limit_units. Otherwise an admin
 // must confirm it. (For a count, qty is the difference the count records.)
-export function staffMayAdjust(input: { qty: number; unitCost: number | null; onHand: number; limits: AdjustLimits }): Decision {
-  const { qty, onHand, limits } = input;
-  const units = Math.abs(qty);
+//
+// Review round 3: the limit is on what ONE person changes on ONE product in a
+// rolling 24 hours, not one call: `recent` is that person's own manual
+// changes to it in the window (units = the sum of their sizes, net = their
+// signed sum). They add to this change, and the size limit is measured
+// against the shelf as it was before them (on hand minus their net), so a
+// shelf can't be written off in small slices.
+export const ADJUST_WINDOW_HOURS = 24;
+export function staffMayAdjust(input: { qty: number; unitCost: number | null; onHand: number; limits: AdjustLimits; recent?: { units: number; net: number } }): Decision {
+  const { qty, limits } = input;
+  const recent = input.recent ?? { units: 0, net: 0 };
+  const onHand = input.onHand - recent.net;
+  const units = Math.abs(qty) + recent.units;
   const value = Math.round(units * (input.unitCost ?? 0) * 100) / 100;
   const sizeLimit = Math.max((Math.max(0, onHand) * limits.adjustLimitPct) / 100, limits.adjustLimitUnits);
   const tooValuable = value > limits.adjustLimitValue;
   const tooBig = units > sizeLimit;
   const sizeText = `${units} units against a limit of ${formatUnits(sizeLimit)} (the larger of ${limits.adjustLimitPct}% of ${Math.max(0, onHand)} on hand and ${limits.adjustLimitUnits} units)`;
   const valueText = `worth ${money(value)} against a limit of ${money(limits.adjustLimitValue)}`;
-  if (!tooValuable && !tooBig) return { ok: true, reason: `within staff limits: ${sizeText}, ${valueText}` };
+  const window = recent.units ? ` (with your other changes to it in the last ${ADJUST_WINDOW_HOURS} hours: ${recent.units} units)` : "";
+  if (!tooValuable && !tooBig) return { ok: true, reason: `within staff limits${window}: ${sizeText}, ${valueText}` };
   const over = [tooBig && sizeText, tooValuable && valueText].filter(Boolean).join("; ");
-  return { ok: false, reason: `Over the staff limit, so an admin must confirm it: ${over}.` };
+  return { ok: false, reason: `Over the staff limit${window}, so an admin must confirm it: ${over}.` };
 }
 
 const formatUnits = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));

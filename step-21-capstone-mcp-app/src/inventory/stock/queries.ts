@@ -12,7 +12,7 @@
 // for queue redelivery, and turning a count into the movement that corrects it.
 import { z } from "zod";
 import type { TenantTx } from "../../platform/db";
-import type { ReorderFacts } from "./rules";
+import { ADJUST_WINDOW_HOURS, type ReorderFacts } from "./rules";
 
 export const MOVEMENT_KINDS = ["received", "sold", "adjusted", "counted"] as const;
 export const SOURCE_TYPES = ["delivery", "sales_import", "count", "count_import", "manual"] as const;
@@ -208,4 +208,17 @@ export async function stockFacts(
     unitCost: r.unit_cost,
     sold90: r.sold90,
   }));
+}
+
+// One person's own manual changes to one product in the last 24 hours (the
+// staff limit counts them together, review round 3). Read in the caller's
+// transaction; in the write it runs after the shelf row is locked.
+export async function recentManualChanges(tx: TenantTx, productId: number, userId: string): Promise<{ units: number; net: number }> {
+  const [row] = await tx.query<{ units: number; net: number }>(
+    `SELECT coalesce(sum(abs(qty)), 0)::int AS units, coalesce(sum(qty), 0)::int AS net FROM stock_movements
+      WHERE org_id = $1 AND product_id = $2 AND user_id = $3 AND source_type IN ('manual', 'count')
+        AND created_at > now() - make_interval(hours => $4)`,
+    [tx.orgId, productId, userId, ADJUST_WINDOW_HOURS],
+  );
+  return { units: row?.units ?? 0, net: row?.net ?? 0 };
 }

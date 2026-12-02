@@ -6,6 +6,7 @@ import { createRoot } from "react-dom/client";
 import "../shared/widget.css";
 import { useStockroomWidget } from "../shared/useStockroomWidget";
 import { count, money, textOf } from "../shared/format";
+import { displayText } from "../shared/confirm";
 
 type Dashboard = {
   currency: string;
@@ -61,7 +62,7 @@ function DashboardView() {
   if (error) return <p className="p-3 text-danger">Could not connect: {error.message}</p>;
   if (!result) return <p className="p-3 text-muted-foreground">Loading the dashboard…</p>;
   const d = result.structuredContent as Dashboard | undefined;
-  if (!d || result.isError) return <p className="p-3" role="alert">{textOf(result)}</p>;
+  if (!d || result.isError) return <p className="p-3" role="alert">{displayText(textOf(result))}</p>;
   return (
     <div className="space-y-4 p-2 text-sm">
       {d.kpis && (

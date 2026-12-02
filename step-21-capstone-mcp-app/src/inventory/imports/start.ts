@@ -16,7 +16,7 @@ import { forTenant } from "../../platform/db";
 import { lockPlan, withinLimit } from "../../platform/billing/limits";
 import { logEvent, toEnvelope, type TenantContext, type TenantEnvelope } from "../../platform/tenant";
 import { countImportsThisMonth, QUEUE_FAILED } from "../limits";
-import { checkFile, sumSales, type CountRow, type ImportKind, type PriceListRow, type SalesRow } from "./rules";
+import { checkFile, dropRepeatedTillLines, sumSales, type CountRow, type ImportKind, type PriceListRow, type SalesRow } from "./rules";
 
 export const BATCH_ROWS = 100;
 export const INLINE_MAX_ROWS = 200;
@@ -37,7 +37,7 @@ export interface ImportMessage {
 }
 
 export type StartResult =
-  | { ok: true; importId: number; rows: number; queued: number; refusedNow: number; batches: number; ignoredColumns: string[]; firstProblems: string[] }
+  | { ok: true; importId: number; rows: number; queued: number; refusedNow: number; repeated: number; batches: number; ignoredColumns: string[]; firstProblems: string[] }
   | { ok: false; reason: string };
 
 export async function startImport(tenant: TenantContext, kind: ImportKind, csv: string, maxRows: number): Promise<StartResult> {
@@ -46,8 +46,13 @@ export async function startImport(tenant: TenantContext, kind: ImportKind, csv: 
   const rowNumber = (line: number) => line - 1;
 
   let items: ImportItem[];
+  // Rows that repeat an earlier till line of this file (review round 3):
+  // recorded as already imported, with the line they repeat.
+  let repeats: { line: number; of: number }[] = [];
   if (kind === "sales") {
-    items = sumSales(file.good as { line: number; row: SalesRow }[]).map((s) => ({ kind: "sales", rows: s.lines.map(rowNumber), reference: s.reference, sku: s.sku, qty: s.qty }));
+    const deduped = dropRepeatedTillLines(file.good as { line: number; row: SalesRow }[]);
+    repeats = deduped.repeats;
+    items = sumSales(deduped.kept).map((s) => ({ kind: "sales", rows: s.lines.map(rowNumber), reference: s.reference, sku: s.sku, qty: s.qty }));
   } else if (kind === "count") {
     // One count per SKU per file: the LAST row for a SKU wins (a corrected
     // count further down the sheet), and every row for it shares the outcome.
@@ -90,6 +95,13 @@ export async function startImport(tenant: TenantContext, kind: ImportKind, csv: 
         [tx.orgId, row!.import_id, file.bad.map((b) => rowNumber(b.line)), file.bad.map((b) => b.reason.slice(0, 300))],
       );
     }
+    if (repeats.length) {
+      await tx.query(
+        `INSERT INTO import_rows (org_id, import_id, row_number, outcome, reason)
+         SELECT $1, $2, r, 'already_imported', reason FROM unnest($3::int[], $4::text[]) AS b(r, reason)`,
+        [tx.orgId, row!.import_id, repeats.map((r) => rowNumber(r.line)), repeats.map((r) => `Line ${r.line} repeats line ${r.of} (the same till line exported twice), so it was counted once.`)],
+      );
+    }
     return { importId: row!.import_id };
   });
   if ("refused" in started) return { ok: false, reason: started.refused! };
@@ -121,6 +133,7 @@ export async function startImport(tenant: TenantContext, kind: ImportKind, csv: 
     rows: total,
     queued: items.length,
     refusedNow: file.bad.length,
+    repeated: repeats.length,
     batches: batches.length,
     ignoredColumns: file.ignoredColumns,
     firstProblems: file.bad.slice(0, 5).map((b) => b.reason),

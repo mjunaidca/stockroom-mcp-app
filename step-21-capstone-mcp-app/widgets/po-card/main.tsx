@@ -9,6 +9,7 @@ import "../shared/widget.css";
 import { useStockroomWidget, type ToolResult } from "../shared/useStockroomWidget";
 import { count, money, textOf } from "../shared/format";
 import { runTool } from "../shared/actions";
+import { displayText, pendingConfirmation, type PendingConfirmation } from "../shared/confirm";
 
 type Po = {
   po_number: string;
@@ -30,18 +31,43 @@ function PoCard() {
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [reason, setReason] = useState("");
+  // A confirmation the server asked for: shown as a question, never as the
+  // model-facing text with its code (see ../shared/confirm.ts).
+  const [pending, setPending] = useState<(PendingConfirmation & { name: string; args: Record<string, unknown> }) | null>(null);
+  const [typed, setTyped] = useState("");
   useEffect(() => setPo(poOf(result)), [result]);
   if (error) return <p className="p-3 text-danger">Could not connect: {error.message}</p>;
   if (!result) return <p className="p-3 text-muted-foreground">Loading the purchase order…</p>;
-  if (!po) return <p className="p-3" role="alert">{textOf(result)}</p>;
+  if (!po) {
+    // The model's own call needs a confirmation: the question is for the
+    // person, the code and instructions are for the model (it has them in the
+    // text content). The card shows only the question.
+    const ask = pendingConfirmation(textOf(result));
+    if (ask) return <p className="p-3" role="status">Waiting for your confirmation in the chat: {ask.summary}</p>;
+    return <p className="p-3" role="alert">{textOf(result)}</p>;
+  }
 
   async function act(name: string, args: Record<string, unknown>) {
     setBusy(true);
     const r = await runTool(app, name, { po_number: po!.po_number, ...args });
-    setMessage(r.text);
+    const ask = pendingConfirmation(r.text);
+    if (ask) {
+      setPending({ ...ask, name, args });
+      setTyped("");
+      setMessage(null);
+    } else {
+      setPending(null);
+      setMessage(displayText(r.text));
+    }
     const next = poOf(r.result ?? null);
     if (next) setPo(next);
     setBusy(false);
+  }
+
+  async function confirm() {
+    if (!pending) return;
+    const { name, args, code } = pending;
+    await act(name, { ...args, confirmation_code: code, ...(pending.typed !== null && { confirm_text: typed }) });
   }
 
   async function print() {
@@ -97,6 +123,19 @@ function PoCard() {
         {po.actions.includes("send") && <button type="button" className="rounded-md border px-3 py-1 hover:bg-muted" disabled={busy} onClick={() => act("send_purchase_order", {})}>Mark sent</button>}
         {po.print_url && <button type="button" className="rounded-md border px-3 py-1 hover:bg-muted" onClick={print}>Print</button>}
       </div>
+      {pending && (
+        <div role="alertdialog" aria-label="Confirm" className="space-y-2 rounded-md border p-2">
+          <p className="font-medium">Waiting for your confirmation</p>
+          <p>{pending.summary}</p>
+          {pending.typed !== null && (
+            <input aria-label={`Type ${pending.typed} to confirm`} placeholder={`Type ${pending.typed}`} className="rounded border bg-transparent px-2 py-1" value={typed} onChange={(e) => setTyped(e.target.value)} />
+          )}
+          <div className="flex gap-2">
+            <button type="button" className="rounded-md border px-3 py-1 hover:bg-muted" disabled={busy || (pending.typed !== null && !typed.trim())} onClick={confirm}>Confirm</button>
+            <button type="button" className="rounded-md border px-3 py-1 hover:bg-muted" disabled={busy} onClick={() => { setPending(null); setMessage("Not confirmed. Nothing was changed."); }}>Cancel</button>
+          </div>
+        </div>
+      )}
       {message && <p className="text-xs text-muted-foreground">{message}</p>}
     </section>
   );

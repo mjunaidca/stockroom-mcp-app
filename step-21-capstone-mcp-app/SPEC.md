@@ -22,7 +22,7 @@ Roles are re-read from the database on every call.
 | admin | everything a member may, plus larger adjustments with confirmation, approve/reject/cancel PO, stock settings, suppliers, imports, invite/remove members (not owners) |
 | owner | everything an admin may, plus the approval limit, plan and billing |
 
-Approval limit, default $2,500: at or under it, submit auto-approves; above it, an admin or owner approves. Nobody approves their own PO above the limit unless they are the owner of a company with no other admin.
+Approval limit, default $2,500: at or under it, submit auto-approves; above it, an admin or owner approves. A supplier's orders auto-approved in the last 7 days count toward the limit, so a split order waits too. Nobody who made a PO (created it, added lines or submitted it) approves it when it needs a manager, unless they are the owner of a company with no other admin; the approval confirmation is sealed to the PO's version and total (review round 3).
 
 ## 3. Rules
 
@@ -61,7 +61,7 @@ PO, the supplier's packing-slip number, qty per line; a `received` movement at t
 
 ### 3.5 Adjustments
 
-Reasons: `damaged | lost | found | returned_to_supplier | other` (+ note). A count writes the difference as `counted`. Staff limit: ≤ $500 value and ≤ max(20% of on hand, 5 units); beyond that, an admin confirms. Stock value = on hand × the preferred supplier's current unit cost (not FIFO or average; a known v1 limit).
+Reasons: `damaged | lost | found | returned_to_supplier | other` (+ note). A count writes the difference as `counted`. Staff limit: ≤ $500 value and ≤ max(20% of on hand, 5 units), counted over one person's manual changes to one product in a rolling 24 hours; beyond that, an admin confirms. Stock value = on hand × the preferred supplier's current unit cost (not FIFO or average; a known v1 limit).
 
 ## 4. Data model
 
@@ -105,7 +105,7 @@ Stock table (`check_stock`; add-to-draft per row), reorder form (`review_reorder
 
 ### 7.1 Imports via Queues
 
-- `sales` (date, sku, qty, reference) → `sold` per (reference, sku), duplicates summed.
+- `sales` (date, sku, qty, reference, optional line) → `sold` per (reference, sku); different lines are summed, a till line exported twice (same reference and line, or without `line` the same date, reference, sku and qty) counts once and is reported.
 - `count` (sku, counted_qty) → `counted` difference.
 - `price_list` (supplier, supplier_sku, sku, name, unit_cost, pack_size) → upsert `supplier_items`, create the product if new.
 

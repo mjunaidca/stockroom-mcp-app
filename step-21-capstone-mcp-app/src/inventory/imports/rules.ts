@@ -26,6 +26,11 @@ export const COLUMNS: Record<ImportKind, readonly string[]> = {
   price_list: ["supplier", "supplier_sku", "sku", "name", "unit_cost", "pack_size"],
 };
 
+// Columns a file MAY have. A till that exports its own line number (`line`)
+// lets a re-exported line be told apart from a second line on the same
+// receipt (review round 3).
+export const OPTIONAL_COLUMNS: Record<ImportKind, readonly string[]> = { sales: ["line"], count: [], price_list: [] };
+
 export const MAX_ROWS = 5000;
 
 // ------------------------------------------------------------------- CSV
@@ -99,8 +104,9 @@ export function checkHeader(kind: ImportKind, header: string[]): HeaderCheck {
   if (missing.length) {
     return { ok: false, reason: `A ${kind.replace("_", " ")} file needs the columns ${needed.join(", ")}; missing: ${missing.join(", ")}. The first line must be the header.` };
   }
-  const index = Object.fromEntries(needed.map((c) => [c, header.indexOf(c)]));
-  return { ok: true, index, ignored: header.filter((h) => h !== "" && !needed.includes(h)) };
+  const optional = OPTIONAL_COLUMNS[kind].filter((c) => header.includes(c));
+  const index = Object.fromEntries([...needed, ...optional].map((c) => [c, header.indexOf(c)]));
+  return { ok: true, index, ignored: header.filter((h) => h !== "" && !needed.includes(h) && !OPTIONAL_COLUMNS[kind].includes(h)) };
 }
 
 // ------------------------------------------------------------------ cells
@@ -136,6 +142,11 @@ const ROW_SCHEMAS = {
     sku,
     qty: wholeUnits(1),
     reference: z.string().min(1, "is empty").max(60, "is longer than 60 characters"),
+    line: z
+      .string()
+      .regex(/^[1-9]\d{0,5}$/, "must be the till's line number, a whole number from 1")
+      .transform(Number)
+      .optional(),
   }),
   count: z.object({ sku, counted_qty: wholeUnits(0) }),
   // Names become text the model reads (check_stock, review_reorders), so they
@@ -161,7 +172,7 @@ export type RowCheck<K extends ImportKind> = { line: number; ok: true; row: RowO
 
 export function checkRow<K extends ImportKind>(kind: K, cells: string[], index: Record<string, number>, line: number): RowCheck<K> {
   const raw: Record<string, string> = {};
-  for (const column of COLUMNS[kind]) {
+  for (const column of [...COLUMNS[kind], ...OPTIONAL_COLUMNS[kind].filter((c) => index[c] !== undefined)]) {
     const value = (cells[index[column]!] ?? "").trim();
     if (isFormulaCell(value)) {
       return { line, ok: false, reason: `Line ${line}: the ${column} cell starts like a spreadsheet formula (${JSON.stringify(value.slice(0, 20))}); formulas are refused.` };
@@ -217,9 +228,30 @@ export interface SaleToRecord {
   lines: number[];
 }
 
-// One sold movement per (reference, sku): the same till line exported twice,
-// or one receipt that lists an item on two lines, is summed into one, and
-// that one is what the database's "once" index keeps from being recorded twice.
+// A till line exported twice in the same file is ONE sale, not two (review
+// round 3: summing doubled it). With the till's `line` column, a repeat is
+// the same (reference, line); without it, the same (date, reference, sku,
+// qty), so two identical lines on one receipt count once (add the `line`
+// column to keep both). Repeats are reported, never silently dropped.
+export function dropRepeatedTillLines(rows: { line: number; row: SalesRow }[]): { kept: { line: number; row: SalesRow }[]; repeats: { line: number; of: number }[] } {
+  const firstAt = new Map<string, number>();
+  const kept: { line: number; row: SalesRow }[] = [];
+  const repeats: { line: number; of: number }[] = [];
+  for (const r of rows) {
+    const key = r.row.line !== undefined ? `${r.row.reference}\u0000#${r.row.line}` : `${r.row.date}\u0000${r.row.reference}\u0000${r.row.sku.toLowerCase()}\u0000${r.row.qty}`;
+    const first = firstAt.get(key);
+    if (first !== undefined) repeats.push({ line: r.line, of: first });
+    else {
+      firstAt.set(key, r.line);
+      kept.push(r);
+    }
+  }
+  return { kept, repeats };
+}
+
+// One sold movement per (reference, sku): one receipt that lists an item on
+// two lines is summed into one, and that one is what the database's "once"
+// index keeps from being recorded twice.
 export function sumSales(rows: { line: number; row: SalesRow }[]): SaleToRecord[] {
   const byKey = new Map<string, SaleToRecord>();
   for (const { line, row } of rows) {

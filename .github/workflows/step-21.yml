@@ -189,7 +189,7 @@ jobs:
           npm run db:seed -- "$ORG" ridgeline
           # The eval measures tool choice, not plan limits.
           npm run db:plan -- "$ORG" enterprise
-      - name: Behavioural eval (30 cases, 3 runs each, must all pass)
+      - name: Behavioural eval (32 cases, 3 runs each, must all pass)
         if: steps.run.outputs.eval == 'true'
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}

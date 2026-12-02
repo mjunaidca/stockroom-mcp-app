@@ -5,8 +5,9 @@
 // own and no way to name a company.
 //
 // A tool that needs a person's confirmation answers with "Not done yet: ..."
-// (the two-call fallback, step 16). A widget never confirms on the person's
-// behalf: it shows that text, and the person answers in the chat.
+// (the two-call fallback, step 16), written for the model. A widget never
+// shows that text: ./confirm.ts reads it into a question, and only the
+// person's own click on Confirm sends the code back.
 import type { App } from "@modelcontextprotocol/ext-apps";
 import { textOf } from "./format";
 import type { ToolResult } from "./useStockroomWidget";

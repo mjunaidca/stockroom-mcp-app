@@ -90,7 +90,7 @@ describe("drafting, submitting and approving", () => {
 
   it("a clerk can't approve; the admin who created it can't approve their own above the limit", async () => {
     expect(text(await callTool("approve_purchase_order", { po_number: big, decision: "approve" }, clerk))).toMatch(/^Permission denied \(403\)/);
-    expect(text(await callTool("approve_purchase_order", { po_number: big, decision: "approve" }, admin))).toMatch(/another admin must approve it/);
+    expect(text(await callTool("approve_purchase_order", { po_number: big, decision: "approve" }, admin))).toMatch(/another admin, who didn't make it, must approve it/);
   });
 
   it("another admin approves above the limit only after confirming", async () => {
